@@ -87,6 +87,7 @@ function makeMockLayoutManager() {
     loadFavorites: jest.fn().mockResolvedValue(favorites),
     canFavorite: jest.fn().mockReturnValue(false),
     setFavorite: jest.fn().mockImplementation(mockThrow("setFavorite")),
+    getDefaultLayoutData: jest.fn().mockResolvedValue(undefined),
   };
 }
 function makeMockUserProfile() {
