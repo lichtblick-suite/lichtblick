@@ -1,0 +1,184 @@
+/** @jest-environment jsdom */
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+import "@testing-library/jest-dom";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MosaicNode } from "react-mosaic-component";
+
+import { PanelsActions } from "@lichtblick/suite-base/context/CurrentLayoutContext/actions";
+import PanelSetup from "@lichtblick/suite-base/stories/PanelSetup";
+import { TabPanelConfig } from "@lichtblick/suite-base/types/layouts";
+
+import Tab from "./index";
+
+const mockMounted = jest.fn();
+const mockUnmounted = jest.fn();
+
+// Stand-in for the real mosaic: records mounts/unmounts per initial layout and lets the test
+// trigger a layout change from inside a specific tab.
+jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
+  const { useEffect, useState } = jest.requireActual<typeof import("react")>("react");
+  return {
+    // Tests only use single-panel (string) layouts
+    UnconnectedPanelLayout: function MockPanelLayout(props: {
+      layout: string;
+      onChange: (layout: MosaicNode<string> | undefined) => void;
+    }) {
+      const [initialLayout] = useState(props.layout);
+      useEffect(() => {
+        mockMounted(initialLayout);
+        return () => {
+          mockUnmounted(initialLayout);
+        };
+      }, [initialLayout]);
+      return (
+        <div>
+          <span>{props.layout}</span>
+          <button
+            onClick={() => {
+              props.onChange(props.layout.replace("Plot!", "RosOut!"));
+            }}
+          >
+            change {props.layout}
+          </button>
+        </div>
+      );
+    },
+  };
+});
+
+const TAB_ID = "Tab!a";
+
+function setup(config: Partial<TabPanelConfig> = {}) {
+  const fullConfig: TabPanelConfig = {
+    activeTabIdx: 0,
+    tabs: [
+      { title: "First", layout: "Plot!a" },
+      { title: "Second", layout: "Plot!b" },
+    ],
+    ...config,
+  };
+  const onLayoutAction = jest.fn<void, [PanelsActions]>();
+  render(
+    <PanelSetup
+      fixture={{ topics: [], frame: {}, layout: TAB_ID, savedProps: { [TAB_ID]: fullConfig } }}
+      onLayoutAction={onLayoutAction}
+    >
+      <Tab childId={TAB_ID} />
+    </PanelSetup>,
+  );
+  const lastSavedTabConfig = (): Partial<TabPanelConfig> | undefined => {
+    const saves = onLayoutAction.mock.calls
+      .map(([action]) => action)
+      .filter((action) => action.type === "SAVE_PANEL_CONFIGS")
+      .flatMap((action) => action.payload.configs)
+      .filter(({ id }) => id === TAB_ID);
+    return saves.at(-1)?.config;
+  };
+  const selectTab = (idx: number) => {
+    fireEvent.click(screen.getAllByTestId("toolbar-tab")[idx]!);
+  };
+  return { lastSavedTabConfig, selectTab };
+}
+
+describe("Tab panel", () => {
+  beforeEach(() => {
+    mockMounted.mockClear();
+    mockUnmounted.mockClear();
+  });
+
+  it("Given keepTabsMounted is off, When switching tabs, Then only the active tab is mounted", async () => {
+    // Given
+    const { selectTab } = setup();
+    await screen.findByText("Plot!a");
+    expect(screen.queryByText("Plot!b")).not.toBeInTheDocument();
+
+    // When
+    selectTab(1);
+
+    // Then
+    await screen.findByText("Plot!b");
+    expect(screen.queryByText("Plot!a")).not.toBeInTheDocument();
+    expect(mockUnmounted).toHaveBeenCalledWith("Plot!a");
+  });
+
+  it("Given keepTabsMounted is on, When switching tabs back and forth, Then no tab is remounted", async () => {
+    // Given
+    const { selectTab } = setup({ keepTabsMounted: true });
+    await screen.findByText("Plot!a");
+    expect(screen.getByText("Plot!b")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-layout-0")).toHaveAttribute("aria-hidden", "false");
+    expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("tab-layout-0")).not.toHaveAttribute("inert");
+    expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("inert");
+
+    // When
+    selectTab(1);
+    await waitFor(() => {
+      expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("aria-hidden", "false");
+      expect(screen.getByTestId("tab-layout-1")).not.toHaveAttribute("inert");
+      expect(screen.getByTestId("tab-layout-0")).toHaveAttribute("inert");
+    });
+    selectTab(0);
+    await waitFor(() => {
+      expect(screen.getByTestId("tab-layout-0")).toHaveAttribute("aria-hidden", "false");
+    });
+
+    // Then
+    expect(mockMounted).toHaveBeenCalledTimes(2);
+    expect(mockUnmounted).not.toHaveBeenCalled();
+    expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("Given keepTabsMounted is on, When an inactive tab's layout changes, Then only that tab's layout is updated", async () => {
+    // Given
+    const { lastSavedTabConfig } = setup({ keepTabsMounted: true });
+    await screen.findByText("Plot!b");
+
+    // When
+    fireEvent.click(screen.getByText("change Plot!b"));
+
+    // Then
+    await waitFor(() => {
+      expect(lastSavedTabConfig()?.tabs).toEqual([
+        { title: "First", layout: "Plot!a" },
+        { title: "Second", layout: "RosOut!b" },
+      ]);
+    });
+    expect(lastSavedTabConfig()?.activeTabIdx).toBe(0);
+    expect(within(screen.getByTestId("tab-layout-0")).getByText("Plot!a")).toBeInTheDocument();
+  });
+
+  it("Given two mounted tabs, When their layouts change together, Then both changes are saved", async () => {
+    const { lastSavedTabConfig } = setup({ keepTabsMounted: true });
+    const changeFirst = await screen.findByText("change Plot!a");
+    const changeSecond = screen.getByText("change Plot!b");
+
+    act(() => {
+      fireEvent.click(changeFirst);
+      fireEvent.click(changeSecond);
+    });
+
+    expect(lastSavedTabConfig()?.tabs).toEqual([
+      { title: "First", layout: "RosOut!a" },
+      { title: "Second", layout: "RosOut!b" },
+    ]);
+  });
+
+  it("Given keepTabsMounted is on, When an inactive tab has no layout, Then it is not rendered", async () => {
+    // Given / When
+    setup({
+      keepTabsMounted: true,
+      tabs: [
+        { title: "First", layout: "Plot!a" },
+        { title: "Empty", layout: undefined },
+      ],
+    });
+
+    // Then
+    await screen.findByText("Plot!a");
+    expect(screen.queryByTestId("tab-layout-1")).not.toBeInTheDocument();
+  });
+});

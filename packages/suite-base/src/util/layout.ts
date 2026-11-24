@@ -316,12 +316,14 @@ export const validateTabPanelConfig = (config?: PanelConfig): config is TabPanel
   return true;
 };
 
+// Updates the layout of the tab at `tabIdx` (the active tab by default)
 export const updateTabPanelLayout = (
   layout: MosaicNode<string> | undefined,
   tabPanelConfig: TabPanelConfig,
+  tabIdx: number = tabPanelConfig.activeTabIdx,
 ): TabPanelConfig => {
   const updatedTabs = tabPanelConfig.tabs.map((tab, i) => {
-    if (i === tabPanelConfig.activeTabIdx) {
+    if (i === tabIdx) {
       return { ...tab, layout };
     }
     return tab;
