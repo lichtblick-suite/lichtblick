@@ -58,8 +58,9 @@ jobs:
       - name: Ensure Sonar artifacts exist
         run: |
           [[ -f eslint-report.json ]] || echo "[]" > eslint-report.json
-          mkdir -p coverage
+          mkdir -p coverage/vitest
           [[ -f coverage/lcov.info ]] || : > coverage/lcov.info
+          [[ -f coverage/vitest/lcov.info ]] || : > coverage/vitest/lcov.info
 
       - name: Upload PR metadata
         uses: actions/upload-artifact@v7
@@ -83,6 +84,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sonar-coverage-lcov
-          path: coverage/lcov.info
+          path: |
+            coverage/lcov.info
+            coverage/vitest/lcov.info
           if-no-files-found: error
           retention-days: 1

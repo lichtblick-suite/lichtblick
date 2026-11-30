@@ -43,7 +43,7 @@ jobs:
           - name: build benchmark
             command: yarn run benchmark:build:prod
           - name: test
-            command: yarn run test --maxWorkers=100%
+            command: yarn run test:vitest --maxWorkers=100% && yarn run test:jest --maxWorkers=100%
         include:
           - os: windows-latest
             config:
