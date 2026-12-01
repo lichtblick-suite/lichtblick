@@ -193,7 +193,7 @@
     "ts-loader": "9.5.4",
     "tss-react": "4.9.21",
     "typescript": "6.0.3",
-    "use-debounce": "10.0.0",
+    "use-debounce": "10.1.1",
     "use-immer": "0.11.0",
     "uuid": "14.0.0",
     "vm-browserify": "1.1.2",
