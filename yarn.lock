@@ -3716,7 +3716,7 @@ __metadata:
     nearley-loader: "npm:2.0.0"
     notistack: "npm:3.0.2"
     path-browserify: "npm:1.0.1"
-    prettier: "npm:3.9.10"
+    prettier: "npm:3.10.1"
     ramda: "npm:0.32.0"
     react: "npm:18.3.1"
     react-colorful: "npm:5.8.1"
@@ -15575,7 +15575,7 @@ __metadata:
     license-checker: "npm:25.0.1"
     lint-staged: "npm:17.0.8"
     playwright: "npm:1.65.0"
-    prettier: "npm:3.9.10"
+    prettier: "npm:3.10.1"
     react-refresh: "npm:0.19.0"
     react-use: "npm:17.6.1"
     rehype-raw: "npm:7.0.0"
@@ -18075,12 +18075,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prettier@npm:3.9.10":
-  version: 3.9.10
-  resolution: "prettier@npm:3.9.10"
+"prettier@npm:3.10.1":
+  version: 3.10.1
+  resolution: "prettier@npm:3.10.1"
   bin:
     prettier: bin/prettier.cjs
-  checksum: 10/5d0118add4b44eb9d50c114f5c525451cc92be9da300ad0552787472535a3f23884baed3223d9b577bb7d1152eb58aeccfcc2b4541c0cf2274c0b4d328e36834
+  checksum: 10/ab4fc7bbee5823eb99200f89172e1dc360a8225facc19db336f30aa4e089bd8576f141ca8e129ce6ce850f1d7beb4d6e8b7630c2522b3b2fdc62330114f828b2
   languageName: node
   linkType: hard
 
