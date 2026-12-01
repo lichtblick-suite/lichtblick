@@ -169,7 +169,7 @@
     "electron-builder": "26.18.0",
     "eslint": "9.38.0",
     "eslint-config-prettier": "9.1.0",
-    "eslint-import-resolver-typescript": "4.4.4",
+    "eslint-import-resolver-typescript": "4.4.5",
     "eslint-import-resolver-webpack": "0.13.11",
     "eslint-plugin-es": "4.1.0",
     "eslint-plugin-file-progress": "4.0.0",
