@@ -3755,7 +3755,7 @@ __metadata:
     ts-loader: "npm:9.5.4"
     tss-react: "npm:4.9.21"
     typescript: "npm:6.0.3"
-    use-debounce: "npm:10.0.0"
+    use-debounce: "npm:10.1.1"
     use-immer: "npm:0.11.0"
     uuid: "npm:14.0.0"
     vm-browserify: "npm:1.1.2"
@@ -21777,12 +21777,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"use-debounce@npm:10.0.0":
-  version: 10.0.0
-  resolution: "use-debounce@npm:10.0.0"
+"use-debounce@npm:10.1.1":
+  version: 10.1.1
+  resolution: "use-debounce@npm:10.1.1"
   peerDependencies:
-    react: ">=16.8.0"
-  checksum: 10/b0fd28112aa3d7b5333f64e845aa1a4b5223bae7f0800fcb496d4796816bc9490bc3bb050c8c104d32262f7cffa06c6145455cc6054add4fdd8dccf2be52f0c9
+    react: "*"
+  checksum: 10/3d8d45eabc3ac797a9416adc29f84d88b9c5b9a2d5598bdfb397b10d2a5fcb2ac5f69fce5596b84021084b8c95c0006b9e4b6c940d9d770470be19ad3b86b599
   languageName: node
   linkType: hard
 
