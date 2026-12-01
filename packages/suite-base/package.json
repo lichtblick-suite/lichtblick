@@ -122,7 +122,7 @@
     "eventemitter3": "5.0.4",
     "fake-indexeddb": "4.0.2",
     "fork-ts-checker-webpack-plugin": "9.0.2",
-    "fuzzysort": "3.1.0",
+    "fuzzysort": "4.0.2",
     "fzf": "0.5.2",
     "geojson": "0.5.0",
     "gl-matrix": "3.4.4",
