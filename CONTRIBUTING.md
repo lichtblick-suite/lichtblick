@@ -37,7 +37,7 @@ Before contributing, ensure you have the following installed:
 
 | Tool                                             | Version                | Notes                                                |
 | ------------------------------------------------ | ---------------------- | ---------------------------------------------------- |
-| [Node.js](https://nodejs.org/)                   | >= 20                  | LTS recommended                                      |
+| [Node.js](https://nodejs.org/)                   | >= 24                  | LTS recommended                                      |
 | [Corepack](https://nodejs.org/api/corepack.html) | (bundled with Node.js) | Must be enabled: `corepack enable`                   |
 | [Yarn](https://yarnpkg.com/)                     | 3.6.3                  | Managed via Corepack — do **not** install separately |
 | [Git](https://git-scm.com/)                      | Latest                 | Required for version control                         |
