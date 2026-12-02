@@ -24,7 +24,6 @@ export function isValidWindowSize(size: number): boolean {
   return Number.isFinite(size) && size > 0;
 }
 
-/** The sliding window followed by the x-axis, or undefined when the x-axis has a fixed range. */
 export function getSlidingWindow(
   config: Immutable<
     Pick<PlotConfig, "xAxisVal" | "timeWindowMode" | "followingViewWidth" | "playheadPosition">
@@ -44,7 +43,6 @@ export function getSlidingWindow(
   };
 }
 
-/** X-axis bounds of a sliding window placed at the playback time. */
 export function getSlidingWindowBounds(
   currentSeconds: number,
   { size, playheadPosition }: Immutable<SlidingWindow>,

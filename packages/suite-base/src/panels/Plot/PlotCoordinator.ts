@@ -58,7 +58,6 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private configBounds: ConfigBounds = { x: {}, y: {} };
   private globalBounds?: Immutable<Partial<Bounds1D>>;
   private datasetRange?: Bounds1D;
-  /** Set when the x-axis follows the playback time instead of showing a fixed range */
   private slidingWindow?: SlidingWindow;
   private interactionBounds?: Bounds;
   private lastSeekTime = NaN;
@@ -235,7 +234,6 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.slidingWindow = getSlidingWindow(config);
 
     const newConfigBounds: ConfigBounds = {
-      // Min/max only apply to a fixed x-axis range
       x: this.slidingWindow ? {} : { max: config.maxXValue, min: config.minXValue },
       y: {
         max: config.maxYValue == undefined ? undefined : +config.maxYValue,
@@ -411,7 +409,6 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     return await this.datasetsBuilder.getCsvData();
   }
 
-  /** Stores the playback time; returns true when the sliding x-axis window has to be redrawn. */
   private updateCurrentSeconds(secondsSinceStart: number): boolean {
     const moved = secondsSinceStart !== this.currentSeconds;
     this.currentSeconds = secondsSinceStart;

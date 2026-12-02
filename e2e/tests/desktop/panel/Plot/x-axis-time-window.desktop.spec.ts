@@ -17,10 +17,8 @@ import {
 
 const MCAP_FILENAME = "example-2.mcap";
 const SERIES_PATH = "mouse.clientX";
-/** Start of the recording in example-2.mcap, in epoch seconds. The plot x-axis counts from it. */
 const RECORDING_START = 1740566235.448;
 const RECORDING_DURATION = 3.108;
-/** Layout saved before the time window setting existed, with a Plot following the last second. */
 const RANGE_LAYOUT_FILENAME = "plot-range-layout.json";
 /** With the epoch time format, the playback bar shows the time hovered in a plot as a bare number. */
 const HOVERED_TIME_PATTERN = /^\d+\.\d{9}$/;
@@ -28,7 +26,6 @@ const HOVERED_TIME_PATTERN = /^\d+\.\d{9}$/;
 type TimeWindow = "Fixed" | "Sliding";
 type PlayheadPosition = "Center" | "Right";
 
-/** Opens example-2.mcap in a new layout with a Plot of SERIES_PATH and expands its X Axis settings. */
 async function openPlotXAxisSettings(mainWindow: Page): Promise<Locator> {
   await loadFiles({ mainWindow, filenames: MCAP_FILENAME });
   await changeToEpochFormat(mainWindow);
@@ -46,8 +43,8 @@ async function openPlotXAxisSettings(mainWindow: Page): Promise<Locator> {
   return sidebar.getLeftSidebar();
 }
 
-/** The input of a settings field: labels and inputs are sibling cells of the settings grid. */
 function settingsField(settings: Locator, label: string): Locator {
+  // Labels and inputs are sibling cells of the settings grid
   return settings.locator(`[data-testid="FieldEditor"]:has(:text-is("${label}")) + div`);
 }
 
@@ -64,7 +61,6 @@ async function selectTimeWindow(
   await expect(mainWindow.getByRole("listbox")).toBeHidden();
 }
 
-/** Switches the x-axis to a 1 s sliding time window with the playhead at the given position. */
 async function useSlidingWindow(
   mainWindow: Page,
   settings: Locator,
@@ -81,11 +77,6 @@ function plotCanvas(mainWindow: Page): Locator {
   return mainWindow.getByTestId("vertical-bar-wrapper").locator("canvas");
 }
 
-/**
- * Hovers the plot at a fraction of its width and returns the hovered time, in seconds since the
- * start of the recording, that the playback bar shows. The x-axis is drawn on a canvas, so this is
- * how the visible range is read.
- */
 async function hoveredSecondsAt(mainWindow: Page, fraction: number): Promise<number> {
   const box = await plotCanvas(mainWindow).boundingBox();
   if (!box) {
@@ -101,7 +92,6 @@ async function hoveredSecondsAt(mainWindow: Page, fraction: number): Promise<num
   return Number(await hoveredTime.textContent({ timeout: 1000 })) - RECORDING_START;
 }
 
-/** Position of the playback time bar as a fraction of the plot width, or undefined when hidden. */
 async function playbackBarPosition(mainWindow: Page): Promise<number | undefined> {
   const canvasBox = await plotCanvas(mainWindow).boundingBox();
   const barBox = await mainWindow.getByTestId("vertical-bar").boundingBox();
@@ -111,7 +101,6 @@ async function playbackBarPosition(mainWindow: Page): Promise<number | undefined
   return (barBox.x - canvasBox.x) / canvasBox.width;
 }
 
-/** Waits until the playback time bar stops moving and returns its position. */
 async function settledPlaybackBarPosition(mainWindow: Page): Promise<number> {
   let lastPosition: number | undefined;
   await expect
@@ -128,7 +117,6 @@ async function settledPlaybackBarPosition(mainWindow: Page): Promise<number> {
   return lastPosition!;
 }
 
-/** Waits until the playback time stops changing and returns it in seconds since the start. */
 async function settledPlaybackSeconds(player: PlayerControls): Promise<number> {
   let lastTime = Number.NaN;
   await expect
@@ -149,16 +137,12 @@ async function playbackSeconds(player: PlayerControls): Promise<number> {
   return (await player.getTimestampValue()) - RECORDING_START;
 }
 
-/**
- * Seeks by clicking the playback slider at a fraction of its width and returns the playback time.
- * Slider clicks can be ignored for a few seconds after a file is opened, so the click is repeated
- * until the playback gets there.
- */
 async function seekTo(mainWindow: Page, player: PlayerControls, fraction: number): Promise<number> {
   const box = await player.getSlider().boundingBox();
   if (!box) {
     throw new Error("Playback slider is not rendered");
   }
+  // Slider clicks can be ignored for a few seconds after a file is opened
   await expect(async () => {
     await mainWindow.mouse.click(box.x + box.width * fraction, box.y + box.height / 2);
     await expect
@@ -168,7 +152,6 @@ async function seekTo(mainWindow: Page, player: PlayerControls, fraction: number
   return await settledPlaybackSeconds(player);
 }
 
-/** Seeks forward with the seek button and returns the new playback time. */
 async function seekForward(player: PlayerControls, playbackTime: number): Promise<number> {
   await expect(async () => {
     await player.seekForward();

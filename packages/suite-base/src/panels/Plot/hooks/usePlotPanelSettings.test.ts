@@ -97,7 +97,6 @@ describe("handleUpdateAction", () => {
     "maxXValue",
     "followingViewWidth",
   ])("should keep the values of both time window modes when %s changes", (field) => {
-    // Both are kept so that switching the time window mode restores the previous values
     const initialConfig = PlotBuilder.config({
       followingViewWidth: 5,
       minXValue: 1,
@@ -118,7 +117,6 @@ describe("handleUpdateAction", () => {
   });
 
   it("should stay in sliding mode when the window size of a layout without a time window mode is cleared", () => {
-    // Layouts saved before the time window setting infer the sliding mode from the window size
     const initialConfig = PlotBuilder.config({ followingViewWidth: 5, paths: [] });
     const input: HandleUpdateAction = {
       draft: _.cloneDeep(initialConfig),

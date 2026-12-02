@@ -234,7 +234,6 @@ export type PlotCoordinatorEventTypes = {
 export type ConfigBounds = { x: Partial<Bounds1D>; y: Partial<Bounds1D> };
 
 export type SlidingWindow = {
-  /** Window size in seconds */
   size: number;
   playheadPosition: PlotPlayheadPosition;
 };

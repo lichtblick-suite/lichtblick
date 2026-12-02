@@ -140,7 +140,6 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       ? t("windowSizeError")
       : undefined;
 
-  // The time window only applies to a timestamp x-axis; other x-axes always use min/max.
   const isTimestampXAxis = config.xAxisVal === "timestamp";
   const timeWindowMode = getTimeWindowMode(config);
   const isSlidingWindow = isTimestampXAxis && timeWindowMode === "sliding";
