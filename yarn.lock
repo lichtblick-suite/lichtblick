@@ -3720,7 +3720,7 @@ __metadata:
     eventemitter3: "npm:5.0.4"
     fake-indexeddb: "npm:4.0.2"
     fork-ts-checker-webpack-plugin: "npm:9.0.2"
-    fuzzysort: "npm:3.1.0"
+    fuzzysort: "npm:4.0.2"
     fzf: "npm:0.5.2"
     geojson: "npm:0.5.0"
     gl-matrix: "npm:3.4.4"
@@ -12888,10 +12888,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fuzzysort@npm:3.1.0":
-  version: 3.1.0
-  resolution: "fuzzysort@npm:3.1.0"
-  checksum: 10/6220e62ff00c0855c7e8d38714ed5ba9641e14ca2e2b793229965d7b6d03a14783bf04ecc169033a4429898ccb28b3c77e45ac73abd6d4647920705832b0cb71
+"fuzzysort@npm:4.0.2":
+  version: 4.0.2
+  resolution: "fuzzysort@npm:4.0.2"
+  checksum: 10/94e8e352afea4a77196a0453bb20c41056ea2766a77c02e0575c9656328d8d60c11a93186919ab4582fdbe275099126b516fdeeaaddd8b44cb5fafdcc7c83af2
   languageName: node
   linkType: hard
 
