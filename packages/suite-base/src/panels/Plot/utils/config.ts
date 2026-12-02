@@ -77,6 +77,15 @@ type DeprecatedPlotConfig = {
 
 export type PlotLegendDisplay = "floating" | "top" | "left" | "none";
 
+/**
+ * How a timestamp x-axis picks its range: "fixed" shows the configured min/max, "sliding" shows a
+ * window of `followingViewWidth` seconds that moves with the playback time.
+ */
+export type PlotTimeWindowMode = "fixed" | "sliding";
+
+/** Where the playback time sits inside a sliding time window. */
+export type PlotPlayheadPosition = "center" | "right";
+
 export type PlotConfig = DeprecatedPlotConfig & {
   paths: PlotPath[];
   minXValue?: number;
@@ -93,7 +102,11 @@ export type PlotConfig = DeprecatedPlotConfig & {
   xAxisPath?: BasePlotPath;
   xAxisLabel?: string;
   yAxisLabel?: string;
+  /** Missing in layouts saved before this setting existed; see `getTimeWindowMode`. */
+  timeWindowMode?: PlotTimeWindowMode;
+  /** Size in seconds of the sliding time window. */
   followingViewWidth?: number;
+  playheadPosition?: PlotPlayheadPosition;
   sidebarDimension: number;
   [PANEL_TITLE_CONFIG_KEY]?: string;
 };

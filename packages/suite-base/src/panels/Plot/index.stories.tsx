@@ -169,6 +169,33 @@ export const LineGraphWithXRange: StoryObj = {
   name: "line graph with x range",
 };
 
+export const LineGraphWithCenteredSlidingWindow: StoryObj = {
+  render: function Story() {
+    return (
+      <PlotWrapper
+        config={{
+          ...exampleConfig,
+          timeWindowMode: "sliding",
+          followingViewWidth: 3,
+          playheadPosition: "center",
+        }}
+        includeSettings
+      />
+    );
+  },
+
+  parameters: {
+    colorScheme: "light",
+  },
+
+  name: "line graph with centered sliding window",
+
+  play: async () => {
+    const xLabel = await screen.findByTestId("settings__nodeHeaderToggle__xAxis");
+    await userEvent.click(xLabel);
+  },
+};
+
 export const LineGraphWithSettings: StoryObj = {
   render: function Story() {
     return (

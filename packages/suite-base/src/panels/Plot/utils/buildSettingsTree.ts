@@ -6,9 +6,17 @@ import * as _ from "lodash-es";
 import memoizeWeak from "memoize-weak";
 
 import { SettingsTreeNode, SettingsTreeNodes } from "@lichtblick/suite";
-import { DEFAULT_PLOT_PATH } from "@lichtblick/suite-base/panels/Plot/constants";
+import {
+  DEFAULT_PLAYHEAD_POSITION,
+  DEFAULT_PLOT_PATH,
+  DEFAULT_SLIDING_WINDOW_SECONDS,
+} from "@lichtblick/suite-base/panels/Plot/constants";
 import { MakeRootSeriesNode, MakeSeriesNode } from "@lichtblick/suite-base/panels/Plot/types";
 import { PlotConfig, plotPathDisplayName } from "@lichtblick/suite-base/panels/Plot/utils/config";
+import {
+  getTimeWindowMode,
+  isValidWindowSize,
+} from "@lichtblick/suite-base/panels/Plot/utils/timeWindow";
 import { PLOTABLE_ROS_TYPES } from "@lichtblick/suite-base/panels/shared/constants";
 import { lineColors } from "@lichtblick/suite-base/util/plotColors";
 
@@ -127,6 +135,16 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       ? t("maxXError")
       : undefined;
 
+  const windowSizeError =
+    config.followingViewWidth != undefined && !isValidWindowSize(config.followingViewWidth)
+      ? t("windowSizeError")
+      : undefined;
+
+  // The time window only applies to a timestamp x-axis; other x-axes always use min/max.
+  const isTimestampXAxis = config.xAxisVal === "timestamp";
+  const timeWindowMode = getTimeWindowMode(config);
+  const isSlidingWindow = isTimestampXAxis && timeWindowMode === "sliding";
+
   return {
     general: {
       label: t("general"),
@@ -219,25 +237,55 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
           input: "boolean",
           value: config.showXAxisLabels,
         },
-        minXValue: {
-          label: t("min"),
-          input: "number",
-          value: _.isNumber(config.minXValue) ? config.minXValue : undefined,
-          placeholder: "auto",
-        },
-        maxXValue: {
-          label: t("max"),
-          input: "number",
-          error: maxXError,
-          value: _.isNumber(config.maxXValue) ? config.maxXValue : undefined,
-          placeholder: "auto",
-        },
-        followingViewWidth: {
-          label: t("secondsRange"),
-          input: "number",
-          placeholder: "auto",
-          value: config.followingViewWidth,
-        },
+        timeWindowMode: isTimestampXAxis
+          ? {
+              label: t("timeWindow"),
+              input: "select",
+              value: timeWindowMode,
+              options: [
+                { label: t("fixed"), value: "fixed" },
+                { label: t("sliding"), value: "sliding" },
+              ],
+            }
+          : undefined,
+        minXValue: isSlidingWindow
+          ? undefined
+          : {
+              label: t("min"),
+              input: "number",
+              value: _.isNumber(config.minXValue) ? config.minXValue : undefined,
+              placeholder: "auto",
+            },
+        maxXValue: isSlidingWindow
+          ? undefined
+          : {
+              label: t("max"),
+              input: "number",
+              error: maxXError,
+              value: _.isNumber(config.maxXValue) ? config.maxXValue : undefined,
+              placeholder: "auto",
+            },
+        followingViewWidth: isSlidingWindow
+          ? {
+              label: t("windowSize"),
+              input: "number",
+              min: 0,
+              placeholder: String(DEFAULT_SLIDING_WINDOW_SECONDS),
+              error: windowSizeError,
+              value: config.followingViewWidth,
+            }
+          : undefined,
+        playheadPosition: isSlidingWindow
+          ? {
+              label: t("playheadPosition"),
+              input: "toggle",
+              value: config.playheadPosition ?? DEFAULT_PLAYHEAD_POSITION,
+              options: [
+                { label: t("center"), value: "center" },
+                { label: t("right"), value: "right" },
+              ],
+            }
+          : undefined,
       },
     },
     paths: makeRootSeriesNode({ paths: config.paths, t }),
