@@ -3,13 +3,18 @@
 
 import { MessageEvent } from "@lichtblick/suite";
 
+import { OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES } from "./constants";
 import { ChunkView, RawResult } from "./types";
 
 type OtherResult = Exclude<RawResult, { type: "message-event" }>;
 
-// Decoders return byte fields as views into their input, so every reader needs its own bytes.
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return bytes.slice();
+// Topic and schema indexes are stored in a Uint16Array.
+const MAX_NAMES_PER_CHUNK = 0xffff;
+
+function checkPosition(position: number, length: number): void {
+  if (!Number.isInteger(position) || position < 0 || position >= length) {
+    throw new RangeError(`Chunk position ${position} is out of range (length ${length})`);
+  }
 }
 
 /** First index in the sorted array whose value is >= target. */
@@ -35,8 +40,16 @@ export class OpenChunk implements ChunkView {
   readonly #items: RawResult[] = [];
   #messageCount = 0;
   #messageBytes = 0;
+  #sealed = false;
 
+  /**
+   * Keeps the message's buffer without copying: sources hand over a buffer per message and never
+   * touch it again.
+   */
   public append(result: RawResult): void {
+    if (this.#sealed) {
+      throw new Error("Cannot append to a sealed chunk");
+    }
     this.#items.push(result);
     if (result.type === "message-event") {
       this.#messageCount++;
@@ -57,21 +70,23 @@ export class OpenChunk implements ChunkView {
   }
 
   public byteSize(): number {
-    return this.#messageBytes;
+    return this.#messageBytes + this.#messageCount * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES;
   }
 
   public resultAt(position: number): RawResult {
+    checkPosition(position, this.#items.length);
     const result = this.#items[position]!;
     if (result.type !== "message-event") {
       return result;
     }
     return {
       type: "message-event",
-      msgEvent: { ...result.msgEvent, message: copyBytes(result.msgEvent.message) },
+      msgEvent: { ...result.msgEvent, message: result.msgEvent.message.slice() },
     };
   }
 
   public seal(): PackedChunk {
+    this.#sealed = true;
     return new PackedChunk(this.#items, this.#messageCount, this.#messageBytes);
   }
 }
@@ -145,6 +160,9 @@ export class PackedChunk implements ChunkView {
     if (index !== -1) {
       return index;
     }
+    if (values.length > MAX_NAMES_PER_CHUNK) {
+      throw new Error(`A chunk can hold at most ${MAX_NAMES_PER_CHUNK + 1} topic or schema names`);
+    }
     values.push(value);
     return values.length - 1;
   }
@@ -169,23 +187,24 @@ export class PackedChunk implements ChunkView {
   }
 
   public resultAt(position: number): RawResult {
+    checkPosition(position, this.#length);
     const otherIndex = lowerBound(this.#otherPositions, position);
     if (this.#otherPositions[otherIndex] === position) {
       return this.#others[otherIndex]!;
     }
     const messageIndex = position - otherIndex;
     const offset = this.#offsets[messageIndex]!;
-    const publishSec = this.#publishSec[messageIndex]!;
     const msgEvent: MessageEvent<Uint8Array> = {
       topic: this.#topics[this.#topicIndex[messageIndex]!]!,
       schemaName: this.#schemaNames[this.#schemaIndex[messageIndex]!]!,
       receiveTime: { sec: this.#receiveSec[messageIndex]!, nsec: this.#receiveNsec[messageIndex]! },
-      publishTime: Number.isNaN(publishSec)
-        ? undefined
-        : { sec: publishSec, nsec: this.#publishNsec[messageIndex]! },
       message: this.#bytes.slice(offset, offset + this.#lengths[messageIndex]!),
       sizeInBytes: this.#sizesInBytes[messageIndex]!,
     };
+    const publishSec = this.#publishSec[messageIndex]!;
+    if (!Number.isNaN(publishSec)) {
+      msgEvent.publishTime = { sec: publishSec, nsec: this.#publishNsec[messageIndex]! };
+    }
     return { type: "message-event", msgEvent };
   }
 }

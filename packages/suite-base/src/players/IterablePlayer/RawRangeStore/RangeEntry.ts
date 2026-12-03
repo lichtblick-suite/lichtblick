@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { OpenChunk, PackedChunk } from "./PackedChunk";
-import { DEFAULT_CHUNK_TARGET_BYTES } from "./constants";
-import { ChunkPosition, ChunkView, EntryStatus, RawResult } from "./types";
+import { DEFAULT_CHUNK_TARGET_BYTES, DEFAULT_CHUNK_TARGET_MESSAGES } from "./constants";
+import { ChunkPosition, ChunkView, EntryStatus, RangeEntryOptions, RawResult } from "./types";
 
 /**
  * Everything read so far for one topic: sealed {@link PackedChunk}s plus the chunk being filled.
@@ -12,6 +12,7 @@ import { ChunkPosition, ChunkView, EntryStatus, RawResult } from "./types";
 export class RangeEntry {
   public readonly topic: string;
   readonly #targetChunkBytes: number;
+  readonly #targetChunkMessages: number;
   readonly #sealed: PackedChunk[] = [];
   #open: OpenChunk | undefined;
   #sealedBytes = 0;
@@ -19,9 +20,10 @@ export class RangeEntry {
   #error: unknown;
   #refCount = 0;
 
-  public constructor(topic: string, targetChunkBytes = DEFAULT_CHUNK_TARGET_BYTES) {
+  public constructor(topic: string, options: Partial<RangeEntryOptions> = {}) {
     this.topic = topic;
-    this.#targetChunkBytes = targetChunkBytes;
+    this.#targetChunkBytes = options.targetChunkBytes ?? DEFAULT_CHUNK_TARGET_BYTES;
+    this.#targetChunkMessages = options.targetChunkMessages ?? DEFAULT_CHUNK_TARGET_MESSAGES;
   }
 
   public append(result: RawResult): void {
@@ -41,7 +43,10 @@ export class RangeEntry {
     }
     this.#open ??= new OpenChunk();
     this.#open.append(result);
-    if (this.#open.messageBytes() >= this.#targetChunkBytes) {
+    if (
+      this.#open.messageBytes() >= this.#targetChunkBytes ||
+      this.#open.messageCount() >= this.#targetChunkMessages
+    ) {
       this.#seal();
     }
   }

@@ -1,24 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import RawResultBuilder from "@lichtblick/suite-base/testing/builders/RawResultBuilder";
+
 import { RangeEntry } from "./RangeEntry";
+import { OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES } from "./constants";
 import { ChunkPosition, RawResult } from "./types";
 
-function rawMessage(sec: number, byteLength: number): RawResult {
-  return {
-    type: "message-event",
-    msgEvent: {
-      topic: "/a",
-      schemaName: "pkg/Msg",
-      receiveTime: { sec, nsec: 0 },
-      publishTime: { sec, nsec: 0 },
-      message: new Uint8Array(byteLength).fill(sec % 256),
-      sizeInBytes: byteLength,
-    },
-  };
-}
-
-const stamp: RawResult = { type: "stamp", stamp: { sec: 9, nsec: 0 } };
+const message = RawResultBuilder.messageAt;
 
 /** Reads from `position` until nothing more is available; returns the results and the new position. */
 function drain(entry: RangeEntry, position: ChunkPosition) {
@@ -37,11 +26,11 @@ function drain(entry: RangeEntry, position: ChunkPosition) {
 describe("RangeEntry", () => {
   it("should seal a chunk once its message bytes reach the target size", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
 
     // When
     for (let sec = 0; sec < 10; sec++) {
-      entry.append(rawMessage(sec, 40));
+      entry.append(message(sec, 40));
     }
 
     // Then: 40 + 40 fits, a third message would exceed 100, so every chunk holds two messages
@@ -51,14 +40,27 @@ describe("RangeEntry", () => {
     }
   });
 
-  it("should put a message larger than the target into a chunk of its own", () => {
+  it("should seal a chunk once it holds the target number of messages", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
+    const entry = new RangeEntry("/a", { targetChunkMessages: 3 });
 
     // When
-    entry.append(rawMessage(1, 10));
-    entry.append(rawMessage(2, 500));
-    entry.append(rawMessage(3, 10));
+    for (let sec = 0; sec < 7; sec++) {
+      entry.append(message(sec, 1));
+    }
+
+    // Then
+    expect([0, 1, 2].map((index) => entry.chunkAt(index)!.length())).toEqual([3, 3, 1]);
+  });
+
+  it("should put a message larger than the target into a chunk of its own", () => {
+    // Given
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+
+    // When
+    entry.append(message(1, 10));
+    entry.append(message(2, 500));
+    entry.append(message(3, 10));
     entry.finish();
 
     // Then
@@ -67,8 +69,9 @@ describe("RangeEntry", () => {
 
   it("should return every result in order across chunks", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
-    const items = [rawMessage(1, 60), stamp, rawMessage(2, 60), rawMessage(3, 60), stamp];
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+    const stamp = RawResultBuilder.stamp(9);
+    const items = [message(1, 60), stamp, message(2, 60), message(3, 60), stamp];
 
     // When
     for (const item of items) {
@@ -82,28 +85,31 @@ describe("RangeEntry", () => {
 
   it("should let a reader follow the entry while it is loading and its chunks get sealed", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
-    entry.append(rawMessage(1, 30));
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+    entry.append(message(1, 30));
     const first = drain(entry, { chunk: 0, item: 0 });
 
     // When: the open chunk the reader is in gets sealed and new chunks follow
-    entry.append(rawMessage(2, 80));
-    entry.append(rawMessage(3, 30));
+    entry.append(message(2, 80));
+    entry.append(message(3, 30));
     const second = drain(entry, first.position);
-    entry.append(rawMessage(4, 30));
+    entry.append(message(4, 30));
     entry.finish();
     const third = drain(entry, second.position);
 
     // Then
-    expect([...first.results, ...second.results, ...third.results]).toEqual(
-      [1, 2, 3, 4].map((sec) => rawMessage(sec, sec === 2 ? 80 : 30)),
-    );
+    expect([...first.results, ...second.results, ...third.results]).toEqual([
+      message(1, 30),
+      message(2, 80),
+      message(3, 30),
+      message(4, 30),
+    ]);
   });
 
   it("should return nothing past the end of a finished entry", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
-    entry.append(rawMessage(1, 10));
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+    entry.append(message(1, 10));
     entry.finish();
 
     // When
@@ -114,10 +120,23 @@ describe("RangeEntry", () => {
     expect(entry.status()).toBe("complete");
   });
 
+  it("should finish an entry that received nothing", () => {
+    // Given
+    const entry = new RangeEntry("/a");
+
+    // When
+    entry.finish();
+
+    // Then
+    expect(entry.status()).toBe("complete");
+    expect(entry.chunkCount()).toBe(0);
+    expect(entry.readAt({ chunk: 0, item: 0 })).toBeUndefined();
+  });
+
   it("should keep what was read and the error when the read fails", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
-    entry.append(rawMessage(1, 10));
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+    entry.append(message(1, 10));
     const error = new Error("broken file");
 
     // When
@@ -131,31 +150,32 @@ describe("RangeEntry", () => {
 
   it("should not accept results after it finished", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
     entry.finish();
 
     // When
     const append = () => {
-      entry.append(rawMessage(1, 10));
+      entry.append(message(1, 10));
     };
 
     // Then
     expect(append).toThrow("complete");
   });
 
-  it("should grow its byte size with appended and sealed chunks", () => {
+  it("should count unpacked messages while open and the packed size once sealed", () => {
     // Given
-    const entry = new RangeEntry("/a", 100);
+    const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
 
     // When
-    entry.append(rawMessage(1, 50));
+    entry.append(message(1, 50));
     const whileOpen = entry.byteSize();
-    entry.append(rawMessage(2, 50));
+    entry.append(message(2, 50));
     const afterSeal = entry.byteSize();
 
     // Then
-    expect(whileOpen).toBe(50);
+    expect(whileOpen).toBe(50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
     expect(afterSeal).toBeGreaterThanOrEqual(100);
+    expect(afterSeal).toBeLessThan(100 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
   });
 
   it("should count references and refuse to release more than acquired", () => {

@@ -3,3 +3,9 @@
 
 /** A chunk is sealed once its message bytes reach this size. */
 export const DEFAULT_CHUNK_TARGET_BYTES = 2 * 1024 * 1024;
+
+/** A chunk is also sealed at this many messages, so many small messages don't stay unpacked. */
+export const DEFAULT_CHUNK_TARGET_MESSAGES = 4096;
+
+/** Measured cost of one unpacked message (event object, Uint8Array and ArrayBuffer) on top of its bytes. */
+export const OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES = 340;
