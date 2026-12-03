@@ -5,7 +5,7 @@ import { TFunction } from "i18next";
 import * as _ from "lodash-es";
 import memoizeWeak from "memoize-weak";
 
-import { SettingsTreeNode, SettingsTreeNodes } from "@lichtblick/suite";
+import { SettingsTreeFields, SettingsTreeNode, SettingsTreeNodes } from "@lichtblick/suite";
 import {
   DEFAULT_PLAYHEAD_POSITION,
   DEFAULT_PLOT_PATH,
@@ -120,7 +120,7 @@ const makeRootSeriesNode = memoizeWeak(({ paths, t }: MakeRootSeriesNode): Setti
   };
 });
 
-export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNodes {
+function makeYAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNode {
   const maxYError =
     _.isNumber(config.minYValue) &&
     _.isNumber(config.maxYValue) &&
@@ -128,6 +128,38 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       ? t("maxYError")
       : undefined;
 
+  return {
+    label: t("yAxis"),
+    defaultExpansionState: "collapsed",
+    fields: {
+      yAxisLabel: {
+        label: t("axisLabel"),
+        input: "string",
+        value: config.yAxisLabel,
+      },
+      showYAxisLabels: {
+        label: t("showLabels"),
+        input: "boolean",
+        value: config.showYAxisLabels,
+      },
+      minYValue: {
+        label: t("min"),
+        input: "number",
+        value: config.minYValue != undefined ? Number(config.minYValue) : undefined,
+        placeholder: "auto",
+      },
+      maxYValue: {
+        label: t("max"),
+        input: "number",
+        error: maxYError,
+        value: config.maxYValue != undefined ? Number(config.maxYValue) : undefined,
+        placeholder: "auto",
+      },
+    },
+  };
+}
+
+function makeXAxisRangeFields(config: PlotConfig, t: TFunction<"plot">): SettingsTreeFields {
   const maxXError =
     _.isNumber(config.minXValue) &&
     _.isNumber(config.maxXValue) &&
@@ -135,15 +167,107 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       ? t("maxXError")
       : undefined;
 
+  return {
+    minXValue: {
+      label: t("min"),
+      input: "number",
+      value: _.isNumber(config.minXValue) ? config.minXValue : undefined,
+      placeholder: "auto",
+    },
+    maxXValue: {
+      label: t("max"),
+      input: "number",
+      error: maxXError,
+      value: _.isNumber(config.maxXValue) ? config.maxXValue : undefined,
+      placeholder: "auto",
+    },
+  };
+}
+
+function makeSlidingWindowFields(config: PlotConfig, t: TFunction<"plot">): SettingsTreeFields {
   const windowSizeError =
     config.followingViewWidth != undefined && !isValidWindowSize(config.followingViewWidth)
       ? t("windowSizeError")
       : undefined;
 
+  return {
+    followingViewWidth: {
+      label: t("windowSize"),
+      input: "number",
+      min: 0,
+      placeholder: String(DEFAULT_SLIDING_WINDOW_SECONDS),
+      error: windowSizeError,
+      value: config.followingViewWidth,
+    },
+    playheadPosition: {
+      label: t("playheadPosition"),
+      input: "toggle",
+      value: config.playheadPosition ?? DEFAULT_PLAYHEAD_POSITION,
+      options: [
+        { label: t("center"), value: "center" },
+        { label: t("right"), value: "right" },
+      ],
+    },
+  };
+}
+
+function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNode {
   const isTimestampXAxis = config.xAxisVal === "timestamp";
   const timeWindowMode = getTimeWindowMode(config);
   const isSlidingWindow = isTimestampXAxis && timeWindowMode === "sliding";
 
+  return {
+    label: t("xAxis"),
+    defaultExpansionState: "collapsed",
+    fields: {
+      xAxisLabel: {
+        label: t("axisLabel"),
+        input: "string",
+        value: config.xAxisLabel,
+      },
+      xAxisVal: {
+        label: t("value"),
+        input: "select",
+        value: config.xAxisVal,
+        options: [
+          { label: t("timestamp"), value: "timestamp" },
+          { label: t("index"), value: "index" },
+          { label: t("currentPath"), value: "currentCustom" },
+          { label: t("accumulatedPath"), value: "custom" },
+        ],
+      },
+      xAxisPath:
+        config.xAxisVal === "currentCustom" || config.xAxisVal === "custom"
+          ? {
+              label: t("messagePath"),
+              input: "messagepath",
+              value: config.xAxisPath?.value ?? "",
+              validTypes: PLOTABLE_ROS_TYPES,
+            }
+          : undefined,
+
+      showXAxisLabels: {
+        label: t("showLabels"),
+        input: "boolean",
+        value: config.showXAxisLabels,
+      },
+      timeWindowMode: isTimestampXAxis
+        ? {
+            label: t("timeWindow"),
+            input: "select",
+            value: timeWindowMode,
+            options: [
+              { label: t("fixed"), value: "fixed" },
+              { label: t("sliding"), value: "sliding" },
+            ],
+          }
+        : undefined,
+      ...(isSlidingWindow ? makeSlidingWindowFields(config, t) : makeXAxisRangeFields(config, t)),
+    },
+  };
+}
+
+export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNodes {
   return {
     general: {
       label: t("general"),
@@ -172,121 +296,8 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
         },
       },
     },
-    yAxis: {
-      label: t("yAxis"),
-      defaultExpansionState: "collapsed",
-      fields: {
-        yAxisLabel: {
-          label: t("axisLabel"),
-          input: "string",
-          value: config.yAxisLabel,
-        },
-        showYAxisLabels: {
-          label: t("showLabels"),
-          input: "boolean",
-          value: config.showYAxisLabels,
-        },
-        minYValue: {
-          label: t("min"),
-          input: "number",
-          value: config.minYValue != undefined ? Number(config.minYValue) : undefined,
-          placeholder: "auto",
-        },
-        maxYValue: {
-          label: t("max"),
-          input: "number",
-          error: maxYError,
-          value: config.maxYValue != undefined ? Number(config.maxYValue) : undefined,
-          placeholder: "auto",
-        },
-      },
-    },
-    xAxis: {
-      label: t("xAxis"),
-      defaultExpansionState: "collapsed",
-      fields: {
-        xAxisLabel: {
-          label: t("axisLabel"),
-          input: "string",
-          value: config.xAxisLabel,
-        },
-        xAxisVal: {
-          label: t("value"),
-          input: "select",
-          value: config.xAxisVal,
-          options: [
-            { label: t("timestamp"), value: "timestamp" },
-            { label: t("index"), value: "index" },
-            { label: t("currentPath"), value: "currentCustom" },
-            { label: t("accumulatedPath"), value: "custom" },
-          ],
-        },
-        xAxisPath:
-          config.xAxisVal === "currentCustom" || config.xAxisVal === "custom"
-            ? {
-                label: t("messagePath"),
-                input: "messagepath",
-                value: config.xAxisPath?.value ?? "",
-                validTypes: PLOTABLE_ROS_TYPES,
-              }
-            : undefined,
-
-        showXAxisLabels: {
-          label: t("showLabels"),
-          input: "boolean",
-          value: config.showXAxisLabels,
-        },
-        timeWindowMode: isTimestampXAxis
-          ? {
-              label: t("timeWindow"),
-              input: "select",
-              value: timeWindowMode,
-              options: [
-                { label: t("fixed"), value: "fixed" },
-                { label: t("sliding"), value: "sliding" },
-              ],
-            }
-          : undefined,
-        minXValue: isSlidingWindow
-          ? undefined
-          : {
-              label: t("min"),
-              input: "number",
-              value: _.isNumber(config.minXValue) ? config.minXValue : undefined,
-              placeholder: "auto",
-            },
-        maxXValue: isSlidingWindow
-          ? undefined
-          : {
-              label: t("max"),
-              input: "number",
-              error: maxXError,
-              value: _.isNumber(config.maxXValue) ? config.maxXValue : undefined,
-              placeholder: "auto",
-            },
-        followingViewWidth: isSlidingWindow
-          ? {
-              label: t("windowSize"),
-              input: "number",
-              min: 0,
-              placeholder: String(DEFAULT_SLIDING_WINDOW_SECONDS),
-              error: windowSizeError,
-              value: config.followingViewWidth,
-            }
-          : undefined,
-        playheadPosition: isSlidingWindow
-          ? {
-              label: t("playheadPosition"),
-              input: "toggle",
-              value: config.playheadPosition ?? DEFAULT_PLAYHEAD_POSITION,
-              options: [
-                { label: t("center"), value: "center" },
-                { label: t("right"), value: "right" },
-              ],
-            }
-          : undefined,
-      },
-    },
+    yAxis: makeYAxisNode(config, t),
+    xAxis: makeXAxisNode(config, t),
     paths: makeRootSeriesNode({ paths: config.paths, t }),
   };
 }
