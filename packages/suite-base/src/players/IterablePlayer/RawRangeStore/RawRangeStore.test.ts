@@ -4,10 +4,17 @@
 import { compare } from "@lichtblick/rostime";
 import { Immutable } from "@lichtblick/suite";
 import RawResultBuilder from "@lichtblick/suite-base/testing/builders/RawResultBuilder";
+import { BufferedTelemetrySink, setTelemetrySink } from "@lichtblick/suite-base/util/telemetry";
 
 import { IIterableSource, MessageIteratorArgs } from "../IIterableSource";
+import { RANGE_STORE_METRICS } from "../constants";
 import { RawRangeStore } from "./RawRangeStore";
 import { RawResult } from "./types";
+import {
+  installDisabledTelemetry,
+  installTestTelemetrySink,
+  publishAndCollect,
+} from "../testing/telemetryTestUtils";
 
 const FAST = { quietMs: 1, maxWaitMs: 5 };
 
@@ -323,6 +330,47 @@ describe("RawRangeStore", () => {
       expect([...messageIterator.mock.calls.at(-1)![0].topics.keys()]).toEqual(["/a"]);
     });
 
+    it("should drop chunks every reader has passed before ones a reader still needs", async () => {
+      // Given: /b's reader waits at its first chunk while /a's reader moves ahead
+      const both = [big("/b", 1), big("/b", 2), big("/b", 3)].concat(
+        [1, 2, 3, 4, 5, 6].map((sec) => big("/a", sec)),
+      );
+      const { source, messageIterator } = createSource(both);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // The pass pauses after /a's third message until /a's reader has it.
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          for (const [index, result] of both.entries()) {
+            if (index === 6) {
+              await gate;
+            }
+            yield result;
+          }
+        })(),
+      );
+      // Room for seven of the nine chunks.
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 7500 });
+      const b = fullRead(store, "/b");
+      const a = fullRead(store, "/a");
+      const firstB = (await b.next()).value as RawResult;
+      const firstA = [await a.next(), await a.next(), await a.next()].map(
+        (r) => r.value as RawResult,
+      );
+
+      // When: /b's reader only continues after /a is done
+      release();
+      const restA = await collect(a);
+      const restB = await collect(b);
+
+      // Then: no reader had to read on its own
+      expect(messageIterator).toHaveBeenCalledTimes(1);
+      expect([...firstA, ...restA]).toEqual(only(both, "/a"));
+      expect([firstB, ...restB]).toEqual(only(both, "/b"));
+    });
+
     it("should let a reader whose next chunk was dropped continue with its own read", async () => {
       // Given: several messages share the time where the reader stops
       const sameTimeTies = [1, 2, 3, 3, 3, 4, 5, 6, 7, 8].map((sec) => big("/a", sec));
@@ -393,6 +441,95 @@ describe("RawRangeStore", () => {
       // Then: the request is served by a new store entry, not passed through
       expect(messageIterator.mock.results.map((result) => result.value)).not.toContain(next);
       expect(await collect(next)).toEqual(sixOnA);
+    });
+  });
+
+  describe("telemetry", () => {
+    const big = (topic: string, sec: number) =>
+      RawResultBuilder.message({
+        topic,
+        receiveTime: { sec, nsec: 0 },
+        message: new Uint8Array(1000).fill(sec),
+      });
+
+    /** Latest cumulative value per metric and `reason` label. */
+    function countersByReason(sink: BufferedTelemetrySink): Map<string, number> {
+      sink.publishNow();
+      const out = new Map<string, number>();
+      for (const record of sink.drain().records) {
+        if (record.kind === "sample") {
+          out.set(`${record.metric}:${record.labels?.reason ?? ""}`, record.value);
+        }
+      }
+      return out;
+    }
+
+    afterEach(() => {
+      setTelemetrySink(undefined);
+    });
+
+    it("should count misses, hits and passes, and gauge the kept bytes", async () => {
+      // Given
+      const sink = installTestTelemetrySink();
+      const store = new RawRangeStore(createSource(stream).source, FAST);
+
+      // When: two topics read together, then one of them again
+      await Promise.all([collect(fullRead(store, "/a")), collect(fullRead(store, "/b"))]);
+      await collect(fullRead(store, "/a"));
+
+      // Then
+      const samples = publishAndCollect(sink);
+      expect(samples.get(RANGE_STORE_METRICS.misses)).toMatchObject({
+        value: 2,
+        unit: "count",
+        scope: "pipeline",
+        metricType: "counter",
+      });
+      expect(samples.get(RANGE_STORE_METRICS.hits)?.value).toBe(1);
+      expect(samples.get(RANGE_STORE_METRICS.passes)?.value).toBe(1);
+      expect(samples.get(RANGE_STORE_METRICS.bytes)).toMatchObject({
+        unit: "bytes",
+        metricType: "gauge",
+      });
+      expect(samples.get(RANGE_STORE_METRICS.bytes)!.value).toBeGreaterThan(0);
+    });
+
+    it("should count evictions by reason, fallbacks and pass-through requests", async () => {
+      // Given: one message per chunk and room for two chunks
+      const sink = installTestTelemetrySink();
+      const six = [1, 2, 3, 4, 5, 6].map((sec) => big("/a", sec));
+      const store = new RawRangeStore(createSource(six).source, {
+        ...FAST,
+        targetChunkMessages: 1,
+        maxBytes: 2500,
+      });
+      const reader = fullRead(store, "/a");
+      await reader.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // When: a second request arrives, then the first reader continues
+      await collect(fullRead(store, "/a"));
+      await collect(reader);
+
+      // Then
+      const counters = countersByReason(sink);
+      expect(counters.get(`${RANGE_STORE_METRICS.evictions}:unreadChunk`)).toBeGreaterThan(0);
+      expect(counters.get(`${RANGE_STORE_METRICS.fallbacks}:`)).toBe(1);
+      expect(counters.get(`${RANGE_STORE_METRICS.passthrough}:`)).toBe(1);
+    });
+
+    it("should record nothing when telemetry is disabled", async () => {
+      // Given
+      const telemetry = installDisabledTelemetry();
+      const store = new RawRangeStore(createSource(stream).source, FAST);
+
+      // When
+      await collect(fullRead(store, "/a"));
+      store.close();
+
+      // Then
+      expect(telemetry.counter).not.toHaveBeenCalled();
+      expect(telemetry.gauge).not.toHaveBeenCalled();
     });
   });
 });

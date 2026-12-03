@@ -4,6 +4,7 @@
 import { Condvar } from "@lichtblick/den/async";
 import { compare } from "@lichtblick/rostime";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
+import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import {
   GetBackfillMessagesArgs,
@@ -13,9 +14,19 @@ import {
   MessageIteratorArgs,
 } from "../IIterableSource";
 import { DEFAULT_OPTIONS, stopSourceIterator } from "../SharedRangeReader";
+import { RANGE_STORE_METRICS } from "../constants";
 import { RangeEntry } from "./RangeEntry";
 import { DEFAULT_MAX_STORE_BYTES } from "./constants";
 import { ChunkPosition, RangeEntryOptions, RawResult } from "./types";
+
+type EvictionReason = "idleTopic" | "readChunk" | "unreadChunk";
+
+function countTelemetry(metric: string, reason?: EvictionReason): void {
+  const telemetry = getTelemetry();
+  if (telemetry.isEnabled()) {
+    telemetry.counter(metric, 1, "count", "pipeline", reason ? { reason } : undefined);
+  }
+}
 
 export type RawRangeStoreOptions = {
   /** Start a pass once no new topic was requested for this long. */
@@ -27,7 +38,14 @@ export type RawRangeStoreOptions = {
 } & RangeEntryOptions;
 
 type Pass = { iterator: AsyncIterator<RawResult>; slots: Set<Slot> };
-type Slot = { entry: RangeEntry; changed: Condvar; pass?: Pass; lastUsed: number };
+type Slot = {
+  entry: RangeEntry;
+  changed: Condvar;
+  pass?: Pass;
+  lastUsed: number;
+  // Where each active reader is; chunks before all of them were read by everyone.
+  cursors: Set<ChunkPosition>;
+};
 /** Receive time of the last message a reader got, and how many it got at that time. */
 type Checkpoint = { sec: number; nsec: number; count: number };
 
@@ -83,8 +101,10 @@ export class RawRangeStore implements ISerializedIterableSource {
     }
     // A partly dropped entry can't serve a read from the start.
     if (this.#slots.get(topic)?.entry.headEvicted() === true) {
+      countTelemetry(RANGE_STORE_METRICS.passthrough);
       return this.#source.messageIterator(args);
     }
+    countTelemetry(this.#slots.has(topic) ? RANGE_STORE_METRICS.hits : RANGE_STORE_METRICS.misses);
     return this.#read(this.#slotFor(topic), args.abort);
   }
 
@@ -101,6 +121,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     }
     this.#slots.clear();
     this.#pending.clear();
+    this.#publishBytes();
   }
 
   #slotFor(topic: string): Slot {
@@ -110,6 +131,7 @@ export class RawRangeStore implements ISerializedIterableSource {
         entry: new RangeEntry(topic, this.#options),
         changed: new Condvar(),
         lastUsed: this.#clock++,
+        cursors: new Set(),
       };
       this.#slots.set(topic, slot);
       this.#schedule(topic);
@@ -137,6 +159,8 @@ export class RawRangeStore implements ISerializedIterableSource {
     };
     entry.acquire();
     slot.lastUsed = this.#clock++;
+    const cursor: ChunkPosition = { chunk: 0, item: 0 };
+    slot.cursors.add(cursor);
     abort?.addEventListener("abort", wake, { once: true });
     try {
       let position: ChunkPosition = { chunk: 0, item: 0 };
@@ -150,6 +174,8 @@ export class RawRangeStore implements ISerializedIterableSource {
         }
         if (read != undefined) {
           position = read.next;
+          cursor.chunk = position.chunk;
+          cursor.item = position.item;
           if (read.result.type === "message-event") {
             const { sec, nsec } = read.result.msgEvent.receiveTime;
             if (checkpoint.count > 0 && sec === checkpoint.sec && nsec === checkpoint.nsec) {
@@ -172,6 +198,7 @@ export class RawRangeStore implements ISerializedIterableSource {
         await changed.wait();
       }
     } finally {
+      slot.cursors.delete(cursor);
       abort?.removeEventListener("abort", wake);
       if (entry.release() === 0) {
         if (entry.status() === "loading") {
@@ -191,6 +218,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     checkpoint: Checkpoint,
   ): AsyncGenerator<RawResult> {
     const start = checkpoint.count > 0 ? { sec: checkpoint.sec, nsec: checkpoint.nsec } : undefined;
+    countTelemetry(RANGE_STORE_METRICS.fallbacks);
     const iterator = this.#source.messageIterator({
       topics: new Map([[topic, { topic }]]),
       consumptionType: "full",
@@ -264,6 +292,7 @@ export class RawRangeStore implements ISerializedIterableSource {
       slot.pass = pass;
     }
     this.#passes.add(pass);
+    countTelemetry(RANGE_STORE_METRICS.passes);
     void this.#runPass(pass);
   }
 
@@ -313,8 +342,9 @@ export class RawRangeStore implements ISerializedIterableSource {
   }
 
   /**
-   * Above the budget, drops finished entries nobody reads, then the oldest chunks of the rest,
-   * least recently used first. Readers of a dropped chunk continue with their own read.
+   * Above the budget, drops finished entries nobody reads, then chunks every reader has passed,
+   * then the oldest chunks still needed, least recently used first. Readers of a dropped chunk
+   * continue with their own read.
    */
   #enforceBudget(): void {
     const maxBytes = this.#options.maxBytes ?? DEFAULT_MAX_STORE_BYTES;
@@ -324,17 +354,58 @@ export class RawRangeStore implements ISerializedIterableSource {
     for (const slot of this.#slots.values()) {
       total += slot.entry.byteSize();
     }
-    if (total <= maxBytes) {
+    if (total > maxBytes) {
+      total = this.#evict(total, maxBytes);
+    }
+    const telemetry = getTelemetry();
+    if (telemetry.isEnabled()) {
+      telemetry.gauge(RANGE_STORE_METRICS.bytes, total, "bytes", "pipeline");
+    }
+  }
+
+  #publishBytes(): void {
+    const telemetry = getTelemetry();
+    if (!telemetry.isEnabled()) {
       return;
     }
+    let total = 0;
+    for (const slot of this.#slots.values()) {
+      total += slot.entry.byteSize();
+    }
+    telemetry.gauge(RANGE_STORE_METRICS.bytes, total, "bytes", "pipeline");
+  }
+
+  /** Drops data until the store fits `maxBytes`, and returns the new total. */
+  #evict(startTotal: number, maxBytes: number): number {
+    let total = startTotal;
     const byAge = [...this.#slots.values()].sort((a, b) => a.lastUsed - b.lastUsed);
     for (const slot of byAge) {
       if (total <= maxBytes) {
-        return;
+        return total;
       }
       if (slot.entry.refCount() === 0 && slot.entry.status() !== "loading") {
         total -= slot.entry.byteSize();
         this.#slots.delete(slot.entry.topic);
+        countTelemetry(RANGE_STORE_METRICS.evictions, "idleTopic");
+      }
+    }
+    for (const slot of byAge) {
+      if (this.#slots.get(slot.entry.topic) !== slot) {
+        continue;
+      }
+      const passedByAll = Math.min(
+        ...[...slot.cursors].map((cursor) => slot.entry.firstNeededChunk(cursor)),
+      );
+      while (total > maxBytes) {
+        const freed = slot.entry.dropOldestChunk(passedByAll);
+        if (freed === 0) {
+          break;
+        }
+        total -= freed;
+        countTelemetry(RANGE_STORE_METRICS.evictions, "readChunk");
+      }
+      if (total <= maxBytes) {
+        return total;
       }
     }
     for (const slot of byAge) {
@@ -347,10 +418,12 @@ export class RawRangeStore implements ISerializedIterableSource {
           break;
         }
         total -= freed;
+        countTelemetry(RANGE_STORE_METRICS.evictions, "unreadChunk");
       }
       if (total <= maxBytes) {
-        return;
+        return total;
       }
     }
+    return total;
   }
 }

@@ -221,6 +221,40 @@ describe("RangeEntry", () => {
     expect(drain(entry, { chunk: 1, item: 0 }).results).toEqual([message(2, 10), message(3, 10)]);
   });
 
+  it("should only drop chunks below the given index", () => {
+    // Given
+    const entry = new RangeEntry("/a", { targetChunkMessages: 1 });
+    for (let sec = 1; sec <= 3; sec++) {
+      entry.append(message(sec, 10));
+    }
+
+    // When
+    const freed = [entry.dropOldestChunk(1), entry.dropOldestChunk(1)];
+
+    // Then
+    expect(freed[0]).toBeGreaterThan(0);
+    expect(freed[1]).toBe(0);
+    expect(drain(entry, { chunk: 1, item: 0 }).results).toEqual([message(2, 10), message(3, 10)]);
+  });
+
+  it("should count a fully read sealed chunk as no longer needed", () => {
+    // Given
+    const entry = new RangeEntry("/a", { targetChunkMessages: 2 });
+    for (let sec = 1; sec <= 3; sec++) {
+      entry.append(message(sec, 10));
+    }
+
+    // When
+    const needed = [
+      entry.firstNeededChunk({ chunk: 0, item: 1 }),
+      entry.firstNeededChunk({ chunk: 0, item: 2 }),
+      entry.firstNeededChunk({ chunk: 1, item: 1 }),
+    ];
+
+    // Then: chunk 0 is done once both its messages were read; the open chunk 1 may still grow
+    expect(needed).toEqual([0, 1, 1]);
+  });
+
   it("should not drop the chunk being filled", () => {
     // Given
     const entry = new RangeEntry("/a");

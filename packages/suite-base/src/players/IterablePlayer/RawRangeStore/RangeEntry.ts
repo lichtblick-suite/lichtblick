@@ -118,13 +118,21 @@ export class RangeEntry {
     if (view == undefined || item >= view.length()) {
       return undefined;
     }
-    return { result: view.resultAt(item), next: { chunk, item: item + 1 } };
+    // Past the end of a sealed chunk, point at the next one, so dropping this chunk can't strand it.
+    const next =
+      chunk < this.#sealed.length && item + 1 >= view.length()
+        ? { chunk: chunk + 1, item: 0 }
+        : { chunk, item: item + 1 };
+    return { result: view.resultAt(item), next };
   }
 
-  /** Drops the oldest sealed chunk and returns the bytes freed, or 0 if there is none. */
-  public dropOldestChunk(): number {
+  /**
+   * Drops the oldest sealed chunk if its index is below `before`, and returns the bytes freed, or
+   * 0 if nothing was dropped.
+   */
+  public dropOldestChunk(before = Infinity): number {
     const chunk = this.#sealed[this.#firstKept];
-    if (chunk == undefined) {
+    if (chunk == undefined || this.#firstKept >= before) {
       return 0;
     }
     this.#sealed[this.#firstKept] = undefined;
@@ -136,6 +144,14 @@ export class RangeEntry {
   /** Whether the start was dropped, so the entry can no longer serve a read from the beginning. */
   public headEvicted(): boolean {
     return this.#firstKept > 0;
+  }
+
+  /** Index of the first chunk a reader at `position` still needs; a fully read sealed chunk is done. */
+  public firstNeededChunk(position: ChunkPosition): number {
+    const view = this.chunkAt(position.chunk);
+    const done =
+      position.chunk < this.#sealed.length && view != undefined && position.item >= view.length();
+    return done ? position.chunk + 1 : position.chunk;
   }
 
   public byteSize(): number {

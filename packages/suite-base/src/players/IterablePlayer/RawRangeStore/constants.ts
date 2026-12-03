@@ -4,8 +4,8 @@
 /** A chunk is sealed once its message bytes reach this size. */
 export const DEFAULT_CHUNK_TARGET_BYTES = 2 * 1024 * 1024;
 
-/** Raw bytes the store may keep, from the phase 0 measurements; see PERF-09. */
-export const DEFAULT_MAX_STORE_BYTES = 512 * 1024 * 1024;
+/** Raw bytes the store may keep. They live outside the JS heap, so this only bounds total memory. */
+export const DEFAULT_MAX_STORE_BYTES = 1024 * 1024 * 1024;
 
 /** A chunk is also sealed at this many messages, so many small messages don't stay unpacked. */
 export const DEFAULT_CHUNK_TARGET_MESSAGES = 4096;
