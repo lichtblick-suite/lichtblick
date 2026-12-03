@@ -12,7 +12,7 @@ type Source = Pick<IDeserializedIterableSource, "messageIterator">;
 type Result = Readonly<IteratorResult>;
 
 // A failed cleanup must not stop the caller's own cleanup, hand-over or wake-up.
-function stopSourceIterator(iterator: AsyncIterator<Result> | undefined): void {
+export function stopSourceIterator(iterator: AsyncIterator<Result> | undefined): void {
   try {
     iterator?.return?.().catch((error: unknown) => {
       log.debug("Error closing source iterator:", error);
@@ -35,7 +35,7 @@ export type SharedRangeReaderOptions = {
 
 // Measured on a 3D + 2 Plot + State Transitions layout: Plot requested its topics at +0 ms and
 // State Transitions at +41-43 ms, so the quiet time must exceed that to share one pass.
-const DEFAULT_OPTIONS: SharedRangeReaderOptions = {
+export const DEFAULT_OPTIONS: SharedRangeReaderOptions = {
   quietMs: 60,
   maxWaitMs: 250,
   maxQueuedResults: 10_000,

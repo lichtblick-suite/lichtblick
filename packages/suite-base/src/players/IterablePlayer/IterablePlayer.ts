@@ -64,6 +64,7 @@ import {
   ISerializedIterableSource,
   IteratorResult,
 } from "./IIterableSource";
+import { RawRangeStore } from "./RawRangeStore/RawRangeStore";
 import { SharedRangeReader } from "./SharedRangeReader";
 import { coversFullRange } from "./coversFullRange";
 import { memoryMetricName } from "./memoryMetricName";
@@ -222,6 +223,7 @@ export class IterablePlayer implements Player {
 
   #messageRangeSource?: IDeserializedIterableSource;
   #sharedRangeReader?: SharedRangeReader;
+  #rawRangeStore?: RawRangeStore;
   #samplingEnabled: boolean = false;
 
   #queueEmitState: ReturnType<typeof debouncePromise>;
@@ -468,10 +470,14 @@ export class IterablePlayer implements Player {
     topic: string,
     options?: { start?: Time; end?: Time; abort?: AbortSignal },
   ): AsyncIterableIterator<Readonly<IteratorResult>> | undefined {
-    // Full-range reads of different topics share one pass over the source; cancelling the
-    // returned iterator via return() stops it, so the abort signal isn't needed there.
-    if (options?.start == undefined && options?.end == undefined) {
-      return this.#sharedRangeReader?.iterator(topic);
+    // Deserialized sources share full-range reads here; serialized ones in the RawRangeStore below
+    // the deserializer. Cancelling via return() stops a shared read, so it ignores the abort signal.
+    if (
+      this.#sharedRangeReader != undefined &&
+      options?.start == undefined &&
+      options?.end == undefined
+    ) {
+      return this.#sharedRangeReader.iterator(topic);
     }
 
     const topicSelection = new Map([[topic, { topic }]]);
@@ -479,9 +485,9 @@ export class IterablePlayer implements Player {
     return this.#messageRangeSource?.messageIterator({
       topics: topicSelection,
       consumptionType: "full",
-      start: options.start,
-      end: options.end,
-      abort: options.abort,
+      start: options?.start,
+      end: options?.end,
+      abort: options?.abort,
     });
   }
 
@@ -706,13 +712,14 @@ export class IterablePlayer implements Player {
 
       if (this.#iterableSource.sourceType === "deserialized") {
         this.#messageRangeSource = this.#iterableSource;
+        this.#sharedRangeReader = new SharedRangeReader(this.#messageRangeSource);
       } else {
-        this.#messageRangeSource = new DeserializingIterableSource(this.#iterableSource);
+        this.#rawRangeStore = new RawRangeStore(this.#iterableSource);
+        this.#messageRangeSource = new DeserializingIterableSource(this.#rawRangeStore);
         (this.#messageRangeSource as DeserializingIterableSource).initializeDeserializers(
           initResult,
         );
       }
-      this.#sharedRangeReader = new SharedRangeReader(this.#messageRangeSource);
 
       if (this.#enablePreload) {
         // --- setup block loader which loads messages for _full_ subscriptions in the "background"
@@ -1349,6 +1356,7 @@ export class IterablePlayer implements Player {
 
     try {
       this.#sharedRangeReader?.close();
+      this.#rawRangeStore?.close();
       await this.#blockLoader?.stopLoading();
       await this.#blockLoadingProcess;
       await this.#bufferImpl.terminate();

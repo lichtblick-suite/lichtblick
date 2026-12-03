@@ -148,6 +148,19 @@ describe("RangeEntry", () => {
     expect(drain(entry, { chunk: 0, item: 0 }).results).toHaveLength(1);
   });
 
+  it("should refuse a message on another topic", () => {
+    // Given
+    const entry = new RangeEntry("/a");
+
+    // When
+    const append = () => {
+      entry.append(RawResultBuilder.message({ topic: "/b" }));
+    };
+
+    // Then
+    expect(append).toThrow("got a message on /b");
+  });
+
   it("should not accept results after it finished", () => {
     // Given
     const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
@@ -173,7 +186,7 @@ describe("RangeEntry", () => {
     const afterSeal = entry.byteSize();
 
     // Then
-    expect(whileOpen).toBe(50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
+    expect(whileOpen).toBeGreaterThanOrEqual(2 * 50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
     expect(afterSeal).toBeGreaterThanOrEqual(100);
     expect(afterSeal).toBeLessThan(100 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
   });

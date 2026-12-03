@@ -1,0 +1,293 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+import { compare } from "@lichtblick/rostime";
+import { Immutable } from "@lichtblick/suite";
+import RawResultBuilder from "@lichtblick/suite-base/testing/builders/RawResultBuilder";
+
+import { IIterableSource, MessageIteratorArgs } from "../IIterableSource";
+import { RawRangeStore } from "./RawRangeStore";
+import { RawResult } from "./types";
+
+const FAST = { quietMs: 1, maxWaitMs: 5 };
+
+function message(topic: string, sec: number): RawResult {
+  return RawResultBuilder.message({
+    topic,
+    receiveTime: { sec, nsec: 0 },
+    message: new Uint8Array([sec]),
+  });
+}
+
+/** Like a real source: yields in time order, only the requested topics, with fresh buffers. */
+function createSource(results: RawResult[]) {
+  const returned = jest.fn();
+  const messageIterator = jest.fn((args: Immutable<MessageIteratorArgs>) => {
+    const iterator = (async function* (): AsyncGenerator<RawResult> {
+      for (const result of results) {
+        if (result.type === "message-event") {
+          if (!args.topics.has(result.msgEvent.topic)) {
+            continue;
+          }
+          if (args.start != undefined && compare(result.msgEvent.receiveTime, args.start) < 0) {
+            continue;
+          }
+          yield {
+            ...result,
+            msgEvent: { ...result.msgEvent, message: result.msgEvent.message.slice() },
+          };
+          continue;
+        }
+        yield result;
+      }
+    })();
+    const originalReturn = iterator.return.bind(iterator);
+    iterator.return = async (value) => {
+      returned();
+      return await originalReturn(value);
+    };
+    return iterator;
+  });
+  const source: IIterableSource<Uint8Array> = {
+    initialize: jest.fn(),
+    getBackfillMessages: jest.fn(),
+    messageIterator,
+  };
+  return { source, messageIterator, returned };
+}
+
+function fullRead(store: RawRangeStore, topic: string, abort?: AbortSignal) {
+  return store.messageIterator({
+    topics: new Map([[topic, { topic }]]),
+    consumptionType: "full",
+    abort,
+  });
+}
+
+async function collect(iterator: AsyncIterableIterator<RawResult>): Promise<RawResult[]> {
+  const out: RawResult[] = [];
+  for await (const result of iterator) {
+    out.push(result);
+  }
+  return out;
+}
+
+const only = (results: RawResult[], topic: string) =>
+  results.filter((r) => r.type === "message-event" && r.msgEvent.topic === topic);
+
+describe("RawRangeStore", () => {
+  const stream = [message("/a", 1), message("/b", 2), message("/c", 3), message("/a", 4)];
+
+  it("should read topics requested together in one pass and give each reader only its topic", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const [a, b] = await Promise.all([
+      collect(fullRead(store, "/a")),
+      collect(fullRead(store, "/b")),
+    ]);
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledTimes(1);
+    expect([...messageIterator.mock.calls[0]![0].topics.keys()]).toEqual(["/a", "/b"]);
+    expect(a).toEqual(only(stream, "/a"));
+    expect(b).toEqual(only(stream, "/b"));
+  });
+
+  it("should serve readers of the same topic from one read with independent bytes", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const [first, second] = await Promise.all([
+      collect(fullRead(store, "/a")),
+      collect(fullRead(store, "/a")),
+    ]);
+    const firstMessage = first[0]!;
+    if (firstMessage.type === "message-event") {
+      firstMessage.msgEvent.message[0] = 42;
+    }
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(only(stream, "/a"));
+  });
+
+  it("should serve a reader that comes after loading finished from memory", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    await collect(fullRead(store, "/a"));
+
+    // When
+    const late = await collect(fullRead(store, "/a"));
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledTimes(1);
+    expect(late).toEqual(only(stream, "/a"));
+  });
+
+  it("should give a reader that joins while loading everything from the start", async () => {
+    // Given
+    const many = Array.from({ length: 200 }, (_, sec) => message("/a", sec));
+    const { source, messageIterator } = createSource(many);
+    const store = new RawRangeStore(source, FAST);
+    const early = fullRead(store, "/a");
+    await early.next();
+
+    // When
+    const [rest, joined] = await Promise.all([collect(early), collect(fullRead(store, "/a"))]);
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledTimes(1);
+    expect(rest).toEqual(many.slice(1));
+    expect(joined).toEqual(many);
+  });
+
+  it("should stop the pass when the last reader of a loading topic leaves", async () => {
+    // Given
+    const endless = Array.from({ length: 100_000 }, (_, sec) => message("/a", sec));
+    const { source, returned } = createSource(endless);
+    const store = new RawRangeStore(source, FAST);
+    const reader = fullRead(store, "/a");
+    await reader.next();
+
+    // When
+    await reader.return!();
+
+    // Then
+    expect(returned).toHaveBeenCalled();
+  });
+
+  it("should not let a reader that stops pulling block the others", async () => {
+    // Given
+    const { source } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    const idle = fullRead(store, "/a");
+    await idle.next();
+
+    // When
+    const b = await collect(fullRead(store, "/b"));
+
+    // Then
+    expect(b).toEqual(only(stream, "/b"));
+  });
+
+  it("should give alerts and stamps to every topic of the pass", async () => {
+    // Given
+    const alert = RawResultBuilder.alert();
+    const stamp = RawResultBuilder.stamp(9);
+    const { source } = createSource([alert, ...stream, stamp]);
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const [a, b] = await Promise.all([
+      collect(fullRead(store, "/a")),
+      collect(fullRead(store, "/b")),
+    ]);
+
+    // Then
+    expect(a).toEqual([alert, ...only(stream, "/a"), stamp]);
+    expect(b).toEqual([alert, ...only(stream, "/b"), stamp]);
+  });
+
+  it.each([
+    ["bounded", { start: { sec: 2, nsec: 0 } }],
+    ["partial", { consumptionType: "partial" as const }],
+  ])("should pass %s reads straight to the source", async (_, extra) => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    const args = { topics: new Map([["/a", { topic: "/a" }]]), consumptionType: "full" as const };
+
+    // When
+    await collect(store.messageIterator({ ...args, ...extra }));
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledWith({ ...args, ...extra });
+  });
+
+  it("should pass multi-topic reads straight to the source", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    const args = {
+      topics: new Map([
+        ["/a", { topic: "/a" }],
+        ["/b", { topic: "/b" }],
+      ]),
+      consumptionType: "full" as const,
+    };
+
+    // When
+    const results = await collect(store.messageIterator(args));
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledWith(args);
+    expect(results).toHaveLength(3);
+  });
+
+  it("should fail the readers of a failed pass and read again on the next request", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    messageIterator.mockImplementationOnce(() =>
+      (async function* () {
+        yield message("/a", 1);
+        throw new Error("broken file");
+      })(),
+    );
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const failed = collect(fullRead(store, "/a"));
+    await expect(failed).rejects.toThrow("broken file");
+    const retried = await collect(fullRead(store, "/a"));
+
+    // Then
+    expect(messageIterator).toHaveBeenCalledTimes(2);
+    expect(retried).toEqual(only(stream, "/a"));
+  });
+
+  it("should end a waiting reader when its abort signal fires", async () => {
+    // Given
+    const { source } = createSource(stream);
+    source.messageIterator = jest.fn(() =>
+      (async function* () {
+        await new Promise(() => {});
+        yield message("/a", 1);
+      })(),
+    );
+    const store = new RawRangeStore(source, FAST);
+    const controller = new AbortController();
+    const reader = fullRead(store, "/a", controller.signal);
+    const pending = reader.next();
+
+    // When
+    controller.abort();
+
+    // Then
+    await expect(pending).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it("should end readers and not read for new requests after close", async () => {
+    // Given
+    const endless = Array.from({ length: 100_000 }, (_, sec) => message("/a", sec));
+    const { source, messageIterator, returned } = createSource(endless);
+    const store = new RawRangeStore(source, FAST);
+    const reader = fullRead(store, "/a");
+    await reader.next();
+
+    // When
+    store.close();
+    const late = await collect(fullRead(store, "/b"));
+
+    // Then
+    expect(returned).toHaveBeenCalled();
+    expect(await reader.next()).toEqual({ done: true, value: undefined });
+    expect(late).toEqual([]);
+    expect(messageIterator).toHaveBeenCalledTimes(1);
+  });
+});

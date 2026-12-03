@@ -31,6 +31,9 @@ export class RangeEntry {
       throw new Error(`Cannot append to a ${this.#status} range entry for ${this.topic}`);
     }
     if (result.type === "message-event") {
+      if (result.msgEvent.topic !== this.topic) {
+        throw new Error(`Range entry for ${this.topic} got a message on ${result.msgEvent.topic}`);
+      }
       const length = result.msgEvent.message.byteLength;
       // A message that doesn't fit starts a new chunk, so a large message gets a chunk of its own.
       if (

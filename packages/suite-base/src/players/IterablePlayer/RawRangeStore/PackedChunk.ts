@@ -8,8 +8,8 @@ import { ChunkView, RawResult } from "./types";
 
 type OtherResult = Exclude<RawResult, { type: "message-event" }>;
 
-// Topic and schema indexes are stored in a Uint16Array.
-const MAX_NAMES_PER_CHUNK = 0xffff;
+// Grows by doubling and is trimmed once when the chunk is sealed.
+const INITIAL_OPEN_CHUNK_BYTES = 64 * 1024;
 
 function checkPosition(position: number, length: number): void {
   if (!Number.isInteger(position) || position < 0 || position >= length) {
@@ -33,28 +33,40 @@ function lowerBound(sorted: readonly number[], target: number): number {
 }
 
 /**
- * The chunk currently being filled. It keeps results as they came from the source until it is
- * sealed into a {@link PackedChunk}.
+ * The chunk currently being filled. Message bytes are copied into one growing buffer as they
+ * arrive, so each source buffer can go to its first reader without a copy.
  */
 export class OpenChunk implements ChunkView {
   readonly #items: RawResult[] = [];
-  #messageCount = 0;
+  // Message index per position, -1 for alerts and stamps.
+  readonly #messageIndex: number[] = [];
+  readonly #offsets: number[] = [];
+  readonly #lengths: number[] = [];
+  // The source's buffer per message until its first reader takes it.
+  readonly #originals: (Uint8Array | undefined)[] = [];
+  #bytes = new Uint8Array(INITIAL_OPEN_CHUNK_BYTES);
   #messageBytes = 0;
-  #sealed = false;
 
-  /**
-   * Keeps the message's buffer without copying: sources hand over a buffer per message and never
-   * touch it again.
-   */
+  /** Sources hand over a buffer per message and never touch it again. */
   public append(result: RawResult): void {
-    if (this.#sealed) {
-      throw new Error("Cannot append to a sealed chunk");
-    }
     this.#items.push(result);
-    if (result.type === "message-event") {
-      this.#messageCount++;
-      this.#messageBytes += result.msgEvent.message.byteLength;
+    if (result.type !== "message-event") {
+      this.#messageIndex.push(-1);
+      return;
     }
+    const message = result.msgEvent.message;
+    const end = this.#messageBytes + message.byteLength;
+    if (end > this.#bytes.byteLength) {
+      const grown = new Uint8Array(Math.max(end, this.#bytes.byteLength * 2));
+      grown.set(this.#bytes.subarray(0, this.#messageBytes));
+      this.#bytes = grown;
+    }
+    this.#bytes.set(message, this.#messageBytes);
+    this.#messageIndex.push(this.#offsets.length);
+    this.#offsets.push(this.#messageBytes);
+    this.#lengths.push(message.byteLength);
+    this.#originals.push(message);
+    this.#messageBytes = end;
   }
 
   public length(): number {
@@ -62,7 +74,7 @@ export class OpenChunk implements ChunkView {
   }
 
   public messageCount(): number {
-    return this.#messageCount;
+    return this.#offsets.length;
   }
 
   public messageBytes(): number {
@@ -70,7 +82,12 @@ export class OpenChunk implements ChunkView {
   }
 
   public byteSize(): number {
-    return this.#messageBytes + this.#messageCount * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES;
+    // The source buffers stay referenced by their events until the chunk is sealed.
+    return (
+      this.#bytes.byteLength +
+      this.#messageBytes +
+      this.#offsets.length * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES
+    );
   }
 
   public resultAt(position: number): RawResult {
@@ -79,15 +96,29 @@ export class OpenChunk implements ChunkView {
     if (result.type !== "message-event") {
       return result;
     }
-    return {
-      type: "message-event",
-      msgEvent: { ...result.msgEvent, message: result.msgEvent.message.slice() },
+    const index = this.#messageIndex[position]!;
+    const original = this.#originals[index];
+    this.#originals[index] = undefined;
+    const offset = this.#offsets[index]!;
+    const message = original ?? this.#bytes.slice(offset, offset + this.#lengths[index]!);
+    const msgEvent: MessageEvent<Uint8Array> = {
+      ...result.msgEvent,
+      receiveTime: { ...result.msgEvent.receiveTime },
+      message,
     };
+    if (result.msgEvent.publishTime != undefined) {
+      msgEvent.publishTime = { ...result.msgEvent.publishTime };
+    }
+    return { type: "message-event", msgEvent };
   }
 
   public seal(): PackedChunk {
-    this.#sealed = true;
-    return new PackedChunk(this.#items, this.#messageCount, this.#messageBytes);
+    return new PackedChunk(
+      this.#items,
+      this.#bytes.slice(0, this.#messageBytes),
+      this.#offsets,
+      this.#lengths,
+    );
   }
 }
 
@@ -107,28 +138,33 @@ export class PackedChunk implements ChunkView {
   // NaN marks a message without a publish time.
   readonly #publishSec: Float64Array;
   readonly #publishNsec: Uint32Array;
-  readonly #topicIndex: Uint16Array;
+  // Chunks belong to one RangeEntry, so they hold a single topic.
+  #topic = "";
+  // shortcut: wraps past 65,536 schema names per chunk, upgrade if a topic ever has that many.
   readonly #schemaIndex: Uint16Array;
-  readonly #topics: string[] = [];
   readonly #schemaNames: string[] = [];
   readonly #otherPositions: number[] = [];
   readonly #others: OtherResult[] = [];
 
-  public constructor(items: readonly RawResult[], messageCount: number, messageBytes: number) {
+  public constructor(
+    items: readonly RawResult[],
+    bytes: Uint8Array,
+    offsets: readonly number[],
+    lengths: readonly number[],
+  ) {
+    const messageCount = offsets.length;
     this.#length = items.length;
-    this.#bytes = new Uint8Array(messageBytes);
-    this.#offsets = new Uint32Array(messageCount);
-    this.#lengths = new Uint32Array(messageCount);
+    this.#bytes = bytes;
+    this.#offsets = Uint32Array.from(offsets);
+    this.#lengths = Uint32Array.from(lengths);
     this.#sizesInBytes = new Float64Array(messageCount);
     this.#receiveSec = new Float64Array(messageCount);
     this.#receiveNsec = new Uint32Array(messageCount);
     this.#publishSec = new Float64Array(messageCount);
     this.#publishNsec = new Uint32Array(messageCount);
-    this.#topicIndex = new Uint16Array(messageCount);
     this.#schemaIndex = new Uint16Array(messageCount);
 
     let messageIndex = 0;
-    let offset = 0;
     for (let position = 0; position < items.length; position++) {
       const item = items[position]!;
       if (item.type !== "message-event") {
@@ -137,20 +173,16 @@ export class PackedChunk implements ChunkView {
         continue;
       }
       const { msgEvent } = item;
-      this.#bytes.set(msgEvent.message, offset);
-      this.#offsets[messageIndex] = offset;
-      this.#lengths[messageIndex] = msgEvent.message.byteLength;
       this.#sizesInBytes[messageIndex] = msgEvent.sizeInBytes;
       this.#receiveSec[messageIndex] = msgEvent.receiveTime.sec;
       this.#receiveNsec[messageIndex] = msgEvent.receiveTime.nsec;
       this.#publishSec[messageIndex] = msgEvent.publishTime?.sec ?? NaN;
       this.#publishNsec[messageIndex] = msgEvent.publishTime?.nsec ?? 0;
-      this.#topicIndex[messageIndex] = PackedChunk.#indexOf(this.#topics, msgEvent.topic);
+      this.#topic = msgEvent.topic;
       this.#schemaIndex[messageIndex] = PackedChunk.#indexOf(
         this.#schemaNames,
         msgEvent.schemaName,
       );
-      offset += msgEvent.message.byteLength;
       messageIndex++;
     }
   }
@@ -159,9 +191,6 @@ export class PackedChunk implements ChunkView {
     const index = values.indexOf(value);
     if (index !== -1) {
       return index;
-    }
-    if (values.length > MAX_NAMES_PER_CHUNK) {
-      throw new Error(`A chunk can hold at most ${MAX_NAMES_PER_CHUNK + 1} topic or schema names`);
     }
     values.push(value);
     return values.length - 1;
@@ -181,7 +210,6 @@ export class PackedChunk implements ChunkView {
       this.#receiveNsec.byteLength +
       this.#publishSec.byteLength +
       this.#publishNsec.byteLength +
-      this.#topicIndex.byteLength +
       this.#schemaIndex.byteLength
     );
   }
@@ -195,7 +223,7 @@ export class PackedChunk implements ChunkView {
     const messageIndex = position - otherIndex;
     const offset = this.#offsets[messageIndex]!;
     const msgEvent: MessageEvent<Uint8Array> = {
-      topic: this.#topics[this.#topicIndex[messageIndex]!]!,
+      topic: this.#topic,
       schemaName: this.#schemaNames[this.#schemaIndex[messageIndex]!]!,
       receiveTime: { sec: this.#receiveSec[messageIndex]!, nsec: this.#receiveNsec[messageIndex]! },
       message: this.#bytes.slice(offset, offset + this.#lengths[messageIndex]!),

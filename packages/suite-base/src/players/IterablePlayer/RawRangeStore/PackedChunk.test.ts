@@ -39,7 +39,7 @@ describe("PackedChunk", () => {
         schemaName: "pkg/Other",
         sizeInBytes: 99,
       }),
-      RawResultBuilder.message({ topic: "/b", message: new Uint8Array([4, 5]) }),
+      RawResultBuilder.message({ message: new Uint8Array([4, 5]) }),
     ];
 
     // When
@@ -143,18 +143,51 @@ describe("PackedChunk", () => {
 });
 
 describe("OpenChunk", () => {
-  it("should give each read its own copy while still open", () => {
+  it("should hand the source buffer to the first reader and copies to later ones", () => {
     // Given
     const open = new OpenChunk();
     const item = RawResultBuilder.messageAt(1);
     open.append(item);
 
     // When
-    bytesOf(open.resultAt(0))[0] = 42;
+    const first = bytesOf(open.resultAt(0));
+    first[0] = 42;
+    const second = bytesOf(open.resultAt(0));
+
+    // Then
+    expect(first).toBe(bytesOf(item));
+    expect(second).toEqual(bytesOf(RawResultBuilder.messageAt(1)));
+    expect(readAll(open.seal())).toEqual([RawResultBuilder.messageAt(1)]);
+  });
+
+  it("should keep its bytes when the first reader transfers the buffer away", () => {
+    // Given
+    const open = new OpenChunk();
+    open.append(RawResultBuilder.messageAt(1));
+    const first = bytesOf(open.resultAt(0));
+
+    // When
+    structuredClone(first.buffer, { transfer: [first.buffer] });
+
+    // Then
+    expect(first.byteLength).toBe(0);
+    expect(open.resultAt(0)).toEqual(RawResultBuilder.messageAt(1));
+  });
+
+  it("should give each read its own time objects", () => {
+    // Given
+    const open = new OpenChunk();
+    open.append(RawResultBuilder.messageAt(1));
+    const first = open.resultAt(0);
+
+    // When
+    if (first.type === "message-event") {
+      first.msgEvent.receiveTime.sec = 99;
+      first.msgEvent.publishTime!.sec = 99;
+    }
 
     // Then
     expect(open.resultAt(0)).toEqual(RawResultBuilder.messageAt(1));
-    expect(open.resultAt(0)).not.toBe(item);
   });
 
   it("should count messages and message bytes but not alerts", () => {
@@ -180,8 +213,8 @@ describe("OpenChunk", () => {
     open.append(RawResultBuilder.messageAt(1, 10));
     open.append(RawResultBuilder.messageAt(2, 10));
 
-    // Then
-    expect(open.byteSize()).toBe(20 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
+    // Then: its copy, the source buffers and the per-message overhead
+    expect(open.byteSize()).toBeGreaterThanOrEqual(2 * 20 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
   });
 
   it("should refuse to read past its end", () => {
@@ -194,20 +227,5 @@ describe("OpenChunk", () => {
 
     // Then
     expect(read).toThrow(RangeError);
-  });
-
-  it("should not accept results once sealed", () => {
-    // Given
-    const open = new OpenChunk();
-    open.append(RawResultBuilder.messageAt(1));
-    open.seal();
-
-    // When
-    const append = () => {
-      open.append(RawResultBuilder.messageAt(2));
-    };
-
-    // Then
-    expect(append).toThrow("sealed");
   });
 });
