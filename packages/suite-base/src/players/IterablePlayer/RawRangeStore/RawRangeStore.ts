@@ -280,8 +280,11 @@ export class RawRangeStore implements ISerializedIterableSource {
           // Each entry only gets its own topic's messages: a chunk labels all of them with one topic.
           const slot = byTopic.get(result.msgEvent.topic);
           if (slot != undefined && pass.slots.has(slot)) {
-            slot.entry.append(result);
+            const sealed = slot.entry.append(result);
             slot.changed.notifyAll();
+            if (sealed) {
+              this.#enforceBudget();
+            }
           }
           continue;
         }
@@ -294,6 +297,7 @@ export class RawRangeStore implements ISerializedIterableSource {
         slot.entry.finish();
         slot.changed.notifyAll();
       }
+      this.#enforceBudget();
     } catch (error: unknown) {
       for (const slot of pass.slots) {
         slot.entry.fail(error);
@@ -305,6 +309,48 @@ export class RawRangeStore implements ISerializedIterableSource {
       }
     } finally {
       this.#passes.delete(pass);
+    }
+  }
+
+  /**
+   * Above the budget, drops finished entries nobody reads, then the oldest chunks of the rest,
+   * least recently used first. Readers of a dropped chunk continue with their own read.
+   */
+  #enforceBudget(): void {
+    const maxBytes = this.#options.maxBytes ?? DEFAULT_MAX_STORE_BYTES;
+    // shortcut: open chunks are only counted once sealed, so the store can exceed the budget by
+    // up to one open chunk per loading topic; check on every append if that becomes too much.
+    let total = 0;
+    for (const slot of this.#slots.values()) {
+      total += slot.entry.byteSize();
+    }
+    if (total <= maxBytes) {
+      return;
+    }
+    const byAge = [...this.#slots.values()].sort((a, b) => a.lastUsed - b.lastUsed);
+    for (const slot of byAge) {
+      if (total <= maxBytes) {
+        return;
+      }
+      if (slot.entry.refCount() === 0 && slot.entry.status() !== "loading") {
+        total -= slot.entry.byteSize();
+        this.#slots.delete(slot.entry.topic);
+      }
+    }
+    for (const slot of byAge) {
+      if (this.#slots.get(slot.entry.topic) !== slot) {
+        continue;
+      }
+      while (total > maxBytes) {
+        const freed = slot.entry.dropOldestChunk();
+        if (freed === 0) {
+          break;
+        }
+        total -= freed;
+      }
+      if (total <= maxBytes) {
+        return;
+      }
     }
   }
 }

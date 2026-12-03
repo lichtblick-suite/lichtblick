@@ -7,13 +7,16 @@ import { ChunkPosition, ChunkView, EntryStatus, RangeEntryOptions, RawResult } f
 
 /**
  * Everything read so far for one topic: sealed {@link PackedChunk}s plus the chunk being filled.
- * Positions stay valid when the open chunk is sealed, so readers can follow a loading entry.
+ * Positions stay valid when the open chunk is sealed or old chunks are dropped, so readers can
+ * follow a loading entry.
  */
 export class RangeEntry {
   public readonly topic: string;
   readonly #targetChunkBytes: number;
   readonly #targetChunkMessages: number;
-  readonly #sealed: PackedChunk[] = [];
+  // Dropped chunks leave an empty slot so chunk indexes never shift.
+  readonly #sealed: (PackedChunk | undefined)[] = [];
+  #firstKept = 0;
   #open: OpenChunk | undefined;
   #sealedBytes = 0;
   #status: EntryStatus = "loading";
@@ -26,10 +29,12 @@ export class RangeEntry {
     this.#targetChunkMessages = options.targetChunkMessages ?? DEFAULT_CHUNK_TARGET_MESSAGES;
   }
 
-  public append(result: RawResult): void {
+  /** Returns whether a chunk was sealed. */
+  public append(result: RawResult): boolean {
     if (this.#status !== "loading") {
       throw new Error(`Cannot append to a ${this.#status} range entry for ${this.topic}`);
     }
+    let sealed = false;
     if (result.type === "message-event") {
       if (result.msgEvent.topic !== this.topic) {
         throw new Error(`Range entry for ${this.topic} got a message on ${result.msgEvent.topic}`);
@@ -41,7 +46,7 @@ export class RangeEntry {
         this.#open.messageCount() > 0 &&
         this.#open.messageBytes() + length > this.#targetChunkBytes
       ) {
-        this.#seal();
+        sealed = this.#seal();
       }
     }
     this.#open ??= new OpenChunk();
@@ -50,8 +55,9 @@ export class RangeEntry {
       this.#open.messageBytes() >= this.#targetChunkBytes ||
       this.#open.messageCount() >= this.#targetChunkMessages
     ) {
-      this.#seal();
+      sealed = this.#seal() || sealed;
     }
+    return sealed;
   }
 
   public finish(): void {
@@ -84,15 +90,24 @@ export class RangeEntry {
   }
 
   public chunkAt(index: number): ChunkView | undefined {
-    return this.#sealed[index] ?? (index === this.#sealed.length ? this.#open : undefined);
+    return index < this.#sealed.length
+      ? this.#sealed[index]
+      : index === this.#sealed.length
+        ? this.#open
+        : undefined;
   }
 
   /**
-   * Returns the result at `position` and the position after it, or undefined if nothing has been
-   * read there yet.
+   * Returns the result at `position` and the position after it, undefined if nothing has been read
+   * there yet, or "evicted" if that part was dropped.
    */
-  public readAt(position: ChunkPosition): { result: RawResult; next: ChunkPosition } | undefined {
+  public readAt(
+    position: ChunkPosition,
+  ): { result: RawResult; next: ChunkPosition } | undefined | "evicted" {
     let { chunk, item } = position;
+    if (chunk < this.#firstKept) {
+      return "evicted";
+    }
     let view = this.chunkAt(chunk);
     // A sealed chunk never grows, so a reader at its end moves on to the next one.
     while (view != undefined && item >= view.length() && chunk < this.#sealed.length) {
@@ -104,6 +119,23 @@ export class RangeEntry {
       return undefined;
     }
     return { result: view.resultAt(item), next: { chunk, item: item + 1 } };
+  }
+
+  /** Drops the oldest sealed chunk and returns the bytes freed, or 0 if there is none. */
+  public dropOldestChunk(): number {
+    const chunk = this.#sealed[this.#firstKept];
+    if (chunk == undefined) {
+      return 0;
+    }
+    this.#sealed[this.#firstKept] = undefined;
+    this.#firstKept++;
+    this.#sealedBytes -= chunk.byteSize();
+    return chunk.byteSize();
+  }
+
+  /** Whether the start was dropped, so the entry can no longer serve a read from the beginning. */
+  public headEvicted(): boolean {
+    return this.#firstKept > 0;
   }
 
   public byteSize(): number {
@@ -125,13 +157,14 @@ export class RangeEntry {
     return this.#refCount;
   }
 
-  #seal(): void {
+  #seal(): boolean {
     if (this.#open == undefined || this.#open.length() === 0) {
-      return;
+      return false;
     }
     const chunk = this.#open.seal();
     this.#sealed.push(chunk);
     this.#sealedBytes += chunk.byteSize();
     this.#open = undefined;
+    return true;
   }
 }

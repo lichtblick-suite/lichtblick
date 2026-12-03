@@ -290,4 +290,109 @@ describe("RawRangeStore", () => {
     expect(late).toEqual([]);
     expect(messageIterator).toHaveBeenCalledTimes(1);
   });
+
+  describe("budget", () => {
+    // One message per chunk, so every message seals a chunk and the budget is checked.
+    const SMALL = { ...FAST, targetChunkMessages: 1 };
+    const big = (topic: string, sec: number) =>
+      RawResultBuilder.message({
+        topic,
+        receiveTime: { sec, nsec: 0 },
+        message: new Uint8Array(1000).fill(sec),
+      });
+    const sixOnA = [1, 2, 3, 4, 5, 6].map((sec) => big("/a", sec));
+
+    it("should drop the least recently used finished topic nobody reads", async () => {
+      // Given: room for about two of the three topics
+      const threeTopics = ["/a", "/b", "/c"].flatMap((topic) => [big(topic, 1), big(topic, 2)]);
+      const { source, messageIterator } = createSource(threeTopics);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 4500 });
+      await collect(fullRead(store, "/a"));
+      await collect(fullRead(store, "/b"));
+
+      // When
+      await collect(fullRead(store, "/c"));
+      const callsBefore = messageIterator.mock.calls.length;
+      const b = await collect(fullRead(store, "/b"));
+      const a = await collect(fullRead(store, "/a"));
+
+      // Then: /b came from memory, /a had to be read again
+      expect(b).toEqual(only(threeTopics, "/b"));
+      expect(a).toEqual(only(threeTopics, "/a"));
+      expect(messageIterator.mock.calls.length).toBe(callsBefore + 1);
+      expect([...messageIterator.mock.calls.at(-1)![0].topics.keys()]).toEqual(["/a"]);
+    });
+
+    it("should let a reader whose next chunk was dropped continue with its own read", async () => {
+      // Given: several messages share the time where the reader stops
+      const sameTimeTies = [1, 2, 3, 3, 3, 4, 5, 6, 7, 8].map((sec) => big("/a", sec));
+      const { source, messageIterator } = createSource(sameTimeTies);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // The shared pass pauses after three messages until the reader has them.
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          for (const [index, result] of sameTimeTies.entries()) {
+            if (index === 3) {
+              await gate;
+            }
+            yield result;
+          }
+        })(),
+      );
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 3500 });
+      const reader = fullRead(store, "/a");
+      const firstThree = [await reader.next(), await reader.next(), await reader.next()].map(
+        (r) => r.value as RawResult,
+      );
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // When
+      const rest = await collect(reader);
+
+      // Then: every message exactly once, resumed at the last delivered time
+      expect([...firstThree, ...rest]).toEqual(sameTimeTies);
+      expect(messageIterator).toHaveBeenLastCalledWith(
+        expect.objectContaining({ start: { sec: 3, nsec: 0 } }),
+      );
+    });
+
+    it("should read straight from the source for a topic whose start was dropped", async () => {
+      // Given
+      const { source, messageIterator } = createSource(sixOnA);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 2500 });
+      const holder = fullRead(store, "/a");
+      await holder.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // When
+      const lateIterator = fullRead(store, "/a");
+      const late = await collect(lateIterator);
+
+      // Then: the store handed out the source's own iterator
+      expect(messageIterator.mock.results.at(-1)!.value).toBe(lateIterator);
+      expect(late).toEqual(sixOnA);
+      await holder.return!();
+    });
+
+    it("should keep the topic again once nobody reads its partial entry", async () => {
+      // Given
+      const { source, messageIterator } = createSource(sixOnA);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 2500 });
+      const holder = fullRead(store, "/a");
+      await holder.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // When
+      await holder.return!();
+      const next = fullRead(store, "/a");
+
+      // Then: the request is served by a new store entry, not passed through
+      expect(messageIterator.mock.results.map((result) => result.value)).not.toContain(next);
+      expect(await collect(next)).toEqual(sixOnA);
+    });
+  });
 });

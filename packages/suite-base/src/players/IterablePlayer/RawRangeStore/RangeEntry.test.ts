@@ -15,7 +15,7 @@ function drain(entry: RangeEntry, position: ChunkPosition) {
   let current = position;
   for (;;) {
     const read = entry.readAt(current);
-    if (read == undefined) {
+    if (read == undefined || read === "evicted") {
       return { results, position: current };
     }
     results.push(read.result);
@@ -189,6 +189,49 @@ describe("RangeEntry", () => {
     expect(whileOpen).toBeGreaterThanOrEqual(2 * 50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
     expect(afterSeal).toBeGreaterThanOrEqual(100);
     expect(afterSeal).toBeLessThan(100 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
+  });
+
+  it("should report when an append seals a chunk", () => {
+    // Given
+    const entry = new RangeEntry("/a", { targetChunkMessages: 2 });
+
+    // When
+    const sealed = [message(1, 1), message(2, 1), message(3, 1)].map((m) => entry.append(m));
+
+    // Then
+    expect(sealed).toEqual([false, true, false]);
+  });
+
+  it("should drop the oldest sealed chunk and keep later positions valid", () => {
+    // Given
+    const entry = new RangeEntry("/a", { targetChunkMessages: 1 });
+    for (let sec = 1; sec <= 3; sec++) {
+      entry.append(message(sec, 10));
+    }
+    const before = entry.byteSize();
+
+    // When
+    const freed = entry.dropOldestChunk();
+
+    // Then
+    expect(freed).toBeGreaterThanOrEqual(10);
+    expect(entry.byteSize()).toBe(before - freed);
+    expect(entry.headEvicted()).toBe(true);
+    expect(entry.readAt({ chunk: 0, item: 0 })).toBe("evicted");
+    expect(drain(entry, { chunk: 1, item: 0 }).results).toEqual([message(2, 10), message(3, 10)]);
+  });
+
+  it("should not drop the chunk being filled", () => {
+    // Given
+    const entry = new RangeEntry("/a");
+    entry.append(message(1, 10));
+
+    // When
+    const freed = entry.dropOldestChunk();
+
+    // Then
+    expect(freed).toBe(0);
+    expect(entry.headEvicted()).toBe(false);
   });
 
   it("should count references and refuse to release more than acquired", () => {
