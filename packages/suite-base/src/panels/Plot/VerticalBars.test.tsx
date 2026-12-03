@@ -44,6 +44,7 @@ describe("VerticalBars", () => {
       on: jest.fn(),
       off: jest.fn(),
       renderer: jest.fn(),
+      isFollowingCurrentTime: jest.fn().mockReturnValue(false),
     };
 
     jest.clearAllMocks();
@@ -96,5 +97,79 @@ describe("VerticalBars", () => {
   it("does not subscribe to messagePipeline when xAxisIsPlaybackTime is false", () => {
     setup({ coordinator: mockCoordinator, xAxisIsPlaybackTime: false });
     expect(mockSubscribe).not.toHaveBeenCalled();
+  });
+
+  describe("current-time bar and follow mode", () => {
+    // x values 1..5 map to pixels 10..110
+    const xScale = { min: 1, max: 5, left: 10, right: 110 };
+    const at = (seconds: number) => ({
+      playerState: {
+        activeData: {
+          startTime: { sec: 100, nsec: 0 },
+          currentTime: { sec: 100 + seconds, nsec: 0 },
+        },
+      },
+    });
+
+    let emitPlayerState: (state: ReturnType<typeof at>) => void;
+    const emitXScale = (scale: typeof xScale) => {
+      const [, handler] = mockCoordinator.on.mock.calls.find(
+        ([event]: [string]) => event === "xScaleChanged",
+      );
+      handler(scale);
+    };
+
+    beforeEach(() => {
+      (useHoverValue as jest.Mock).mockReturnValue(undefined);
+      mockSubscribe.mockImplementation((callback) => {
+        emitPlayerState = callback;
+        return jest.fn();
+      });
+    });
+
+    it("should not show the bar while the x-axis follows the playback time", () => {
+      // GIVEN a plot whose x-axis follows the playback time, at 5 s
+      mockCoordinator.isFollowingCurrentTime.mockReturnValue(true);
+      setup({ coordinator: mockCoordinator });
+      emitPlayerState(at(5));
+
+      // WHEN the x-axis window ending at 5 s has been rendered
+      emitXScale(xScale);
+
+      // THEN the bar is hidden instead of sitting on the right edge
+      expect(screen.getByTestId("vertical-bar").style.display).toBe("none");
+    });
+
+    it("should show the bar again when the x-axis stops following the playback time", () => {
+      // GIVEN a plot whose x-axis follows the playback time, at 3 s, so the bar is hidden
+      mockCoordinator.isFollowingCurrentTime.mockReturnValue(true);
+      setup({ coordinator: mockCoordinator });
+      emitPlayerState(at(3));
+      emitXScale({ ...xScale, min: -1, max: 3 });
+
+      // WHEN the user zooms out to 1 s - 5 s, which stops the x-axis from following
+      mockCoordinator.isFollowingCurrentTime.mockReturnValue(false);
+      emitXScale(xScale);
+
+      // THEN the bar is shown at the playback time
+      const bar = screen.getByTestId("vertical-bar");
+      expect(bar.style.display).toBe("block");
+      expect(bar.style.transform).toBe("translateX(60px)");
+    });
+
+    it("should show the bar at the playback time when the x-axis does not follow it", () => {
+      // GIVEN a plot whose x-axis is fixed at 1 s - 5 s
+      mockCoordinator.isFollowingCurrentTime.mockReturnValue(false);
+      setup({ coordinator: mockCoordinator });
+      emitXScale(xScale);
+
+      // WHEN playback reaches 3 s
+      emitPlayerState(at(3));
+
+      // THEN the bar is shown halfway across the plot
+      const bar = screen.getByTestId("vertical-bar");
+      expect(bar.style.display).toBe("block");
+      expect(bar.style.transform).toBe("translateX(60px)");
+    });
   });
 });
