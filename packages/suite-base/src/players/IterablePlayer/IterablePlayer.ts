@@ -466,10 +466,11 @@ export class IterablePlayer implements Player {
 
   public getBatchIterator(
     topic: string,
-    options?: { start?: Time; end?: Time },
+    options?: { start?: Time; end?: Time; abort?: AbortSignal },
   ): AsyncIterableIterator<Readonly<IteratorResult>> | undefined {
-    // Full-range reads of different topics share one pass over the source.
-    if (options == undefined) {
+    // Full-range reads of different topics share one pass over the source; cancelling the
+    // returned iterator via return() stops it, so the abort signal isn't needed there.
+    if (options?.start == undefined && options?.end == undefined) {
       return this.#sharedRangeReader?.iterator(topic);
     }
 
@@ -480,6 +481,7 @@ export class IterablePlayer implements Player {
       consumptionType: "full",
       start: options.start,
       end: options.end,
+      abort: options.abort,
     });
   }
 
