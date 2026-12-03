@@ -133,7 +133,7 @@
     "node-gyp@npm:^12.2.0": "patch:node-gyp@npm%3A12.4.0#./patches/node-gyp-tar8.patch"
   },
   "devDependencies": {
-    "@actions/core": "1.11.1",
+    "@actions/core": "3.0.1",
     "@actions/exec": "1.1.1",
     "@actions/tool-cache": "4.0.0",
     "@babel/core": "7.29.7",
