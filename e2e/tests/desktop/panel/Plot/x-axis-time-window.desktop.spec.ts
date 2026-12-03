@@ -34,7 +34,7 @@ async function openPlotXAxisSettings(mainWindow: Page): Promise<Locator> {
   await sidebar.openLayoutsTab();
   await mainWindow.getByTestId("create-new-layout").click();
   await sidebar.openPanelSettingsTab();
-  await mainWindow.getByText("Plot", { exact: true }).nth(0).click();
+  await mainWindow.getByTestId("empty-drop-target").getByTestId("panel-grid-card Plot").click();
   await mainWindow.getByTestId("add-series").click();
   await mainWindow.getByPlaceholder("/some/topic.msgs[0].field").fill(SERIES_PATH);
   await expect(mainWindow.getByTestId("plot-legend-row-path-label")).toHaveText(SERIES_PATH);
