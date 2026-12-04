@@ -7,15 +7,7 @@
 
 import { useTheme } from "@mui/material";
 import { produce } from "immer";
-import {
-  CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLatest } from "react-use";
 import { v4 as uuid } from "uuid";
 
@@ -319,14 +311,6 @@ function PanelExtensionAdapter(
   // slowRenderState to indicate that the panel could not keep up with rendering relative to
   // updates.
   const renderingRef = useRef<boolean>(false);
-  // Resumes the frame paused for the render in progress. A panel torn down mid-render never calls
-  // done(), so without this the message pipeline would wait for its pause timeout.
-  const resumePendingFrameRef = useRef<(() => void) | undefined>(undefined);
-  const resumePendingFrame = useCallback(() => {
-    const resume = resumePendingFrameRef.current;
-    resumePendingFrameRef.current = undefined;
-    resume?.();
-  }, []);
   useLayoutEffect(() => {
     /**
      * We need to check that the panel has been initialized because the renderFn function is being
@@ -378,7 +362,6 @@ function PanelExtensionAdapter(
 
     setSlowRender(false);
     const resumeFrame = pauseFrame(panelId);
-    resumePendingFrameRef.current = resumeFrame;
 
     if (telemetryEnabled) {
       recordFrameRendering(
@@ -405,9 +388,6 @@ function PanelExtensionAdapter(
           return;
         }
         doneCalled = true;
-        if (resumePendingFrameRef.current === resumeFrame) {
-          resumePendingFrameRef.current = undefined;
-        }
         resumeFrame();
         renderingRef.current = false;
 
@@ -421,7 +401,6 @@ function PanelExtensionAdapter(
         }
       });
     } catch (e: unknown) {
-      resumePendingFrame();
       const err = e as Error;
       setError(err);
     }
@@ -447,7 +426,6 @@ function PanelExtensionAdapter(
     forceConversion,
     telemetryLabels,
     frameTelemetryState,
-    resumePendingFrame,
   ]);
 
   const updatePanelSettingsTree = usePanelSettingsTreeUpdate();
@@ -888,7 +866,6 @@ function PanelExtensionAdapter(
 
     // Reset local state when the panel element is mounted or changes
     setRenderFn(undefined);
-    resumePendingFrame();
     renderingRef.current = false;
     // The fresh render state builder re-delivers the current frame, so count it again.
     resetPanelFrameTelemetryState(frameTelemetryState);
@@ -920,7 +897,6 @@ function PanelExtensionAdapter(
       if (onUnmount) {
         onUnmount();
       }
-      resumePendingFrame();
       isPanelInitializedRef.current = false;
       panelElement.remove();
       getMessagePipelineContext().setSubscriptions(panelId, []);
@@ -935,7 +911,6 @@ function PanelExtensionAdapter(
     playerIsInitializing,
     clearAlert,
     frameTelemetryState,
-    resumePendingFrame,
   ]);
 
   // Clear this panel's alerts on unmount.

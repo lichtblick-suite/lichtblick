@@ -922,37 +922,6 @@ describe("PanelExtensionAdapter", () => {
     mockRAF.mockRestore();
   });
 
-  it("should resume the paused frame when the panel unmounts before its render is done", async () => {
-    // Given - a panel that starts rendering a frame but never calls done()
-    const initPanel = (context: PanelExtensionContext) => {
-      context.watch("currentTime");
-      context.onRender = () => {};
-    };
-    const resumeFrame = jest.fn();
-    const pauseFrame = jest.fn(() => resumeFrame);
-    const { unmount } = render(
-      <ThemeProvider isDark>
-        <MockPanelContextProvider>
-          <PanelSetup
-            fixture={{ activeData: { currentTime: { sec: 1, nsec: 0 } } }}
-            pauseFrame={pauseFrame}
-          >
-            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
-          </PanelSetup>
-        </MockPanelContextProvider>
-      </ThemeProvider>,
-    );
-    await act(async () => undefined);
-    expect(pauseFrame).toHaveBeenCalled();
-    expect(resumeFrame).not.toHaveBeenCalled();
-
-    // When - the panel is removed, e.g. by a layout switch
-    unmount();
-
-    // Then - the message pipeline is not left waiting for the frame
-    expect(resumeFrame).toHaveBeenCalledTimes(1);
-  });
-
   it("ignores subscriptions after panel unmount", async () => {
     const sig = signal();
     const initPanel = jest.fn((context: PanelExtensionContext) => {
