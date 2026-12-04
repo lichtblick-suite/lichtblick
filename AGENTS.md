@@ -83,6 +83,18 @@ E2E tests:
   - `e2e/tmp/`
 - Keep dependency patch changes isolated to `patches/` and related dependency metadata.
 
+## AI Skills and Agents
+
+- Domain knowledge, SDD workflows and the `lb-*` agents live in `ai/` and ship as the
+  `lichtblick-dev` agent plugin ([lichtblick-agent-plugins](https://github.com/lichtblick-suite/lichtblick-agent-plugins)).
+- Load the `lichtblick-router` skill to find which agent owns a path and which `lichtblick-*`
+  skills to load; follow `lichtblick-conventions` before editing code.
+- Workflows run as commands: `/lichtblick-feature-develop`, `/lichtblick-bug-fix`,
+  `/lichtblick-open-pr`, `/lichtblick-review-pr`, `/lichtblick-release` and others.
+- When code changes make a skill outdated, update it under `ai/skills/` in the same change and run
+  `yarn ai:build`. Never edit `.github/skills`, `.github/agents` or `.github/instructions` directly:
+  they are generated.
+
 ## Reference Docs
 
 - Main project guide: [README.md](README.md)
