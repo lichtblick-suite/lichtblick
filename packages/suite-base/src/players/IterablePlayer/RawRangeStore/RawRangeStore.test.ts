@@ -285,6 +285,23 @@ describe("RawRangeStore", () => {
     expect(retried).toEqual(only(stream, "/a"));
   });
 
+  it("should fail the readers and read again when the source can't start a read", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    messageIterator.mockImplementationOnce(() => {
+      throw new Error("cannot open");
+    });
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const failed = collect(fullRead(store, "/a"));
+    await expect(failed).rejects.toThrow("cannot open");
+    const retried = await collect(fullRead(store, "/a"));
+
+    // Then
+    expect(retried).toEqual(only(stream, "/a"));
+  });
+
   it("should end a waiting reader when its abort signal fires", async () => {
     // Given
     const { source } = createSource(stream);
@@ -526,6 +543,34 @@ describe("RawRangeStore", () => {
       );
     });
 
+    it("should not deliver results of a reader's own read after close", async () => {
+      // Given: the reader's next chunk was dropped, and its own read waits at a gate
+      const { source, messageIterator } = createSource(sixOnA);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 2500 });
+      const reader = fullRead(store, "/a");
+      await reader.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          await gate;
+          yield* sixOnA.slice(1);
+        })(),
+      );
+      const pending = reader.next();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      // When
+      store.close();
+      release();
+
+      // Then
+      await expect(pending).resolves.toEqual({ done: true, value: undefined });
+    });
+
     it("should read straight from the source for a topic whose start was dropped", async () => {
       // Given
       const { source, messageIterator } = createSource(sixOnA);
@@ -634,6 +679,26 @@ describe("RawRangeStore", () => {
       expect(counters.get(`${RANGE_STORE_METRICS.evictions}:unreadChunk`)).toBeGreaterThan(0);
       expect(counters.get(`${RANGE_STORE_METRICS.fallbacks}:`)).toBe(1);
       expect(counters.get(`${RANGE_STORE_METRICS.passthrough}:`)).toBe(1);
+    });
+
+    it("should gauge zero kept bytes after a pass fails", async () => {
+      // Given: every message seals a chunk, then the read fails
+      const sink = installTestTelemetrySink();
+      const { source, messageIterator } = createSource([]);
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          yield big("/a", 1);
+          yield big("/a", 2);
+          throw new Error("broken file");
+        })(),
+      );
+      const store = new RawRangeStore(source, { ...FAST, targetChunkMessages: 1 });
+
+      // When
+      await expect(collect(fullRead(store, "/a"))).rejects.toThrow("broken file");
+
+      // Then
+      expect(publishAndCollect(sink).get(RANGE_STORE_METRICS.bytes)?.value).toBe(0);
     });
 
     it("should record nothing when telemetry is disabled", async () => {

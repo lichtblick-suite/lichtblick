@@ -281,7 +281,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     try {
       for (;;) {
         const next = await iterator.next();
-        if (next.done === true) {
+        if (next.done === true || this.#closed) {
           return;
         }
         const result = next.value;
@@ -333,10 +333,16 @@ export class RawRangeStore implements ISerializedIterableSource {
     if (this.#closed || slots.length === 0) {
       return;
     }
-    const iterator = this.#source.messageIterator({
-      topics: new Map(slots.map(({ entry }) => [entry.topic, { topic: entry.topic }])),
-      consumptionType: "full",
-    });
+    let iterator: AsyncIterator<RawResult>;
+    try {
+      iterator = this.#source.messageIterator({
+        topics: new Map(slots.map(({ entry }) => [entry.topic, { topic: entry.topic }])),
+        consumptionType: "full",
+      });
+    } catch (error: unknown) {
+      this.#failSlots(slots, error);
+      return;
+    }
     const pass: Pass = { iterator, slots: new Set(slots) };
     for (const slot of slots) {
       slot.pass = pass;
@@ -347,7 +353,6 @@ export class RawRangeStore implements ISerializedIterableSource {
   }
 
   async #runPass(pass: Pass): Promise<void> {
-    const byTopic = new Map([...pass.slots].map((slot) => [slot.entry.topic, slot]));
     let ended = false;
     try {
       while (pass.slots.size > 0) {
@@ -356,7 +361,7 @@ export class RawRangeStore implements ISerializedIterableSource {
           ended = true;
           break;
         }
-        this.#store(pass, byTopic, next.value);
+        this.#store(pass, next.value);
         await yieldIfBusy();
       }
       for (const slot of pass.slots) {
@@ -365,7 +370,7 @@ export class RawRangeStore implements ISerializedIterableSource {
       }
       this.#enforceBudget();
     } catch (error: unknown) {
-      this.#failPass(pass, error);
+      this.#failSlots(pass.slots, error);
     } finally {
       this.#passes.delete(pass);
       if (!ended) {
@@ -375,7 +380,7 @@ export class RawRangeStore implements ISerializedIterableSource {
   }
 
   /** Adds a message to its topic's entry, and alerts and stamps to every entry of the pass. */
-  #store(pass: Pass, byTopic: ReadonlyMap<string, Slot>, result: RawResult): void {
+  #store(pass: Pass, result: RawResult): void {
     if (result.type !== "message-event") {
       for (const slot of pass.slots) {
         slot.entry.append(result);
@@ -384,7 +389,8 @@ export class RawRangeStore implements ISerializedIterableSource {
       return;
     }
     // Each entry only gets its own topic's messages: a chunk labels all of them with one topic.
-    const slot = byTopic.get(result.msgEvent.topic);
+    // Looked up live so a cancelled slot isn't kept alive until the pass ends.
+    const slot = this.#slots.get(result.msgEvent.topic);
     if (slot == undefined || !pass.slots.has(slot)) {
       return;
     }
@@ -395,8 +401,8 @@ export class RawRangeStore implements ISerializedIterableSource {
     }
   }
 
-  #failPass(pass: Pass, error: unknown): void {
-    for (const slot of pass.slots) {
+  #failSlots(slots: Iterable<Slot>, error: unknown): void {
+    for (const slot of slots) {
       slot.entry.fail(error);
       // A failed entry is not kept, so the next request reads again.
       if (this.#slots.get(slot.entry.topic) === slot) {
@@ -404,6 +410,7 @@ export class RawRangeStore implements ISerializedIterableSource {
       }
       slot.changed.notifyAll();
     }
+    this.#publishBytes();
   }
 
   /**

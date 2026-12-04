@@ -10,6 +10,7 @@ type OtherResult = Exclude<RawResult, { type: "message-event" }>;
 
 // Grows by doubling and is trimmed once when the chunk is sealed.
 const INITIAL_OPEN_CHUNK_BYTES = 64 * 1024;
+const EMPTY_BYTES = new Uint8Array(0);
 
 function checkPosition(position: number, length: number): void {
   if (!Number.isInteger(position) || position < 0 || position >= length) {
@@ -42,19 +43,24 @@ export class OpenChunk implements ChunkView {
   readonly #messageIndex: number[] = [];
   readonly #offsets: number[] = [];
   readonly #lengths: number[] = [];
-  // The source's buffer per message until its first reader takes it.
+  // The source's buffer per message until its first reader takes it, if the message fills it.
   readonly #originals: (Uint8Array | undefined)[] = [];
   #bytes = new Uint8Array(INITIAL_OPEN_CHUNK_BYTES);
   #messageBytes = 0;
 
   /** Sources hand over a buffer per message and never touch it again. */
   public append(result: RawResult): void {
-    this.#items.push(result);
     if (result.type !== "message-event") {
+      this.#items.push(result);
       this.#messageIndex.push(-1);
       return;
     }
     const message = result.msgEvent.message;
+    // Keeping the source's view would retain its whole buffer, which the budget can't see.
+    this.#items.push({
+      type: "message-event",
+      msgEvent: { ...result.msgEvent, message: EMPTY_BYTES },
+    });
     const end = this.#messageBytes + message.byteLength;
     if (end > this.#bytes.byteLength) {
       const grown = new Uint8Array(Math.max(end, this.#bytes.byteLength * 2));
@@ -65,7 +71,9 @@ export class OpenChunk implements ChunkView {
     this.#messageIndex.push(this.#offsets.length);
     this.#offsets.push(this.#messageBytes);
     this.#lengths.push(message.byteLength);
-    this.#originals.push(message);
+    const fillsBuffer =
+      message.byteOffset === 0 && message.buffer.byteLength === message.byteLength;
+    this.#originals.push(fillsBuffer ? message : undefined);
     this.#messageBytes = end;
   }
 
@@ -82,7 +90,7 @@ export class OpenChunk implements ChunkView {
   }
 
   public byteSize(): number {
-    // The source buffers stay referenced by their events until the chunk is sealed.
+    // Source buffers stay referenced until their first read.
     return (
       this.#bytes.byteLength +
       this.#messageBytes +
@@ -101,9 +109,7 @@ export class OpenChunk implements ChunkView {
     this.#originals[index] = undefined;
     const offset = this.#offsets[index]!;
     const length = this.#lengths[index]!;
-    // A view into a larger buffer would keep all of it alive in the reader.
-    const compact = original?.byteOffset === 0 && original.buffer.byteLength === length;
-    const message = compact ? original : this.#bytes.slice(offset, offset + length);
+    const message = original ?? this.#bytes.slice(offset, offset + length);
     const msgEvent: MessageEvent<Uint8Array> = {
       ...result.msgEvent,
       receiveTime: { ...result.msgEvent.receiveTime },
