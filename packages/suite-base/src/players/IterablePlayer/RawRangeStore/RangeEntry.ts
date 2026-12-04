@@ -72,7 +72,7 @@ export class RangeEntry {
     if (this.#status !== "loading") {
       return;
     }
-    this.#seal();
+    // Not packed: packing may fail again the same way, and the open chunk stays readable.
     this.#status = "failed";
     this.#error = error;
   }
@@ -90,11 +90,10 @@ export class RangeEntry {
   }
 
   public chunkAt(index: number): ChunkView | undefined {
-    return index < this.#sealed.length
-      ? this.#sealed[index]
-      : index === this.#sealed.length
-        ? this.#open
-        : undefined;
+    if (index < this.#sealed.length) {
+      return this.#sealed[index];
+    }
+    return index === this.#sealed.length ? this.#open : undefined;
   }
 
   /**
@@ -146,12 +145,15 @@ export class RangeEntry {
     return this.#firstKept > 0;
   }
 
-  /** Index of the first chunk a reader at `position` still needs; a fully read sealed chunk is done. */
-  public firstNeededChunk(position: ChunkPosition): number {
+  /**
+   * The same position, moved to the start of the next chunk if it is at the end of a sealed one, so
+   * dropping fully read chunks can't strand a reader that read them while they were open.
+   */
+  public settle(position: ChunkPosition): ChunkPosition {
     const view = this.chunkAt(position.chunk);
     const done =
       position.chunk < this.#sealed.length && view != undefined && position.item >= view.length();
-    return done ? position.chunk + 1 : position.chunk;
+    return done ? { chunk: position.chunk + 1, item: 0 } : position;
   }
 
   public byteSize(): number {

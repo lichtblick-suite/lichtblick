@@ -97,7 +97,8 @@ export class SharedRangeReader {
       group.cancelStart();
     }
     this.#collecting = [];
-    for (const reader of [...this.#readers]) {
+    // A closing reader removes itself, which a Set iteration handles.
+    for (const reader of this.#readers) {
       reader.close();
     }
   }
@@ -332,22 +333,9 @@ class TopicReader {
       if (this.#closed) {
         return { done: true, value: undefined };
       }
-      if (this.#head < this.#queue.length) {
-        const value = this.#queue[this.#head]!;
-        this.#queue[this.#head] = undefined;
-        this.#head++;
-        if (value.type === "message-event") {
-          this.#queuedBytes -= value.msgEvent.sizeInBytes;
-          this.#recordHandedOut(value.msgEvent.receiveTime);
-        }
-        if (this.#head === this.#queue.length) {
-          this.#queue = [];
-          this.#head = 0;
-        } else if (this.#head >= COMPACT_AFTER && this.#head * 2 >= this.#queue.length) {
-          this.#queue = this.#queue.slice(this.#head);
-          this.#head = 0;
-        }
-        return { done: false, value };
+      const queued = this.#takeQueued();
+      if (queued != undefined) {
+        return { done: false, value: queued };
       }
       if (this.#ownIterator != undefined) {
         return await this.#nextOwn(this.#ownIterator);
@@ -364,6 +352,28 @@ class TopicReader {
         this.#wake = resolve;
       });
     }
+  }
+
+  /** Takes the next queued result, compacting the queue once most of it was handed out. */
+  #takeQueued(): Result | undefined {
+    if (this.#head >= this.#queue.length) {
+      return undefined;
+    }
+    const value = this.#queue[this.#head]!;
+    this.#queue[this.#head] = undefined;
+    this.#head++;
+    if (value.type === "message-event") {
+      this.#queuedBytes -= value.msgEvent.sizeInBytes;
+      this.#recordHandedOut(value.msgEvent.receiveTime);
+    }
+    if (this.#head === this.#queue.length) {
+      this.#queue = [];
+      this.#head = 0;
+    } else if (this.#head >= COMPACT_AFTER && this.#head * 2 >= this.#queue.length) {
+      this.#queue = this.#queue.slice(this.#head);
+      this.#head = 0;
+    }
+    return value;
   }
 
   async #nextOwn(

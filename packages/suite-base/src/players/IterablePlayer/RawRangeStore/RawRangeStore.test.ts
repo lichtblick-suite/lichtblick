@@ -8,6 +8,7 @@ import { BufferedTelemetrySink, setTelemetrySink } from "@lichtblick/suite-base/
 
 import { IIterableSource, MessageIteratorArgs } from "../IIterableSource";
 import { RANGE_STORE_METRICS } from "../constants";
+import { RangeEntry } from "./RangeEntry";
 import { RawRangeStore } from "./RawRangeStore";
 import { RawResult } from "./types";
 import {
@@ -305,6 +306,63 @@ describe("RawRangeStore", () => {
     await expect(pending).resolves.toEqual({ done: true, value: undefined });
   });
 
+  it("should end a reader whose abort fires while it gives other tasks a turn", async () => {
+    // Given: a complete entry, and a clock that makes the reader yield before every message
+    const { source } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    await collect(fullRead(store, "/a"));
+    let now = performance.now();
+    jest.spyOn(performance, "now").mockImplementation(() => (now += 10));
+    const controller = new AbortController();
+    const reader = fullRead(store, "/a", controller.signal);
+    const pending = reader.next();
+
+    // When
+    controller.abort();
+
+    // Then
+    await expect(pending).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it("should give a reader created before another one cancelled the topic all its messages", async () => {
+    // Given: the first pass delivers one message and then stalls
+    const { source, messageIterator } = createSource(stream);
+    messageIterator.mockImplementationOnce(() =>
+      (async function* (): AsyncGenerator<RawResult> {
+        yield message("/a", 1);
+        await new Promise(() => {});
+      })(),
+    );
+    const store = new RawRangeStore(source, FAST);
+    const late = fullRead(store, "/a");
+    const early = fullRead(store, "/a");
+    await early.next();
+
+    // When: the only started reader leaves, which cancels the loading topic
+    await early.return!();
+    const results = await collect(late);
+
+    // Then
+    expect(results).toEqual(only(stream, "/a"));
+    expect(messageIterator).toHaveBeenCalledTimes(2);
+  });
+
+  it("should close the source read when storing a result fails", async () => {
+    // Given
+    const { source, returned } = createSource(stream);
+    jest.spyOn(RangeEntry.prototype, "append").mockImplementation(() => {
+      throw new Error("out of memory");
+    });
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const reading = collect(fullRead(store, "/a"));
+
+    // Then
+    await expect(reading).rejects.toThrow("out of memory");
+    expect(returned).toHaveBeenCalled();
+  });
+
   it("should end readers and not read for new requests after close", async () => {
     // Given
     const endless = Array.from({ length: 100_000 }, (_, sec) => message("/a", sec));
@@ -352,7 +410,7 @@ describe("RawRangeStore", () => {
       // Then: /b came from memory, /a had to be read again
       expect(b).toEqual(only(threeTopics, "/b"));
       expect(a).toEqual(only(threeTopics, "/a"));
-      expect(messageIterator.mock.calls.length).toBe(callsBefore + 1);
+      expect(messageIterator.mock.calls).toHaveLength(callsBefore + 1);
       expect([...messageIterator.mock.calls.at(-1)![0].topics.keys()]).toEqual(["/a"]);
     });
 
@@ -395,6 +453,40 @@ describe("RawRangeStore", () => {
       expect(messageIterator).toHaveBeenCalledTimes(1);
       expect([...firstA, ...restA]).toEqual(only(both, "/a"));
       expect([firstB, ...restB]).toEqual(only(both, "/b"));
+    });
+
+    it("should not send a reader to its own read when it finished a chunk before it was sealed", async () => {
+      // Given: the reader reads the first message while its chunk is still open
+      const two = [big("/a", 1), big("/a", 2)];
+      const { source, messageIterator } = createSource(two);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          yield two[0]!;
+          await gate;
+          yield two[1]!;
+        })(),
+      );
+      // The second message seals the first chunk, and the budget only fits the new open chunk.
+      const store = new RawRangeStore(source, {
+        ...FAST,
+        targetChunkBytes: 1500,
+        maxBytes: 67_000,
+      });
+      const reader = fullRead(store, "/a");
+      const first = (await reader.next()).value as RawResult;
+
+      // When
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const rest = await collect(reader);
+
+      // Then
+      expect([first, ...rest]).toEqual(two);
+      expect(messageIterator).toHaveBeenCalledTimes(1);
     });
 
     it("should let a reader whose next chunk was dropped continue with its own read", async () => {

@@ -77,6 +77,20 @@ type Slot = {
 /** Receive time of the last message a reader got, and how many it got at that time. */
 type Checkpoint = { sec: number; nsec: number; count: number };
 
+function updateCheckpoint(checkpoint: Checkpoint, result: RawResult): void {
+  if (result.type !== "message-event") {
+    return;
+  }
+  const { sec, nsec } = result.msgEvent.receiveTime;
+  if (checkpoint.count > 0 && sec === checkpoint.sec && nsec === checkpoint.nsec) {
+    checkpoint.count++;
+    return;
+  }
+  checkpoint.sec = sec;
+  checkpoint.nsec = nsec;
+  checkpoint.count = 1;
+}
+
 /**
  * Keeps the raw bytes of full-range topic reads so every reader, now or later, is served from one
  * source pass. Topics requested close together share a pass. Readers get their own copies of the
@@ -133,6 +147,7 @@ export class RawRangeStore implements ISerializedIterableSource {
       return this.#source.messageIterator(args);
     }
     countTelemetry(this.#slots.has(topic) ? RANGE_STORE_METRICS.hits : RANGE_STORE_METRICS.misses);
+    // Taking the entry now lets topics requested together share a pass.
     return this.#read(this.#slotFor(topic), args.abort);
   }
 
@@ -142,6 +157,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     clearTimeout(this.#quietTimer);
     clearTimeout(this.#maxWaitTimer);
     for (const pass of this.#passes) {
+      pass.slots.clear();
       stopSourceIterator(pass.iterator);
     }
     for (const slot of this.#slots.values()) {
@@ -167,11 +183,17 @@ export class RawRangeStore implements ISerializedIterableSource {
     return slot;
   }
 
-  async *#read(slot: Slot, abort: AbortSignal | undefined): AsyncGenerator<RawResult> {
+  async *#read(requested: Slot, abort: AbortSignal | undefined): AsyncGenerator<RawResult> {
+    if (this.#closed) {
+      return;
+    }
+    const topic = requested.entry.topic;
+    // The entry may have been cancelled or dropped before this reader started.
+    const slot = this.#slots.get(topic) === requested ? requested : this.#slotFor(topic);
     const checkpoint: Checkpoint = { sec: 0, nsec: 0, count: 0 };
     const evicted = yield* this.#readEntry(slot, abort, checkpoint);
     if (evicted) {
-      yield* this.#readAlone(slot.entry.topic, abort, checkpoint);
+      yield* this.#readAlone(topic, abort, checkpoint);
     }
   }
 
@@ -185,58 +207,57 @@ export class RawRangeStore implements ISerializedIterableSource {
     const wake = () => {
       changed.notifyAll();
     };
+    const stopped = () => this.#closed || abort?.aborted === true;
     entry.acquire();
     slot.lastUsed = this.#clock++;
+    // The reader's position. Eviction may move it past a chunk the reader finished.
     const cursor: ChunkPosition = { chunk: 0, item: 0 };
     slot.cursors.add(cursor);
     abort?.addEventListener("abort", wake, { once: true });
     try {
-      let position: ChunkPosition = { chunk: 0, item: 0 };
-      for (;;) {
-        if (this.#closed || abort?.aborted === true) {
-          return false;
-        }
-        const read = entry.readAt(position);
+      while (!stopped()) {
+        const read = entry.readAt(cursor);
         if (read === "evicted") {
           return true;
         }
-        if (read != undefined) {
-          position = read.next;
-          cursor.chunk = position.chunk;
-          cursor.item = position.item;
-          if (read.result.type === "message-event") {
-            const { sec, nsec } = read.result.msgEvent.receiveTime;
-            if (checkpoint.count > 0 && sec === checkpoint.sec && nsec === checkpoint.nsec) {
-              checkpoint.count++;
-            } else {
-              checkpoint.sec = sec;
-              checkpoint.nsec = nsec;
-              checkpoint.count = 1;
-            }
+        if (read == undefined) {
+          if (entry.status() === "complete") {
+            return false;
           }
-          await yieldIfBusy();
-          yield read.result;
+          if (entry.status() === "failed") {
+            throw entry.error();
+          }
+          await changed.wait();
           continue;
         }
-        if (entry.status() === "complete") {
+        cursor.chunk = read.next.chunk;
+        cursor.item = read.next.item;
+        updateCheckpoint(checkpoint, read.result);
+        await yieldIfBusy();
+        if (stopped()) {
           return false;
         }
-        if (entry.status() === "failed") {
-          throw entry.error();
-        }
-        await changed.wait();
+        yield read.result;
       }
+      return false;
     } finally {
       slot.cursors.delete(cursor);
       abort?.removeEventListener("abort", wake);
-      if (entry.release() === 0) {
-        if (entry.status() === "loading") {
-          this.#cancel(slot);
-        } else if (entry.headEvicted() && this.#slots.get(entry.topic) === slot) {
-          // Nobody needs the partial data, so the next request reads and keeps the topic again.
-          this.#slots.delete(entry.topic);
-        }
-      }
+      this.#leave(slot);
+    }
+  }
+
+  /** The last reader of a loading entry stops its load; of a partial entry, drops it. */
+  #leave(slot: Slot): void {
+    const { entry } = slot;
+    if (entry.release() !== 0) {
+      return;
+    }
+    if (entry.status() === "loading") {
+      this.#cancel(slot);
+    } else if (entry.headEvicted() && this.#slots.get(entry.topic) === slot) {
+      // Nobody needs the partial data, so the next request reads and keeps the topic again.
+      this.#slots.delete(entry.topic);
     }
   }
 
@@ -327,30 +348,16 @@ export class RawRangeStore implements ISerializedIterableSource {
 
   async #runPass(pass: Pass): Promise<void> {
     const byTopic = new Map([...pass.slots].map((slot) => [slot.entry.topic, slot]));
+    let ended = false;
     try {
       while (pass.slots.size > 0) {
         const next = await pass.iterator.next();
         if (next.done === true) {
+          ended = true;
           break;
         }
-        const result = next.value;
-        if (result.type === "message-event") {
-          // Each entry only gets its own topic's messages: a chunk labels all of them with one topic.
-          const slot = byTopic.get(result.msgEvent.topic);
-          if (slot != undefined && pass.slots.has(slot)) {
-            const sealed = slot.entry.append(result);
-            slot.changed.notifyAll();
-            if (sealed) {
-              this.#enforceBudget();
-            }
-          }
-          await yieldIfBusy();
-          continue;
-        }
-        for (const slot of pass.slots) {
-          slot.entry.append(result);
-          slot.changed.notifyAll();
-        }
+        this.#store(pass, byTopic, next.value);
+        await yieldIfBusy();
       }
       for (const slot of pass.slots) {
         slot.entry.finish();
@@ -358,16 +365,44 @@ export class RawRangeStore implements ISerializedIterableSource {
       }
       this.#enforceBudget();
     } catch (error: unknown) {
-      for (const slot of pass.slots) {
-        slot.entry.fail(error);
-        // A failed entry is not kept, so the next request reads again.
-        if (this.#slots.get(slot.entry.topic) === slot) {
-          this.#slots.delete(slot.entry.topic);
-        }
-        slot.changed.notifyAll();
-      }
+      this.#failPass(pass, error);
     } finally {
       this.#passes.delete(pass);
+      if (!ended) {
+        stopSourceIterator(pass.iterator);
+      }
+    }
+  }
+
+  /** Adds a message to its topic's entry, and alerts and stamps to every entry of the pass. */
+  #store(pass: Pass, byTopic: ReadonlyMap<string, Slot>, result: RawResult): void {
+    if (result.type !== "message-event") {
+      for (const slot of pass.slots) {
+        slot.entry.append(result);
+        slot.changed.notifyAll();
+      }
+      return;
+    }
+    // Each entry only gets its own topic's messages: a chunk labels all of them with one topic.
+    const slot = byTopic.get(result.msgEvent.topic);
+    if (slot == undefined || !pass.slots.has(slot)) {
+      return;
+    }
+    const sealed = slot.entry.append(result);
+    slot.changed.notifyAll();
+    if (sealed) {
+      this.#enforceBudget();
+    }
+  }
+
+  #failPass(pass: Pass, error: unknown): void {
+    for (const slot of pass.slots) {
+      slot.entry.fail(error);
+      // A failed entry is not kept, so the next request reads again.
+      if (this.#slots.get(slot.entry.topic) === slot) {
+        this.#slots.delete(slot.entry.topic);
+      }
+      slot.changed.notifyAll();
     }
   }
 
@@ -407,11 +442,18 @@ export class RawRangeStore implements ISerializedIterableSource {
 
   /** Drops data until the store fits `maxBytes`, and returns the new total. */
   #evict(startTotal: number, maxBytes: number): number {
-    let total = startTotal;
     const byAge = [...this.#slots.values()].sort((a, b) => a.lastUsed - b.lastUsed);
+    const total = this.#dropIdleTopics(byAge, startTotal, maxBytes);
+    const afterRead = this.#dropChunks(byAge, total, maxBytes, "readChunk");
+    return this.#dropChunks(byAge, afterRead, maxBytes, "unreadChunk");
+  }
+
+  /** Drops finished entries nobody reads, least recently used first. */
+  #dropIdleTopics(byAge: readonly Slot[], startTotal: number, maxBytes: number): number {
+    let total = startTotal;
     for (const slot of byAge) {
       if (total <= maxBytes) {
-        return total;
+        break;
       }
       if (slot.entry.refCount() === 0 && slot.entry.status() !== "loading") {
         total -= slot.entry.byteSize();
@@ -419,41 +461,46 @@ export class RawRangeStore implements ISerializedIterableSource {
         countTelemetry(RANGE_STORE_METRICS.evictions, "idleTopic");
       }
     }
+    return total;
+  }
+
+  /** Drops the oldest chunks: only ones every reader has passed, or for `unreadChunk` any. */
+  #dropChunks(
+    byAge: readonly Slot[],
+    startTotal: number,
+    maxBytes: number,
+    reason: "readChunk" | "unreadChunk",
+  ): number {
+    let total = startTotal;
     for (const slot of byAge) {
+      if (total <= maxBytes) {
+        break;
+      }
       if (this.#slots.get(slot.entry.topic) !== slot) {
         continue;
       }
-      const passedByAll = Math.min(
-        ...[...slot.cursors].map((cursor) => slot.entry.firstNeededChunk(cursor)),
-      );
+      const before = reason === "readChunk" ? this.#firstNeededChunk(slot) : Infinity;
       while (total > maxBytes) {
-        const freed = slot.entry.dropOldestChunk(passedByAll);
+        const freed = slot.entry.dropOldestChunk(before);
         if (freed === 0) {
           break;
         }
         total -= freed;
-        countTelemetry(RANGE_STORE_METRICS.evictions, "readChunk");
-      }
-      if (total <= maxBytes) {
-        return total;
-      }
-    }
-    for (const slot of byAge) {
-      if (this.#slots.get(slot.entry.topic) !== slot) {
-        continue;
-      }
-      while (total > maxBytes) {
-        const freed = slot.entry.dropOldestChunk();
-        if (freed === 0) {
-          break;
-        }
-        total -= freed;
-        countTelemetry(RANGE_STORE_METRICS.evictions, "unreadChunk");
-      }
-      if (total <= maxBytes) {
-        return total;
+        countTelemetry(RANGE_STORE_METRICS.evictions, reason);
       }
     }
     return total;
+  }
+
+  /** First chunk a reader still needs. Readers at the end of a sealed chunk move past it first. */
+  #firstNeededChunk(slot: Slot): number {
+    let first = Infinity;
+    for (const cursor of slot.cursors) {
+      const settled = slot.entry.settle(cursor);
+      cursor.chunk = settled.chunk;
+      cursor.item = settled.item;
+      first = Math.min(first, cursor.chunk);
+    }
+    return first;
   }
 }

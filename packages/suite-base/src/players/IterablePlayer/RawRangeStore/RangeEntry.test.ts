@@ -3,6 +3,7 @@
 
 import RawResultBuilder from "@lichtblick/suite-base/testing/builders/RawResultBuilder";
 
+import { OpenChunk } from "./PackedChunk";
 import { RangeEntry } from "./RangeEntry";
 import { OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES } from "./constants";
 import { ChunkPosition, RawResult } from "./types";
@@ -178,6 +179,7 @@ describe("RangeEntry", () => {
   it("should count unpacked messages while open and the packed size once sealed", () => {
     // Given
     const entry = new RangeEntry("/a", { targetChunkBytes: 100 });
+    const emptyOpenChunk = new OpenChunk().byteSize();
 
     // When
     entry.append(message(1, 50));
@@ -185,8 +187,8 @@ describe("RangeEntry", () => {
     entry.append(message(2, 50));
     const afterSeal = entry.byteSize();
 
-    // Then
-    expect(whileOpen).toBeGreaterThanOrEqual(2 * 50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
+    // Then: the open chunk adds the source buffer and the per-message overhead to its own buffer
+    expect(whileOpen - emptyOpenChunk).toBe(50 + OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
     expect(afterSeal).toBeGreaterThanOrEqual(100);
     expect(afterSeal).toBeLessThan(100 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
   });
@@ -237,7 +239,7 @@ describe("RangeEntry", () => {
     expect(drain(entry, { chunk: 1, item: 0 }).results).toEqual([message(2, 10), message(3, 10)]);
   });
 
-  it("should count a fully read sealed chunk as no longer needed", () => {
+  it("should move a position at the end of a sealed chunk to the next chunk", () => {
     // Given
     const entry = new RangeEntry("/a", { targetChunkMessages: 2 });
     for (let sec = 1; sec <= 3; sec++) {
@@ -245,14 +247,35 @@ describe("RangeEntry", () => {
     }
 
     // When
-    const needed = [
-      entry.firstNeededChunk({ chunk: 0, item: 1 }),
-      entry.firstNeededChunk({ chunk: 0, item: 2 }),
-      entry.firstNeededChunk({ chunk: 1, item: 1 }),
+    const settled = [
+      entry.settle({ chunk: 0, item: 1 }),
+      entry.settle({ chunk: 0, item: 2 }),
+      entry.settle({ chunk: 1, item: 1 }),
     ];
 
     // Then: chunk 0 is done once both its messages were read; the open chunk 1 may still grow
-    expect(needed).toEqual([0, 1, 1]);
+    expect(settled).toEqual([
+      { chunk: 0, item: 1 },
+      { chunk: 1, item: 0 },
+      { chunk: 1, item: 1 },
+    ]);
+  });
+
+  it("should fail without packing its open chunk and keep it readable", () => {
+    // Given: packing would fail, e.g. because memory ran out
+    const entry = new RangeEntry("/a");
+    entry.append(message(1, 10));
+    const seal = jest.spyOn(OpenChunk.prototype, "seal").mockImplementation(() => {
+      throw new RangeError("Array buffer allocation failed");
+    });
+
+    // When
+    entry.fail(new Error("broken file"));
+
+    // Then
+    expect(seal).not.toHaveBeenCalled();
+    expect(entry.status()).toBe("failed");
+    expect(drain(entry, { chunk: 0, item: 0 }).results).toEqual([message(1, 10)]);
   });
 
   it("should not drop the chunk being filled", () => {

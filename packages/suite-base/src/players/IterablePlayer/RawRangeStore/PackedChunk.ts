@@ -100,7 +100,10 @@ export class OpenChunk implements ChunkView {
     const original = this.#originals[index];
     this.#originals[index] = undefined;
     const offset = this.#offsets[index]!;
-    const message = original ?? this.#bytes.slice(offset, offset + this.#lengths[index]!);
+    const length = this.#lengths[index]!;
+    // A view into a larger buffer would keep all of it alive in the reader.
+    const compact = original?.byteOffset === 0 && original.buffer.byteLength === length;
+    const message = compact ? original : this.#bytes.slice(offset, offset + length);
     const msgEvent: MessageEvent<Uint8Array> = {
       ...result.msgEvent,
       receiveTime: { ...result.msgEvent.receiveTime },
@@ -139,9 +142,8 @@ export class PackedChunk implements ChunkView {
   readonly #publishSec: Float64Array;
   readonly #publishNsec: Uint32Array;
   // Chunks belong to one RangeEntry, so they hold a single topic.
-  #topic = "";
-  // shortcut: wraps past 65,536 schema names per chunk, upgrade if a topic ever has that many.
-  readonly #schemaIndex: Uint16Array;
+  readonly #topic: string = "";
+  readonly #schemaIndex: Uint32Array;
   readonly #schemaNames: string[] = [];
   readonly #otherPositions: number[] = [];
   readonly #others: OtherResult[] = [];
@@ -162,7 +164,7 @@ export class PackedChunk implements ChunkView {
     this.#receiveNsec = new Uint32Array(messageCount);
     this.#publishSec = new Float64Array(messageCount);
     this.#publishNsec = new Uint32Array(messageCount);
-    this.#schemaIndex = new Uint16Array(messageCount);
+    this.#schemaIndex = new Uint32Array(messageCount);
 
     let messageIndex = 0;
     for (let position = 0; position < items.length; position++) {
@@ -176,7 +178,7 @@ export class PackedChunk implements ChunkView {
       this.#sizesInBytes[messageIndex] = msgEvent.sizeInBytes;
       this.#receiveSec[messageIndex] = msgEvent.receiveTime.sec;
       this.#receiveNsec[messageIndex] = msgEvent.receiveTime.nsec;
-      this.#publishSec[messageIndex] = msgEvent.publishTime?.sec ?? NaN;
+      this.#publishSec[messageIndex] = msgEvent.publishTime?.sec ?? Number.NaN;
       this.#publishNsec[messageIndex] = msgEvent.publishTime?.nsec ?? 0;
       this.#topic = msgEvent.topic;
       this.#schemaIndex[messageIndex] = PackedChunk.#indexOf(

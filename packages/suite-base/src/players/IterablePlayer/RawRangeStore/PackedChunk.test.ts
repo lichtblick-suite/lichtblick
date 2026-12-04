@@ -19,11 +19,15 @@ function readAll(chunk: ChunkView): RawResult[] {
   return Array.from({ length: chunk.length() }, (_, position) => chunk.resultAt(position));
 }
 
-function bytesOf(result: RawResult): Uint8Array {
+function eventOf(result: RawResult) {
   if (result.type !== "message-event") {
     throw new Error("expected a message event");
   }
-  return result.msgEvent.message;
+  return result.msgEvent;
+}
+
+function bytesOf(result: RawResult): Uint8Array {
+  return eventOf(result).message;
 }
 
 describe("PackedChunk", () => {
@@ -52,18 +56,13 @@ describe("PackedChunk", () => {
 
   it("should leave out the publish time of a message that had none", () => {
     // Given
-    const { msgEvent: withoutPublishTime } = RawResultBuilder.message() as Extract<
-      RawResult,
-      { type: "message-event" }
-    >;
-    delete withoutPublishTime.publishTime;
-    const chunk = pack([{ type: "message-event", msgEvent: withoutPublishTime }]);
+    const chunk = pack([RawResultBuilder.message({ publishTime: undefined })]);
 
     // When
     const result = chunk.resultAt(0);
 
     // Then
-    expect(result.type === "message-event" && "publishTime" in result.msgEvent).toBe(false);
+    expect(eventOf(result)).not.toHaveProperty("publishTime");
   });
 
   it("should keep alerts and stamps at their position between messages", () => {
@@ -160,6 +159,20 @@ describe("OpenChunk", () => {
     expect(readAll(open.seal())).toEqual([RawResultBuilder.messageAt(1)]);
   });
 
+  it("should give the first reader a compact copy of a view into a larger buffer", () => {
+    // Given
+    const open = new OpenChunk();
+    const view = new Uint8Array(100).fill(7).subarray(10, 12);
+    open.append(RawResultBuilder.message({ message: view }));
+
+    // When
+    const first = bytesOf(open.resultAt(0));
+
+    // Then
+    expect(first).toEqual(new Uint8Array([7, 7]));
+    expect(first.buffer.byteLength).toBe(2);
+  });
+
   it("should keep its bytes when the first reader transfers the buffer away", () => {
     // Given
     const open = new OpenChunk();
@@ -208,13 +221,14 @@ describe("OpenChunk", () => {
   it("should include the cost of unpacked messages in its size", () => {
     // Given
     const open = new OpenChunk();
+    const empty = open.byteSize();
 
     // When
     open.append(RawResultBuilder.messageAt(1, 10));
     open.append(RawResultBuilder.messageAt(2, 10));
 
-    // Then: its copy, the source buffers and the per-message overhead
-    expect(open.byteSize()).toBeGreaterThanOrEqual(2 * 20 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
+    // Then: the copy fits the initial buffer, so the source buffers and the overhead add up
+    expect(open.byteSize() - empty).toBe(2 * 10 + 2 * OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES);
   });
 
   it("should refuse to read past its end", () => {
