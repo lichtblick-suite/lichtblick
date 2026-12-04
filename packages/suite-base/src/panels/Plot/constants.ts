@@ -3,7 +3,11 @@
 
 import { AnnotationOptions } from "chartjs-plugin-annotation";
 
-import { PlotConfig, PlotPath } from "@lichtblick/suite-base/panels/Plot/utils/config";
+import {
+  PlotConfig,
+  PlotPath,
+  PlotPlayheadPosition,
+} from "@lichtblick/suite-base/panels/Plot/utils/config";
 import { MathFunction } from "@lichtblick/suite-base/panels/Plot/utils/mathFunctions";
 
 export const MATH_FUNCTIONS: { [fn: string]: MathFunction } = {
@@ -27,6 +31,10 @@ export const MATH_FUNCTIONS: { [fn: string]: MathFunction } = {
 
 export const DEFAULT_SIDEBAR_DIMENSION = 240;
 
+export const DEFAULT_SLIDING_WINDOW_SECONDS = 10;
+
+export const DEFAULT_PLAYHEAD_POSITION: PlotPlayheadPosition = "right";
+
 export const DEFAULT_ANNOTATION: AnnotationOptions = {
   type: "line",
   display: true,
@@ -36,6 +44,8 @@ export const DEFAULT_ANNOTATION: AnnotationOptions = {
   borderDash: [5, 5],
 };
 
+// timeWindowMode is intentionally left out: Panel merges these defaults into saved layouts, which
+// would turn layouts saved with a window size (sliding before this setting existed) into fixed ones.
 export const DEFAULT_PLOT_CONFIG: PlotConfig = {
   paths: [],
   minYValue: undefined,
