@@ -12,3 +12,6 @@ export const DEFAULT_CHUNK_TARGET_MESSAGES = 4096;
 
 /** Measured cost of one unpacked message (event object, Uint8Array and ArrayBuffer) on top of its bytes. */
 export const OPEN_CHUNK_MESSAGE_OVERHEAD_BYTES = 340;
+
+/** Work time after which the store lets the browser render and handle input before going on. */
+export const STORE_SLICE_MS = 8;

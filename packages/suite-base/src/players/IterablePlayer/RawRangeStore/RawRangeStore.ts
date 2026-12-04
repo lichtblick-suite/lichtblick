@@ -16,7 +16,7 @@ import {
 import { DEFAULT_OPTIONS, stopSourceIterator } from "../SharedRangeReader";
 import { RANGE_STORE_METRICS } from "../constants";
 import { RangeEntry } from "./RangeEntry";
-import { DEFAULT_MAX_STORE_BYTES } from "./constants";
+import { DEFAULT_MAX_STORE_BYTES, STORE_SLICE_MS } from "./constants";
 import { ChunkPosition, RangeEntryOptions, RawResult } from "./types";
 
 type EvictionReason = "idleTopic" | "readChunk" | "unreadChunk";
@@ -26,6 +26,34 @@ function countTelemetry(metric: string, reason?: EvictionReason): void {
   if (telemetry.isEnabled()) {
     telemetry.counter(metric, 1, "count", "pipeline", reason ? { reason } : undefined);
   }
+}
+
+// Shared by all passes and readers: together they get one slice of each task.
+let sliceStart = 0;
+
+/** Gives the browser a turn once the store and its readers have worked for a slice. */
+async function yieldIfBusy(): Promise<void> {
+  if (performance.now() - sliceStart < STORE_SLICE_MS) {
+    return;
+  }
+  await nextTask();
+  sliceStart = performance.now();
+}
+
+async function nextTask(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    if (typeof MessageChannel === "undefined") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    // Unlike nested setTimeout calls, a message is not delayed by at least 4 ms.
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(undefined);
+  });
 }
 
 export type RawRangeStoreOptions = {
@@ -186,6 +214,7 @@ export class RawRangeStore implements ISerializedIterableSource {
               checkpoint.count = 1;
             }
           }
+          await yieldIfBusy();
           yield read.result;
           continue;
         }
@@ -315,6 +344,7 @@ export class RawRangeStore implements ISerializedIterableSource {
               this.#enforceBudget();
             }
           }
+          await yieldIfBusy();
           continue;
         }
         for (const slot of pass.slots) {

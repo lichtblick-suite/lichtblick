@@ -103,6 +103,32 @@ describe("RawRangeStore", () => {
     expect(b).toEqual(only(stream, "/b"));
   });
 
+  it("should let other tasks run while it serves stored data", async () => {
+    // Given: a complete entry, and a clock where every reading is 5 ms later
+    const many = Array.from({ length: 20 }, (_, index) => message("/a", index + 1));
+    const store = new RawRangeStore(createSource(many).source, FAST);
+    await collect(fullRead(store, "/a"));
+    let now = performance.now();
+    const clock = jest.spyOn(performance, "now").mockImplementation(() => (now += 5));
+
+    // When: only microtasks run, then the event loop gets turns
+    let done = false;
+    const reading = collect(fullRead(store, "/a")).then((results) => {
+      done = true;
+      return results;
+    });
+    for (let index = 0; index < 1000; index++) {
+      await Promise.resolve();
+    }
+    const doneWithMicrotasksOnly = done;
+    const results = await reading;
+    clock.mockRestore();
+
+    // Then
+    expect(doneWithMicrotasksOnly).toBe(false);
+    expect(results).toEqual(many);
+  });
+
   it("should serve readers of the same topic from one read with independent bytes", async () => {
     // Given
     const { source, messageIterator } = createSource(stream);
