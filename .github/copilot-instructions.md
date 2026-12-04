@@ -95,7 +95,7 @@ yarn test:e2e:desktop        # Desktop E2E tests (Playwright + Electron)
 ## Testing Standards
 
 All tests follow the **Given-When-Then (GWT)** pattern. See the
-[test-conventions skill](./skills/test-conventions/SKILL.md) for full rules.
+[`lichtblick-test-conventions` skill](../ai/skills/lichtblick-test-conventions/SKILL.md) for full rules.
 
 - **Unit tests**: Jest, co-located with source (`.test.ts` / `.test.tsx`)
 - **E2E tests**: Playwright — desktop (Electron) primary, web for distinct behaviors only
@@ -126,8 +126,10 @@ Use these agents in Copilot Chat for specialized tasks. For the full catalog see
 | `@lb-unit-test` | Unit test creation, mocking patterns, builder usage |
 | `@lb-benchmark-analyst` | Analysis-only (never edits files): interpret benchmark reports, correlate metrics with code, triage perf regressions |
 
-Agents are defined in `.github/agents/`.
-Skills are defined in `.github/skills/`.
+Agents and skills are edited in `ai/agents/` and `ai/skills/` and generated into the
+`lichtblick-dev` agent plugin and into `.github/agents/` and `.github/skills/` with `yarn ai:build`
+(see [ai/README.md](../ai/README.md)). Use the `lichtblick-router` skill to find which agent owns a
+path and which skills to load.
 
 ---
 
@@ -137,24 +139,30 @@ Configured in `.mcp.json` (repo root). Recognized by VS Code Copilot, Claude Cod
 
 | Server | Type | Purpose |
 | --- | --- | --- |
-| `github` | HTTP (Copilot-native) | Read/create GitHub Issues and PRs. No extra credentials needed. |
+| `github` | HTTP (Copilot-native) | Read/create GitHub Issues and PRs. No extra credentials needed. Workflows fall back to the `gh` CLI. |
 | `playwright` | stdio | Drive Chrome for web app exploration. Used by `@lb-e2e-test`. |
+
+The `lichtblick-dev` plugin also bundles the `lichtblick-docs` server (`docs_search`, `docs_fetch`,
+`extension_api_get`): use it before any web search for Lichtblick documentation and the
+`@lichtblick/suite` API.
 
 ---
 
-## Available Prompts
+## Workflow Skills
 
-Reusable workflow prompts live in `.github/prompts/`.
+The SDD workflows are skills that you run as slash commands (they replace the former
+`.github/prompts/lb-*.prompt.md` files).
 
-| Prompt | Purpose |
+| Command | Purpose |
 | --- | --- |
-| `lb-feature-develop.prompt.md` | Specify -> Plan -> Tasks -> Implement workflow for feature work |
-| `lb-bug-fix.prompt.md` | Reproduce -> Diagnose -> Plan -> Implement workflow for bug fixes |
-| `lb-upstream-sync.prompt.md` | Structured upstream sync analysis and execution workflow |
-| `lb-feature-adopt.prompt.md` | Evaluate and adopt a specific upstream feature safely |
-| `lb-open-pr.prompt.md` | Build a complete PR title/body with validation evidence |
-| `lb-review-pr.prompt.md` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
-| `lb-release.prompt.md` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
+| `/lichtblick-feature-develop` | Specify -> Setup -> Plan -> Tasks -> Implement workflow for feature work |
+| `/lichtblick-bug-fix` | Specify -> Setup -> Diagnose -> Plan -> Implement workflow for bug fixes |
+| `/lichtblick-upstream-sync` | Structured upstream sync analysis and execution workflow |
+| `/lichtblick-feature-adopt` | Evaluate and adopt a specific upstream feature safely |
+| `/lichtblick-open-pr` | Build a complete PR title/body with validation evidence |
+| `/lichtblick-review-pr` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
+| `/lichtblick-setup-worktree` | Create a git worktree for parallel work or PR review |
+| `/lichtblick-release` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
 
 ---
 

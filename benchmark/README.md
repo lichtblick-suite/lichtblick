@@ -1081,13 +1081,14 @@ This viewer is a stopgap: the definitive results dashboard is planned as a follo
 ### Analyzing results with AI
 
 The analysis-only `@lb-benchmark-analyst` agent
-([`.github/agents/lb-benchmark-analyst.agent.md`](../.github/agents/lb-benchmark-analyst.agent.md))
+([`ai/agents/lb-benchmark-analyst.md`](../ai/agents/lb-benchmark-analyst.md))
 interprets the result and overhead JSON files, correlates metric evidence (file → JSON path) with
 code evidence (`path:line`), compares against an optional baseline directory and proposes ranked
 hypotheses and experiments; it never edits files and routes fixes to the owning agent. Its
-knowledge base is the `benchmark-analysis` skill
-([`.github/skills/benchmark-analysis/SKILL.md`](../.github/skills/benchmark-analysis/SKILL.md)),
-which maps every telemetry metric, event and KPI to its producer. Example:
+knowledge base is the `lichtblick-benchmark-analysis` skill
+([`ai/skills/lichtblick-benchmark-analysis/SKILL.md`](../ai/skills/lichtblick-benchmark-analysis/SKILL.md)),
+which maps every telemetry metric, event and KPI to its producer. Both ship in the `lichtblick-dev`
+agent plugin, so the skill also works in harnesses without agents. Example:
 
 ```
 @lb-benchmark-analyst analyze benchmark/.artifacts against <baseline dir>

@@ -1,0 +1,66 @@
+name: AI plugins
+
+# Validates the agent plugin sources in ai/ and the distribution generated from them:
+# - ai:check: own lint (frontmatter, guard line, decoupled paths, ownership against the file tree)
+#   and drift of the .github/skills, .github/agents and .github/instructions copies
+# - skills-ref (Agent Skills reference validator) and the Agent Plugins 1.0.0 JSON Schemas
+# - claude plugin validate for the Claude Code manifests and marketplace
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  DIST: ai/dist/lichtblick-agent-plugins
+  SKILLS_REF: "skills-ref @ git+https://github.com/agentskills/agentskills@83021e2be457a9b6679148719c1f6074f0ad975e#subdirectory=skills-ref"
+  CLAUDE_CODE: "@anthropic-ai/claude-code@2.1.336"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-plugins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: validate (agent plugins)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable yarn
+
+      - name: Restore cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            .yarn/cache
+            **/node_modules
+          key: v5-${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
+          restore-keys: v5-${{ runner.os }}-yarn-
+
+      - run: yarn install --immutable
+
+      - name: Lint sources, check the .github copies and build the distribution
+        run: yarn ai:check --out "$DIST"
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Agent Skills reference validator and Agent Plugins schemas
+        run: |
+          uv run --no-project --with "$SKILLS_REF" --with jsonschema==4.26.0 \
+            python ai/scripts/validate_dist.py "$DIST"
+
+      - name: Claude Code plugin and marketplace validation
+        run: |
+          npx --yes "$CLAUDE_CODE" plugin validate "$DIST"
+          for plugin in "$DIST"/plugins/*/; do
+            npx --yes "$CLAUDE_CODE" plugin validate "$plugin"
+          done
