@@ -44,8 +44,6 @@ export const DEFAULT_ANNOTATION: AnnotationOptions = {
   borderDash: [5, 5],
 };
 
-// timeWindowMode is intentionally left out: Panel merges these defaults into saved layouts, which
-// would turn layouts saved with a window size (sliding before this setting existed) into fixed ones.
 export const DEFAULT_PLOT_CONFIG: PlotConfig = {
   paths: [],
   minYValue: undefined,
@@ -57,6 +55,7 @@ export const DEFAULT_PLOT_CONFIG: PlotConfig = {
   showPlotValuesInLegend: false,
   isSynced: true,
   xAxisVal: "timestamp",
+  timeWindowMode: "fixed",
   sidebarDimension: DEFAULT_SIDEBAR_DIMENSION,
   xAxisLabel: undefined,
   yAxisLabel: undefined,

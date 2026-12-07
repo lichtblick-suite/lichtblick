@@ -19,7 +19,6 @@ import {
   HandleUpdateAction,
 } from "@lichtblick/suite-base/panels/Plot/types";
 import { buildSettingsTree } from "@lichtblick/suite-base/panels/Plot/utils/buildSettingsTree";
-import { getTimeWindowMode } from "@lichtblick/suite-base/panels/Plot/utils/timeWindow";
 import {
   assignDefaultColorsToSeries,
   handleReorderSeriesAction,
@@ -47,11 +46,6 @@ export function handleUpdateAction({ draft, path, value }: HandleUpdateAction): 
   } else if (_.isEqual(path, ["xAxis", "xAxisPath"])) {
     _.set(draft, ["xAxisPath", "value"], value);
   } else {
-    // Older layouts infer the sliding mode from the window size, so pin it before the size changes;
-    // otherwise clearing the size would silently switch the x-axis to the fixed mode.
-    if (path[1] === "followingViewWidth") {
-      draft.timeWindowMode ??= getTimeWindowMode(draft);
-    }
     _.set(draft, path.slice(1), value);
   }
 }

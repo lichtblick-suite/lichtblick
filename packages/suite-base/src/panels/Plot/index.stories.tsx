@@ -68,6 +68,7 @@ const paths: PlotConfig["paths"] = [
 const exampleConfig: PlotConfig = {
   paths,
   xAxisVal: "timestamp",
+  timeWindowMode: "fixed",
   showLegend: true,
   isSynced: true,
   legendDisplay: "floating",
@@ -159,7 +160,12 @@ export const LineGraphWithXMinMax: StoryObj = {
 
 export const LineGraphWithXRange: StoryObj = {
   render: function Story() {
-    return <PlotWrapper config={{ ...exampleConfig, followingViewWidth: 3 }} includeSettings />;
+    return (
+      <PlotWrapper
+        config={{ ...exampleConfig, timeWindowMode: "sliding", followingViewWidth: 3 }}
+        includeSettings
+      />
+    );
   },
 
   parameters: {

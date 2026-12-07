@@ -331,9 +331,11 @@ test("should keep the playback time in the middle of the x-axis when the playhea
 /**
  * GIVEN a layout saved before the time window setting, with a Plot following the last second
  * WHEN the layout is imported
- * THEN the Plot uses a 1 s Sliding time window with the playhead on the right
+ * THEN the Plot uses the Fixed time window
+ * WHEN the user selects the Sliding time window
+ * THEN the saved range in seconds is the window size
  */
-test("should open a Plot saved with a range in seconds as a Sliding time window", {
+test("should open a Plot saved with a range in seconds as a Fixed time window that keeps the range as its window size", {
   tag: "@regression",
 }, async ({ mainWindow }) => {
   const dialog = new DataSourceDialog(mainWindow);
@@ -353,9 +355,11 @@ test("should open a Plot saved with a range in seconds as a Sliding time window"
 
   // Then
   const settings = sidebar.getLeftSidebar();
-  await expect(settingsField(settings, "Time window")).toHaveText("Sliding");
+  await expect(settingsField(settings, "Time window")).toHaveText("Fixed");
+
+  // When
+  await selectTimeWindow(mainWindow, settings, "Sliding");
+
+  // Then
   await expect(settingsField(settings, "Window size (s)").getByRole("spinbutton")).toHaveValue("1");
-  await expect(
-    settingsField(settings, "Playhead position").getByRole("button", { name: "Right" }),
-  ).toHaveAttribute("aria-pressed", "true");
 });

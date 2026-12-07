@@ -7,18 +7,8 @@ import {
   DEFAULT_SLIDING_WINDOW_SECONDS,
 } from "@lichtblick/suite-base/panels/Plot/constants";
 import { SlidingWindow } from "@lichtblick/suite-base/panels/Plot/types";
-import { PlotConfig, PlotTimeWindowMode } from "@lichtblick/suite-base/panels/Plot/utils/config";
+import { PlotConfig } from "@lichtblick/suite-base/panels/Plot/utils/config";
 import { Bounds1D } from "@lichtblick/suite-base/types/Bounds";
-
-/**
- * Layouts saved before the time window setting existed followed the playback whenever a window
- * size was set, so the mode is inferred from it when missing.
- */
-export function getTimeWindowMode(
-  config: Immutable<Pick<PlotConfig, "timeWindowMode" | "followingViewWidth">>,
-): PlotTimeWindowMode {
-  return config.timeWindowMode ?? (config.followingViewWidth != undefined ? "sliding" : "fixed");
-}
 
 export function isValidWindowSize(size: number): boolean {
   return Number.isFinite(size) && size > 0;
@@ -29,7 +19,7 @@ export function getSlidingWindow(
     Pick<PlotConfig, "xAxisVal" | "timeWindowMode" | "followingViewWidth" | "playheadPosition">
   >,
 ): SlidingWindow | undefined {
-  if (config.xAxisVal !== "timestamp" || getTimeWindowMode(config) !== "sliding") {
+  if (config.xAxisVal !== "timestamp" || config.timeWindowMode !== "sliding") {
     return undefined;
   }
 

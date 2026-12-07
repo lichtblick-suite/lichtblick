@@ -13,10 +13,7 @@ import {
 } from "@lichtblick/suite-base/panels/Plot/constants";
 import { MakeRootSeriesNode, MakeSeriesNode } from "@lichtblick/suite-base/panels/Plot/types";
 import { PlotConfig, plotPathDisplayName } from "@lichtblick/suite-base/panels/Plot/utils/config";
-import {
-  getTimeWindowMode,
-  isValidWindowSize,
-} from "@lichtblick/suite-base/panels/Plot/utils/timeWindow";
+import { isValidWindowSize } from "@lichtblick/suite-base/panels/Plot/utils/timeWindow";
 import { PLOTABLE_ROS_TYPES } from "@lichtblick/suite-base/panels/shared/constants";
 import { lineColors } from "@lichtblick/suite-base/util/plotColors";
 
@@ -213,8 +210,7 @@ function makeSlidingWindowFields(config: PlotConfig, t: TFunction<"plot">): Sett
 
 function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNode {
   const isTimestampXAxis = config.xAxisVal === "timestamp";
-  const timeWindowMode = getTimeWindowMode(config);
-  const isSlidingWindow = isTimestampXAxis && timeWindowMode === "sliding";
+  const isSlidingWindow = isTimestampXAxis && config.timeWindowMode === "sliding";
 
   return {
     label: t("xAxis"),
@@ -255,7 +251,7 @@ function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNo
         ? {
             label: t("timeWindow"),
             input: "select",
-            value: timeWindowMode,
+            value: config.timeWindowMode,
             options: [
               { label: t("fixed"), value: "fixed" },
               { label: t("sliding"), value: "sliding" },

@@ -205,7 +205,12 @@ describe("PlotCoordinator", () => {
       it("should render the x-axis window ending at the new time when playback advances in follow mode", async () => {
         // GIVEN a timestamp plot following the last 4 s, rendered at the start of the file
         plotCoordinator.handleConfig(
-          PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+          PlotBuilder.config({
+            xAxisVal: "timestamp",
+            timeWindowMode: "sliding",
+            followingViewWidth: 4,
+            paths: [],
+          }),
           "light",
           {},
         );
@@ -285,7 +290,12 @@ describe("PlotCoordinator", () => {
       it("should render once when the playback time and the dataset range change together", async () => {
         // GIVEN a timestamp plot following the last 4 s, rendered at the start of a live source
         plotCoordinator.handleConfig(
-          PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+          PlotBuilder.config({
+            xAxisVal: "timestamp",
+            timeWindowMode: "sliding",
+            followingViewWidth: 4,
+            paths: [],
+          }),
           "light",
           {},
         );
@@ -312,7 +322,12 @@ describe("PlotCoordinator", () => {
       it("should not render again when the playback time has not changed", async () => {
         // GIVEN a timestamp plot following the last 4 s, rendered at 5 s
         plotCoordinator.handleConfig(
-          PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+          PlotBuilder.config({
+            xAxisVal: "timestamp",
+            timeWindowMode: "sliding",
+            followingViewWidth: 4,
+            paths: [],
+          }),
           "light",
           {},
         );
@@ -330,13 +345,9 @@ describe("PlotCoordinator", () => {
       });
 
       it("should not render on time changes when the plot is not in follow mode", async () => {
-        // GIVEN a timestamp plot without a fixed x-axis range, rendered at 5 s
-        // (PlotBuilder fills an undefined followingViewWidth with a random number, so clear it after)
+        // GIVEN a timestamp plot with a fixed time window, rendered at 5 s
         plotCoordinator.handleConfig(
-          {
-            ...PlotBuilder.config({ xAxisVal: "timestamp", paths: [] }),
-            followingViewWidth: undefined,
-          },
+          PlotBuilder.config({ xAxisVal: "timestamp", timeWindowMode: "fixed", paths: [] }),
           "light",
           {},
         );
@@ -356,7 +367,12 @@ describe("PlotCoordinator", () => {
       it("should not render on time changes when the user has zoomed or panned the plot", async () => {
         // GIVEN a timestamp plot following the last 4 s that the user zoomed to 1 s - 3 s at 5 s
         plotCoordinator.handleConfig(
-          PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+          PlotBuilder.config({
+            xAxisVal: "timestamp",
+            timeWindowMode: "sliding",
+            followingViewWidth: 4,
+            paths: [],
+          }),
           "light",
           {},
         );
@@ -378,7 +394,12 @@ describe("PlotCoordinator", () => {
       it("should not render on time changes when the plot is synced to another plot's x-axis", async () => {
         // GIVEN a timestamp plot following the last 4 s that another plot synced to 2 s - 6 s
         plotCoordinator.handleConfig(
-          PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+          PlotBuilder.config({
+            xAxisVal: "timestamp",
+            timeWindowMode: "sliding",
+            followingViewWidth: 4,
+            paths: [],
+          }),
           "light",
           {},
         );
@@ -761,6 +782,7 @@ describe("PlotCoordinator", () => {
     it("should set isTimeseriesPlot to true when xAxisVal is 'timestamp'", () => {
       const config = PlotBuilder.config({
         xAxisVal: "timestamp",
+        timeWindowMode: "sliding",
         followingViewWidth: 10,
         paths: [],
       });

@@ -186,19 +186,6 @@ describe("buildSettingsTree", () => {
       expect(fields?.playheadPosition?.value).toBe("right");
     });
 
-    it("should show the sliding mode for layouts saved with a window size before the time window setting", () => {
-      const config: PlotConfig = PlotBuilder.config({
-        xAxisVal: "timestamp",
-        followingViewWidth: 5,
-        paths: [],
-      });
-
-      const fields = buildSettingsTree(config, t).xAxis?.fields;
-
-      expect(fields?.timeWindowMode?.value).toBe("sliding");
-      expect(fields?.followingViewWidth?.value).toBe(5);
-    });
-
     it("should set an error when the window size is not greater than 0", () => {
       const config: PlotConfig = PlotBuilder.config({
         xAxisVal: "timestamp",

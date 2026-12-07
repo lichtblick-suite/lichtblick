@@ -20,10 +20,6 @@ describe("getSlidingWindow", () => {
       description: "the fixed mode",
       config: { xAxisVal: "timestamp", timeWindowMode: "fixed", followingViewWidth: 5 },
     },
-    {
-      description: "a layout saved without a time window mode or window size",
-      config: { xAxisVal: "timestamp" },
-    },
   ])("should not follow the playback time for $description", ({ config }) => {
     expect(getSlidingWindow(config)).toBeUndefined();
   });

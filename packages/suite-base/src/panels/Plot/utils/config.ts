@@ -97,8 +97,7 @@ export type PlotConfig = DeprecatedPlotConfig & {
   xAxisPath?: BasePlotPath;
   xAxisLabel?: string;
   yAxisLabel?: string;
-  timeWindowMode?: PlotTimeWindowMode;
-  /** Size in seconds of the sliding time window. */
+  timeWindowMode: PlotTimeWindowMode;
   followingViewWidth?: number;
   playheadPosition?: PlotPlayheadPosition;
   sidebarDimension: number;

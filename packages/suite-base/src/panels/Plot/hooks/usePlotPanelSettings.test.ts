@@ -115,20 +115,6 @@ describe("handleUpdateAction", () => {
       expect.objectContaining({ followingViewWidth: 5, minXValue: 1, maxXValue: 2, [field]: 3 }),
     );
   });
-
-  it("should stay in sliding mode when the window size of a layout without a time window mode is cleared", () => {
-    const initialConfig = PlotBuilder.config({ followingViewWidth: 5, paths: [] });
-    const input: HandleUpdateAction = {
-      draft: _.cloneDeep(initialConfig),
-      path: ["xAxis", "followingViewWidth"],
-      value: undefined,
-    };
-
-    handleUpdateAction(input);
-
-    expect(input.draft.timeWindowMode).toBe("sliding");
-    expect(input.draft.followingViewWidth).toBeUndefined();
-  });
 });
 
 describe("handleAddSeriesAction", () => {
