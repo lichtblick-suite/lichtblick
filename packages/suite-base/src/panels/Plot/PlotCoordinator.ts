@@ -404,15 +404,27 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     return await this.datasetsBuilder.getCsvData();
   }
 
+  /**
+   * Whether the x-axis window ends at the current playback time: a timestamp plot with a fixed
+   * x-axis range (followingViewWidth) that the user has not zoomed/panned and that is not synced
+   * to another plot's x-axis.
+   */
+  public isFollowingCurrentTime(): boolean {
+    return (
+      this.isTimeseriesPlot &&
+      this.followRange != undefined &&
+      !this.interactionBounds &&
+      !this.globalBounds
+    );
+  }
+
   private updateCurrentSeconds(secondsSinceStart: number): void {
     const moved = secondsSinceStart !== this.currentSeconds;
     // Set the time first: queueDispatchRender may start rendering right away and reads it.
     this.currentSeconds = secondsSinceStart;
-    // In follow mode the x-axis window ends at the current time. A source with a fixed range
-    // (file playback) never changes the dataset range, so nothing else would re-render the axis
-    // and it would stay where the panel was first drawn. A zoomed/panned or synced x-axis does not
-    // follow the time, so there is nothing to re-render then.
-    if (this.followRange != undefined && moved && !this.interactionBounds && !this.globalBounds) {
+    // A source with a fixed range (file playback) never changes the dataset range, so nothing else
+    // would re-render the following axis and it would stay where the panel was first drawn.
+    if (moved && this.isFollowingCurrentTime()) {
       this.queueDispatchRender();
     }
   }

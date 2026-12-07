@@ -104,6 +104,31 @@ describe("PlotCoordinator", () => {
     jest.clearAllMocks();
   });
 
+  // Let queued renders finish so the next assertion only sees the work it triggers.
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  const wheel: InteractionEvent = {
+    type: "wheel",
+    cancelable: false,
+    deltaX: 0,
+    deltaY: -100,
+    clientX: 250,
+    clientY: 250,
+    boundingClientRect: {
+      x: 0,
+      y: 0,
+      width: 500,
+      height: 500,
+      top: 0,
+      left: 0,
+      right: 500,
+      bottom: 500,
+      toJSON: () => ({}),
+    },
+  };
+
   it("should initialize plotCoordinator", () => {
     expect(plotCoordinator).toBeDefined();
   });
@@ -176,31 +201,6 @@ describe("PlotCoordinator", () => {
           .fn()
           .mockReturnValue({ range: { min: 0, max: 15 }, datasetsChanged: false });
       });
-
-      // Let queued renders finish so the next assertion only sees the work it triggers.
-      const settle = async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      };
-
-      const wheel: InteractionEvent = {
-        type: "wheel",
-        cancelable: false,
-        deltaX: 0,
-        deltaY: -100,
-        clientX: 250,
-        clientY: 250,
-        boundingClientRect: {
-          x: 0,
-          y: 0,
-          width: 500,
-          height: 500,
-          top: 0,
-          left: 0,
-          right: 500,
-          bottom: 500,
-          toJSON: () => ({}),
-        },
-      };
 
       it("should render the x-axis window ending at the new time when playback advances in follow mode", async () => {
         // GIVEN a timestamp plot following the last 4 s, rendered at the start of the file
@@ -952,6 +952,106 @@ describe("PlotCoordinator", () => {
         // If this key was not skipped, its size would be 0
         expect(keys.size).toBe(1);
       });
+    });
+  });
+
+  describe("isFollowingCurrentTime", () => {
+    it("should be true for a timestamp plot with a fixed x-axis range", () => {
+      // GIVEN a timestamp plot following the last 4 s
+      plotCoordinator.handleConfig(
+        PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+        "light",
+        {},
+      );
+
+      // WHEN asking whether the x-axis follows the playback time
+      const following = plotCoordinator.isFollowingCurrentTime();
+
+      // THEN it does
+      expect(following).toBe(true);
+    });
+
+    it("should be false when the plot has no fixed x-axis range", () => {
+      // GIVEN a timestamp plot without a fixed x-axis range
+      // (PlotBuilder fills an undefined followingViewWidth with a random number, so clear it after)
+      plotCoordinator.handleConfig(
+        {
+          ...PlotBuilder.config({ xAxisVal: "timestamp", paths: [] }),
+          followingViewWidth: undefined,
+        },
+        "light",
+        {},
+      );
+
+      // WHEN asking whether the x-axis follows the playback time
+      const following = plotCoordinator.isFollowingCurrentTime();
+
+      // THEN it does not
+      expect(following).toBe(false);
+    });
+
+    it("should be false when the x-axis is not a timestamp", () => {
+      // GIVEN an index plot with a fixed x-axis range
+      plotCoordinator.handleConfig(
+        PlotBuilder.config({ xAxisVal: "index", followingViewWidth: 4, paths: [] }),
+        "light",
+        {},
+      );
+
+      // WHEN asking whether the x-axis follows the playback time
+      const following = plotCoordinator.isFollowingCurrentTime();
+
+      // THEN it does not
+      expect(following).toBe(false);
+    });
+
+    it("should be false when the user has zoomed or panned the plot", async () => {
+      // GIVEN a timestamp plot following the last 4 s
+      plotCoordinator.handleConfig(
+        PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+        "light",
+        {},
+      );
+      await settle();
+
+      // WHEN the user zooms the x-axis to 1 s - 3 s
+      renderer.update.mockResolvedValue({ x: { min: 1, max: 3 }, y: { min: 0, max: 1 } });
+      plotCoordinator.addInteractionEvent(wheel);
+      await settle();
+
+      // THEN the x-axis does not follow the playback time
+      expect(plotCoordinator.isFollowingCurrentTime()).toBe(false);
+    });
+
+    it("should be false when the plot is synced to another plot's x-axis", () => {
+      // GIVEN a timestamp plot following the last 4 s
+      plotCoordinator.handleConfig(
+        PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+        "light",
+        {},
+      );
+
+      // WHEN another plot syncs its x-axis to 2 s - 6 s
+      plotCoordinator.setGlobalBounds({ min: 2, max: 6 });
+
+      // THEN the x-axis does not follow the playback time
+      expect(plotCoordinator.isFollowingCurrentTime()).toBe(false);
+    });
+
+    it("should be true again when the view is reset", () => {
+      // GIVEN a timestamp plot following the last 4 s that another plot synced to 2 s - 6 s
+      plotCoordinator.handleConfig(
+        PlotBuilder.config({ xAxisVal: "timestamp", followingViewWidth: 4, paths: [] }),
+        "light",
+        {},
+      );
+      plotCoordinator.setGlobalBounds({ min: 2, max: 6 });
+
+      // WHEN the view is reset
+      plotCoordinator.resetBounds();
+
+      // THEN the x-axis follows the playback time again
+      expect(plotCoordinator.isFollowingCurrentTime()).toBe(true);
     });
   });
 

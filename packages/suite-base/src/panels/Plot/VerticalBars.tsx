@@ -46,10 +46,13 @@ export const VerticalBars = React.memo(function VerticalBars({
     if (!currentTimeBarRef.current || !hoverBarRef.current) {
       return;
     }
-    const currentTimePixel = getPixelForXValue(
-      latestXScale.current,
-      latestCurrentTimeSinceStart.current,
-    );
+    // When the x-axis follows the playback time it ends at the current time, so the bar would only
+    // sit on the right edge. The new scale also arrives only after an async render, so on every
+    // tick the time first passes the old max and the bar would vanish and reappear (flicker).
+    const currentTimePixel =
+      coordinator?.isFollowingCurrentTime() === true
+        ? undefined
+        : getPixelForXValue(latestXScale.current, latestCurrentTimeSinceStart.current);
     const hoverValuePixel = getPixelForXValue(
       latestXScale.current,
       latestHoverValue.current?.value,
@@ -68,7 +71,7 @@ export const VerticalBars = React.memo(function VerticalBars({
     } else {
       hoverBarRef.current.style.display = "none";
     }
-  }, [latestHoverValue]);
+  }, [coordinator, latestHoverValue]);
 
   useLayoutEffect(() => {
     updateBars();
