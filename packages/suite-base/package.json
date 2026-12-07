@@ -93,7 +93,6 @@
     "@types/react-hover-observer": "workspace:*",
     "@types/react-transition-group": "^4.4.8",
     "@types/react-virtualized-auto-sizer": "1.0.4",
-    "@types/react-window": "^2.0.0",
     "@types/sanitize-html": "2.16.1",
     "@types/seedrandom": "3.0.8",
     "@types/shallowequal": "1.1.5",

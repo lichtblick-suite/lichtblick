@@ -3682,7 +3682,6 @@ __metadata:
     "@types/react-hover-observer": "workspace:*"
     "@types/react-transition-group": "npm:^4.4.8"
     "@types/react-virtualized-auto-sizer": "npm:1.0.4"
-    "@types/react-window": "npm:^2.0.0"
     "@types/sanitize-html": "npm:2.16.1"
     "@types/seedrandom": "npm:3.0.8"
     "@types/shallowequal": "npm:1.1.5"
@@ -6832,15 +6831,6 @@ __metadata:
   dependencies:
     "@types/react": "npm:*"
   checksum: 10/e0d41ac6cf0f48dfef45c0cd70146578f42ad83dad90911aa0dfe72b0e1ea62ca9ff56d4f43f322ec6dae2e7cb4d025aefe0e85241f7782c249aeface1050512
-  languageName: node
-  linkType: hard
-
-"@types/react-window@npm:^2.0.0":
-  version: 2.0.0
-  resolution: "@types/react-window@npm:2.0.0"
-  dependencies:
-    react-window: "npm:*"
-  checksum: 10/4c11d4e1e6b95ab482b79a6aaff87a8cd2978a08925c6b0fff7e856716608ccb50162e5cbf9ad02bff892681c7795cc9f3e376ede994ebfbcc55161fe8ab0517
   languageName: node
   linkType: hard
 
@@ -18912,7 +18902,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-window@npm:*, react-window@npm:2.2.7":
+"react-window@npm:2.2.7":
   version: 2.2.7
   resolution: "react-window@npm:2.2.7"
   peerDependencies:
