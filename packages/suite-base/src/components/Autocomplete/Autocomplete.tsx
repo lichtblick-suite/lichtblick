@@ -181,6 +181,17 @@ export const Autocomplete = React.forwardRef(function Autocomplete(
       renderInput={(params) => (
         <TextField
           {...params}
+          slotProps={{
+            input: {
+              ...params.InputProps,
+              startAdornment: (
+                <>
+                  {props.startAdornment}
+                  {params.InputProps.startAdornment}
+                </>
+              ),
+            },
+          }}
           variant={variant}
           inputRef={inputRef}
           data-testid="autocomplete-textfield"

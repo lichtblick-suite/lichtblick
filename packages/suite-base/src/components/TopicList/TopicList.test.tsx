@@ -9,12 +9,19 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
 import { DraggedMessagePath } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { getDraggedMessagePath } from "@lichtblick/suite-base/components/TopicList/getDraggedMessagePath";
+import { useExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
+import { useChannels } from "@lichtblick/suite-base/hooks/useChannels";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 import { MessagePathSelectionProvider } from "@lichtblick/suite-base/services/messagePathDragging/MessagePathSelectionProvider";
 
 import { TopicList } from "./TopicList";
 import { useMultiSelection } from "./useMultiSelection";
 import { TopicListItem, useTopicListSearch } from "./useTopicListSearch";
+
+jest.mock("@lichtblick/suite-base/hooks/useChannels", () => ({ useChannels: jest.fn(() => []) }));
+jest.mock("@lichtblick/suite-base/context/ExtensionCatalogContext", () => ({
+  useExtensionCatalog: jest.fn(() => []),
+}));
 
 // Mock dependencies
 jest.mock("@lichtblick/suite-base/PanelAPI", () => ({
@@ -102,6 +109,43 @@ describe("TopicList Component", () => {
     jest.clearAllMocks();
   });
 
+  it("renders while the converter catalog is loading", () => {
+    (useExtensionCatalog as jest.Mock).mockReturnValueOnce(undefined);
+    (useTopicListSearch as jest.Mock).mockReturnValue([]);
+
+    setup(PlayerPresence.PRESENT);
+
+    expect(screen.getByText(/No channels available/)).toBeInTheDocument();
+  });
+
+  it("resolves converter display names using their internal IDs", () => {
+    (useChannels as jest.Mock).mockReturnValueOnce([
+      {
+        id: "output-id",
+        topic: "/source",
+        schemaName: "Output",
+        source: { kind: "converted", inputChannelId: "source-id", converterId: "converter-key" },
+      },
+    ]);
+    (useExtensionCatalog as jest.Mock).mockReturnValueOnce([
+      { converterId: "converter-key", displayName: "Scene converter" },
+    ]);
+    (useTopicListSearch as jest.Mock).mockReturnValue([]);
+
+    setup(PlayerPresence.PRESENT);
+
+    expect(useTopicListSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        topics: [
+          expect.objectContaining({
+            channelId: "output-id",
+            converterDisplayName: "Scene converter",
+          }),
+        ],
+      }),
+    );
+  });
+
   it("renders EmptyState when playerPresence is NOT_PRESENT", () => {
     const { getByText } = setup(PlayerPresence.NOT_PRESENT);
     expect(getByText("No data source selected")).toBeInTheDocument();
@@ -121,7 +165,7 @@ describe("TopicList Component", () => {
   it("renders EmptyState with 'no topics' when PRESENT and treeItems is empty", () => {
     (useTopicListSearch as jest.Mock).mockReturnValue([]);
     setup(PlayerPresence.PRESENT);
-    expect(screen.getByText(/No topics available/)).toBeInTheDocument();
+    expect(screen.getByText(/No channels available/)).toBeInTheDocument();
   });
 
   it("renders EmptyState with reconnecting message when RECONNECTING", () => {
@@ -171,7 +215,7 @@ describe("TopicList Component", () => {
 
     // undebouncedFilterText is set immediately; the EmptyState switches to the
     // filter-no-match message before the debounce fires.
-    expect(screen.getByText(/No topics or datatypes matching/)).toBeInTheDocument();
+    expect(screen.getByText(/No channels matching/)).toBeInTheDocument();
   });
 
   it("calls onSelect when a topic row is clicked", () => {
