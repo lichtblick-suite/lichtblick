@@ -226,6 +226,7 @@ export class IterablePlayer implements Player {
 
   readonly #sourceId: string;
 
+  #attachments: PlayerStateActiveData["attachments"];
   #metadata: readonly Metadata[] = Object.freeze([]);
 
   #untilTime?: Time;
@@ -638,6 +639,16 @@ export class IterablePlayer implements Player {
       }
 
       this.#metadata = metadata ?? [];
+      this.#attachments = initResult.attachments?.map((entry, index) => ({
+        ...entry,
+        getData: async () => {
+          const blob = await this.#iterableSource.readAttachment?.(index);
+          if (!blob) {
+            throw new Error(`Attachment unavailable: ${entry.name}`);
+          }
+          return blob;
+        },
+      }));
 
       // This freezing has to be done here, in the main thread.
       // If it is done inside the web worker, it will be serialized and deserialized
@@ -1033,6 +1044,7 @@ export class IterablePlayer implements Player {
     let activeData: PlayerStateActiveData | undefined;
     if (this.#start && this.#end && this.#currentTime) {
       activeData = {
+        attachments: this.#attachments,
         messages,
         totalBytesReceived: this.#receivedBytes,
         currentTime: this.#currentTime,

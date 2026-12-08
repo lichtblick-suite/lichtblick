@@ -8,6 +8,7 @@
 import { Time } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Metadata } from "@lichtblick/suite";
 import {
+  AttachmentInfo,
   PlayerAlert,
   Topic,
   TopicSelection,
@@ -29,6 +30,7 @@ export type Initialization = {
   datatypes: RosDatatypes;
   profile: string | undefined;
   name?: string;
+  attachments?: AttachmentInfo[];
   metadata?: ReadonlyArray<Readonly<Metadata>>;
 
   /** Publisher names by topic **/
@@ -193,6 +195,9 @@ export interface IIterableSource<MessageType = unknown> {
   getMessageCursor?: (
     args: Immutable<MessageIteratorArgs> & { abort?: AbortSignal },
   ) => IMessageCursor<MessageType>;
+
+  /** Reads the attachment at the given index in the initialization result. */
+  readAttachment?: (index: number) => Promise<Blob | undefined>;
 
   getStart?: () => Time | undefined;
 

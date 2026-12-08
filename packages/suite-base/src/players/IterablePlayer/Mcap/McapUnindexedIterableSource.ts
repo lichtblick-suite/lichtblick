@@ -39,6 +39,7 @@ type Options = { size: number; stream: ReadableStream<Uint8Array> };
 /** Only efficient for small files */
 export class McapUnindexedIterableSource implements ISerializedIterableSource {
   #options: Options;
+  #attachmentData: Blob[] = [];
   #msgEventsByChannel?: Map<number, MessageEvent<Uint8Array>[]>;
   #start?: Time;
   #end?: Time;
@@ -61,6 +62,8 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
 
     const alerts: PlayerAlert[] = [];
     const metadata: Metadata[] = [];
+    const attachments: NonNullable<Initialization["attachments"]> = [];
+    const attachmentData: Blob[] = [];
     const channelIdsWithErrors = new Set<number>();
 
     let messageCount = 0;
@@ -86,6 +89,19 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
 
         case "Header": {
           profile = record.profile;
+          break;
+        }
+
+        case "Attachment": {
+          const { name, mediaType, data, logTime, createTime } = record;
+          attachments.push({
+            name,
+            mediaType,
+            size: data.byteLength,
+            logTime: fromNanoSec(logTime),
+            createTime: fromNanoSec(createTime),
+          });
+          attachmentData.push(new Blob([data as Uint8Array<ArrayBuffer>], { type: mediaType }));
           break;
         }
 
@@ -186,6 +202,7 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
       }
     }
 
+    this.#attachmentData = attachmentData;
     this.#msgEventsByChannel = messagesByChannel;
 
     const topics: TopicWithDecodingInfo[] = [];
@@ -267,7 +284,12 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
       publishersByTopic,
       topicStats,
       metadata,
+      attachments,
     };
+  }
+
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    return this.#attachmentData[index];
   }
 
   public async *messageIterator(
