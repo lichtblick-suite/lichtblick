@@ -5,6 +5,7 @@ import DownloadIcon from "@mui/icons-material/Download";
 import { Divider, IconButton, Stack, Typography } from "@mui/material";
 import { useSnackbar } from "notistack";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { makeStyles } from "tss-react/mui";
 
 import { formatByteSize } from "@lichtblick/den/format";
@@ -42,9 +43,10 @@ const selectAttachments = (ctx: MessagePipelineContext) => ctx.playerState.activ
 
 export function MetadataList(): React.JSX.Element {
   const { classes } = useStyles();
+  const { t } = useTranslation("dataSourceInfo");
   const records = useMessagePipeline(selectMetadata);
   if (records.length === 0) {
-    return <EmptyState>No metadata in this recording.</EmptyState>;
+    return <EmptyState>{t("noMetadata")}</EmptyState>;
   }
   return (
     <Stack divider={<Divider />}>
@@ -73,6 +75,7 @@ type Attachment = NonNullable<PlayerStateActiveData["attachments"]>[number];
 
 function AttachmentRow({ attachment }: Readonly<{ attachment: Attachment }>): React.JSX.Element {
   const { classes } = useStyles();
+  const { t } = useTranslation("dataSourceInfo");
   const { enqueueSnackbar } = useSnackbar();
   const [loading, setLoading] = useState(false);
   const download = async () => {
@@ -80,9 +83,10 @@ function AttachmentRow({ attachment }: Readonly<{ attachment: Attachment }>): Re
     try {
       downloadFiles([{ blob: await attachment.getData(), fileName: attachment.name }]);
     } catch (error) {
-      enqueueSnackbar(`Could not download ${attachment.name}: ${String(error)}`, {
-        variant: "error",
-      });
+      enqueueSnackbar(
+        t("downloadAttachmentError", { fileName: attachment.name, error: String(error) }),
+        { variant: "error" },
+      );
     } finally {
       setLoading(false);
     }
@@ -95,15 +99,15 @@ function AttachmentRow({ attachment }: Readonly<{ attachment: Attachment }>): Re
           {[attachment.mediaType, formatByteSize(attachment.size)].filter(Boolean).join(" · ")}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          Log time {formatTimeRaw(attachment.logTime)}
+          {t("attachmentLogTime", { time: formatTimeRaw(attachment.logTime) })}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          Created {formatTimeRaw(attachment.createTime)}
+          {t("attachmentCreationTime", { time: formatTimeRaw(attachment.createTime) })}
         </Typography>
       </Stack>
       <IconButton
         size="small"
-        aria-label={`Download ${attachment.name}`}
+        aria-label={t("downloadAttachment", { fileName: attachment.name })}
         disabled={loading}
         onClick={() => void download()}
       >
@@ -114,9 +118,10 @@ function AttachmentRow({ attachment }: Readonly<{ attachment: Attachment }>): Re
 }
 
 export function AttachmentList(): React.JSX.Element {
+  const { t } = useTranslation("dataSourceInfo");
   const attachments = useMessagePipeline(selectAttachments);
   if (attachments == undefined || attachments.length === 0) {
-    return <EmptyState>No attachments in this recording.</EmptyState>;
+    return <EmptyState>{t("noAttachments")}</EmptyState>;
   }
   return (
     <Stack divider={<Divider />}>

@@ -395,6 +395,9 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
   const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
 
   const hasMcapRecords = useMessagePipeline(selectHasMcapRecords);
+  const { t: tDataSourceInfo } = useTranslation("dataSourceInfo");
+  const metadataTitle = tDataSourceInfo("metadata");
+  const attachmentsTitle = tDataSourceInfo("attachments");
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
       ["panel-settings", { title: "Panel", component: PanelSettingsSidebar }],
@@ -413,14 +416,21 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
       ["layouts", { title: "Layouts", component: LayoutBrowser }],
     ]);
     if (hasMcapRecords) {
-      items.set("metadata", { title: "Metadata", component: MetadataList });
+      items.set("metadata", { title: metadataTitle, component: MetadataList });
       items.set("attachments", {
-        title: "Attachments",
+        title: attachmentsTitle,
         component: AttachmentList,
       });
     }
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity, hasMcapRecords]);
+  }, [
+    PanelSettingsSidebar,
+    alertCount,
+    highestSeverity,
+    hasMcapRecords,
+    metadataTitle,
+    attachmentsTitle,
+  ]);
 
   const selectedLeftKey =
     leftSidebarItem && !leftSidebarItems.has(leftSidebarItem) ? "topics" : leftSidebarItem;

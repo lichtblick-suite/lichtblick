@@ -333,8 +333,8 @@ describe("Workspace - alerts badge in leftSidebarItems", () => {
     (useMessagePipeline as jest.Mock).mockImplementation((select) => select(context));
     render(<Workspace />);
     const items = MockedSidebars.mock.lastCall?.[0]?.leftItems as Map<string, SidebarItem>;
-    expect(items.get("metadata")?.title).toBe("Metadata");
-    expect(items.get("attachments")?.title).toBe("Attachments");
+    expect(items.get("metadata")?.title).toBe("metadata");
+    expect(items.get("attachments")?.title).toBe("attachments");
   });
 
   it("should not set badge on alerts sidebar item when alertCount is 0", () => {

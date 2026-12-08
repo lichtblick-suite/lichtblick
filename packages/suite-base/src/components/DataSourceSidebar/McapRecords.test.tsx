@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createInstance } from "i18next";
+import { SnackbarProvider } from "notistack";
+import { I18nextProvider } from "react-i18next";
 
 import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
 import { downloadFiles } from "@lichtblick/suite-base/util/download";
@@ -15,6 +18,61 @@ jest.mock("@lichtblick/suite-base/components/MessagePipeline", () => ({
 jest.mock("@lichtblick/suite-base/util/download");
 
 describe("MCAP sidebar tabs", () => {
+  it("uses the active locale for empty states, timestamps and downloads", async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "de",
+      resources: {
+        de: {
+          dataSourceInfo: {
+            noMetadata: "Keine Metadaten",
+            noAttachments: "Keine Anhänge",
+            attachmentLogTime: "Aufgezeichnet um {{time}}",
+            attachmentCreationTime: "Erstellt um {{time}}",
+            downloadAttachment: "{{fileName}} herunterladen",
+            downloadAttachmentError: "Download von {{fileName}} fehlgeschlagen ({{error}})",
+          },
+        },
+      },
+    });
+    const attachment = {
+      name: "map.bin",
+      mediaType: "",
+      size: 0,
+      logTime: { sec: 1, nsec: 0 },
+      createTime: { sec: 2, nsec: 0 },
+      getData: jest.fn().mockRejectedValue(new Error("offline")),
+    };
+    const attachments: (typeof attachment)[] = [];
+    (useMessagePipeline as jest.Mock).mockImplementation((select) =>
+      select({ getMetadata: () => [], playerState: { activeData: { attachments } } }),
+    );
+    const { rerender } = render(
+      <>
+        <MetadataList />
+        <AttachmentList />
+      </>,
+      {
+        wrapper: ({ children }) => (
+          <I18nextProvider i18n={i18n}>
+            <SnackbarProvider>{children}</SnackbarProvider>
+          </I18nextProvider>
+        ),
+      },
+    );
+    expect(screen.getByText("Keine Metadaten")).toBeDefined();
+    expect(screen.getByText("Keine Anhänge")).toBeDefined();
+
+    attachments.push(attachment);
+    rerender(<AttachmentList />);
+    expect(screen.getByText("Aufgezeichnet um 1.000000000")).toBeDefined();
+    expect(screen.getByText("Erstellt um 2.000000000")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "map.bin herunterladen" }));
+    expect(
+      await screen.findByText("Download von map.bin fehlgeschlagen (Error: offline)"),
+    ).toBeDefined();
+  });
+
   it("keeps same-named metadata records separate", () => {
     (useMessagePipeline as jest.Mock).mockImplementation((select) =>
       select({
