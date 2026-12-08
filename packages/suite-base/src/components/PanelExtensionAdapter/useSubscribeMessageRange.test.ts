@@ -8,6 +8,7 @@ import { renderHook, act } from "@testing-library/react";
 import { MessageEvent, Time } from "@lichtblick/suite";
 import { useMessagePipelineGetter } from "@lichtblick/suite-base/components/MessagePipeline";
 import { useExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
+import { convertedChannelId } from "@lichtblick/suite-base/util/channels";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { createMessageRangeIterator } from "./messageRangeIterator";
@@ -33,6 +34,66 @@ describe("useSubscribeMessageRange", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseExtensionCatalog.mockReturnValue([]);
+  });
+
+  it("shares an exact virtual selection with bounded transport and refreshes removed registrations", () => {
+    const topics = ["first", "second"].map((channelId) => ({
+      name: "/shared",
+      schemaName: "Input",
+      channelId,
+    }));
+    const converter = {
+      converterId: "B",
+      fromSchemaName: "Input",
+      toSchemaName: "Output",
+      converter: () => ({}),
+    };
+    mockUseExtensionCatalog.mockReturnValue([converter]);
+    const getBatchIterator = jest.fn().mockReturnValue({ [Symbol.asyncIterator]: jest.fn() });
+    mockUseMessagePipelineGetter.mockReturnValue(() => ({
+      playerState: { playerId: "player-1" },
+      sortedTopics: topics,
+      getBatchIterator,
+    }));
+    mockCreateMessageRangeIterator.mockReturnValue({
+      iterable: { [Symbol.asyncIterator]: jest.fn() },
+      cancel: jest.fn(),
+    });
+    const onNewRangeIterator = jest.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(() => useSubscribeMessageRange());
+    const request = {
+      topic: "/shared",
+      channelId: convertedChannelId("second", "B"),
+      start: { sec: 1, nsec: 0 },
+      end: { sec: 2, nsec: 0 },
+      onNewRangeIterator,
+    };
+    act(() => {
+      result.current(request);
+    });
+    expect(getBatchIterator).toHaveBeenCalledWith("/shared", {
+      start: request.start,
+      end: request.end,
+      abort: expect.any(AbortSignal),
+      channelIds: [request.channelId],
+    });
+    expect(mockCreateMessageRangeIterator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolvedSubscriptions: [
+          expect.objectContaining({
+            input: { kind: "channel", channelId: "second" },
+            outputChannelIds: [request.channelId],
+          }),
+        ],
+      }),
+    );
+    mockUseExtensionCatalog.mockReturnValue([]);
+    rerender();
+    act(() => {
+      result.current(request);
+    });
+    expect(getBatchIterator).toHaveBeenCalledTimes(1);
+    expect(mockCreateMessageRangeIterator).toHaveBeenCalledTimes(1);
   });
 
   it("does not call onNewRangeIterator when batch iterator is unavailable", () => {
@@ -107,6 +168,7 @@ describe("useSubscribeMessageRange", () => {
 
     // Then
     expect(mockGetBatchIterator).toHaveBeenCalledWith(topic, {
+      channelIds: [],
       abort: expect.any(AbortSignal),
     });
     expect(onNewRangeIterator).toHaveBeenCalledWith(mockIterable);
@@ -157,6 +219,7 @@ describe("useSubscribeMessageRange", () => {
     expect(mockGetBatchIterator).toHaveBeenCalledWith(topic, {
       start,
       end,
+      channelIds: [],
       abort: expect.any(AbortSignal),
     });
   });

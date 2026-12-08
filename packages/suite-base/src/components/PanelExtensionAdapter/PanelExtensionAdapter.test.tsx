@@ -1,3 +1,12 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 /** @jest-environment jsdom */
 
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
@@ -10,7 +19,7 @@
 /* eslint-disable jest/no-done-callback */
 
 import { render } from "@testing-library/react";
-import { act } from "react";
+import { act, useContext } from "react";
 import { createStore } from "zustand";
 
 import { Condvar, signal } from "@lichtblick/den/async";
@@ -22,19 +31,280 @@ import {
   MessageEvent,
   Immutable,
   Subscription,
+  SettingsTreeAction,
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
+import { ExtensionCatalogContext } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import { AdvertiseOptions } from "@lichtblick/suite-base/players/types";
 import * as PanelStateContextProvider from "@lichtblick/suite-base/providers/PanelStateContextProvider";
 import PanelSetup, { Fixture } from "@lichtblick/suite-base/stories/PanelSetup";
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
+import { getConverterId } from "@lichtblick/suite-base/util/channelSettings";
+import { convertedChannelId, nativeChannelId } from "@lichtblick/suite-base/util/channels";
 
 import PanelExtensionAdapter from "./PanelExtensionAdapter";
 import { BuiltinPanelExtensionContext } from "./types";
 
 describe("PanelExtensionAdapter", () => {
+  it.each([
+    "native",
+    "converted",
+  ])("resolves %s WebSocket selections as channels are advertised without reinitializing the panel", async (kind) => {
+    let context: PanelExtensionContext | undefined;
+    const initPanel = jest.fn((value: PanelExtensionContext) => {
+      context = value;
+    });
+    const converter = {
+      fromSchemaName: "Message",
+      toSchemaName: "ConvertedMessage",
+      supportsLatestPerRenderTick: true,
+      converter: () => ({}),
+    };
+    const converters = [converter];
+    const channelId =
+      kind === "native"
+        ? "websocket:1"
+        : convertedChannelId("websocket:1", getConverterId(converter));
+    const selection: Subscription = {
+      topic: "/live",
+      channelId,
+      sampling: { mode: "latest-per-render-tick" },
+    };
+    const setSubscriptions = jest.fn();
+    const config = {};
+    const saveConfig = () => {};
+    const Wrapper = ({ topics }: Pick<Fixture, "topics">) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={{ topics, setSubscriptions, messageConverters: converters }}>
+            <PanelExtensionAdapter config={config} saveConfig={saveConfig} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const handle = render(<Wrapper topics={[]} />);
+    await act(async () => undefined);
+    const initialContext = context;
+
+    // Keep an unavailable selection pending until its channel is advertised.
+    await act(async () => {
+      context!.subscribe([selection]);
+    });
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), []);
+    const topics = [{ name: "/live", schemaName: "Message", channelId: "websocket:1" }];
+    handle.rerender(<Wrapper topics={topics} />);
+    await act(async () => undefined);
+    const expected = [
+      {
+        topic: "/live",
+        channelIds: [channelId],
+        preloadType: "partial",
+        samplingRequest: kind === "converted" ? selection.sampling : undefined,
+        samplingAuthorized: kind === "converted" ? true : undefined,
+      },
+    ];
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), expected);
+
+    // Calls through the original context also use the newly advertised catalog.
+    setSubscriptions.mockClear();
+    await act(async () => {
+      initialContext!.subscribe([selection]);
+    });
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), expected);
+
+    // Removing a selected channel must not fall back to another channel on its topic.
+    handle.rerender(<Wrapper topics={[{ ...topics[0]!, channelId: "websocket:2" }]} />);
+    await act(async () => undefined);
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), []);
+    handle.rerender(<Wrapper topics={topics} />);
+    await act(async () => undefined);
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), expected);
+    expect(context).toBe(initialContext);
+    expect(initPanel).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      context!.unsubscribeAll();
+    });
+    handle.rerender(<Wrapper topics={[]} />);
+    await act(async () => undefined);
+    handle.rerender(<Wrapper topics={topics} />);
+    await act(async () => undefined);
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), []);
+  });
+
+  it("resolves pending converter channels when extensions load after panel initialization", async () => {
+    let context: PanelExtensionContext | undefined;
+    const initPanel = jest.fn((value: PanelExtensionContext) => {
+      context = value;
+    });
+    let updateConverters: ((converters: Fixture["messageConverters"]) => void) | undefined;
+    const ConverterControl = () => {
+      const store = useContext(ExtensionCatalogContext);
+      updateConverters = (converters) => {
+        store!.setState({ installedMessageConverters: converters });
+      };
+      return <></>;
+    };
+    const converter = {
+      fromSchemaName: "Message",
+      toSchemaName: "ConvertedMessage",
+      supportsLatestPerRenderTick: true,
+      converter: () => ({}),
+    };
+    const setSubscriptions = jest.fn();
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/live", schemaName: "Message", channelId: "websocket:1" }],
+              setSubscriptions,
+            }}
+          >
+            <ConverterControl />
+            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    await act(async () => undefined);
+    const selection: Subscription = {
+      topic: "/live",
+      channelId: convertedChannelId("websocket:1", getConverterId(converter)),
+      sampling: { mode: "latest-per-render-tick" },
+    };
+    await act(async () => {
+      context!.subscribe([selection]);
+    });
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), []);
+    await act(async () => {
+      updateConverters!([converter]);
+    });
+    const expected = [
+      {
+        topic: "/live",
+        channelIds: [selection.channelId],
+        preloadType: "partial",
+        samplingRequest: selection.sampling,
+        samplingAuthorized: true,
+      },
+    ];
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), expected);
+    await act(async () => {
+      context!.subscribe([selection]);
+    });
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), expected);
+    await act(async () => {
+      updateConverters!([]);
+    });
+    expect(setSubscriptions).toHaveBeenLastCalledWith(expect.any(String), []);
+    expect(initPanel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    false,
+    true,
+  ])("leaves converter settings to the shared bridge (panel handles outputs: %s)", async (handlesMessageStreamSettings) => {
+    const updateTree = jest.fn();
+    const spy = jest
+      .spyOn(PanelStateContextProvider, "usePanelSettingsTreeUpdate")
+      .mockReturnValue(updateTree);
+    const order: string[] = [];
+    const handlerA = jest.fn((_action: SettingsTreeAction, config: unknown) => {
+      order.push("converter");
+      (config as Record<string, unknown>).normalized = true;
+    });
+    const handlerB = jest.fn();
+    const registrations = ["A", "B"].map((id) => ({
+      id,
+      fromSchemaName: "Objects",
+      toSchemaName: "SceneUpdate",
+      converter: () => ({}),
+      panelSettings: {
+        foo: {
+          settings: () => ({}),
+          handler: id === "A" ? handlerA : handlerB,
+          defaultConfig: { size: 1 },
+        },
+      },
+    }));
+    const descriptors = registrations.map((entry) => ({
+      channelId: `opaque:${entry.id}`,
+      topic: "/objects",
+      schemaName: "SceneUpdate",
+      origin: {
+        kind: "converted" as const,
+        sourceSchemaName: "Objects",
+        converterId: getConverterId(entry),
+      },
+    }));
+    const keyB = descriptors[1]!.channelId;
+    const initialConfig = {
+      topics: { "/objects": { color: "red" } },
+      channelSettings: { "/objects": { [keyB]: { size: 2 } } },
+    };
+    const saveConfig = jest.fn();
+    const initPanel = (context: BuiltinPanelExtensionContext) => {
+      context.updatePanelSettingsEditor(
+        {
+          actionHandler: () => order.push("native"),
+          messageStreams: descriptors,
+          nodes: {},
+        },
+        { handlesMessageStreamSettings },
+      );
+    };
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/objects", schemaName: "Objects" }],
+              messageConverters: registrations,
+            }}
+          >
+            <PanelExtensionAdapter
+              config={initialConfig}
+              saveConfig={saveConfig}
+              initPanel={initPanel}
+            />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    await act(async () => undefined);
+    await act(async () => {
+      updateTree.mock.calls[0]?.[0]?.actionHandler({
+        action: "update",
+        payload: {
+          path: ["topics", "/objects", descriptors[0]!.channelId, "size"],
+          input: "number",
+          value: 7,
+        },
+      });
+      if (handlesMessageStreamSettings) {
+        return;
+      }
+      const update = saveConfig.mock.calls[0]?.[0] as (
+        config: typeof initialConfig,
+      ) => typeof initialConfig;
+      const saved = update(initialConfig);
+      expect(saved).toEqual(initialConfig);
+      expect(saved.topics).toEqual(initialConfig.topics);
+    });
+    expect(order).toEqual(["native"]);
+    expect(saveConfig).toHaveBeenCalledTimes(handlesMessageStreamSettings ? 0 : 1);
+    expect(handlerA).not.toHaveBeenCalled();
+    expect(handlerB).not.toHaveBeenCalled();
+    if (handlesMessageStreamSettings) {
+      spy.mockRestore();
+      return;
+    }
+    spy.mockRestore();
+  });
+
   it("should call initPanel", async () => {
     expect.assertions(1);
 
@@ -138,6 +408,7 @@ describe("PanelExtensionAdapter", () => {
           <MockPanelContextProvider>
             <PanelSetup
               fixture={{
+                topics: [{ name: "x", schemaName: "foo" }],
                 activeData: { lastSeekTime },
                 frame: {
                   x: [message],
@@ -614,6 +885,7 @@ describe("PanelExtensionAdapter", () => {
                 expect(payload).toEqual([
                   {
                     topic: "/test",
+                    channelIds: [convertedChannelId(nativeChannelId("/test", "src"), getConverterId({ fromSchemaName: "src", toSchemaName: "dst", converter: () => ({}) }))],
                     preloadType: "partial",
                     samplingRequest: { mode: "latest-per-render-tick" },
                     samplingAuthorized: true,
@@ -649,7 +921,7 @@ describe("PanelExtensionAdapter", () => {
                 if (payload.length === 0) {
                   return;
                 }
-                expect(payload).toEqual([{ topic: "/test", preloadType: "partial" }]);
+                expect(payload).toEqual([{ topic: "/test", channelIds: [nativeChannelId("/test", "src")], preloadType: "partial" }]);
                 sig.resolve();
               },
             }}
@@ -682,7 +954,7 @@ describe("PanelExtensionAdapter", () => {
                 if (payload.length === 0) {
                   return;
                 }
-                expect(payload).toEqual([{ topic: "/test", preloadType: "partial" }]);
+                expect(payload).toEqual([{ topic: "/test", channelIds: [nativeChannelId("/test", "src")], preloadType: "partial" }]);
                 sig.resolve();
               },
             }}
@@ -722,7 +994,7 @@ describe("PanelExtensionAdapter", () => {
                 if (payload.length === 0) {
                   return;
                 }
-                expect(payload).toEqual([{ topic: "/test", preloadType: "partial" }]);
+                expect(payload).toEqual([{ topic: "/test", channelIds: [convertedChannelId(nativeChannelId("/test", "src"), getConverterId({ fromSchemaName: "src", toSchemaName: "dst", converter: () => ({}) }))], preloadType: "partial" }]);
                 sig.resolve();
               },
             }}
@@ -768,7 +1040,7 @@ describe("PanelExtensionAdapter", () => {
                 if (payload.length === 0) {
                   return;
                 }
-                expect(payload).toEqual([{ topic: "/test", preloadType: "full" }]);
+                expect(payload).toEqual([{ topic: "/test", channelIds: [convertedChannelId(nativeChannelId("/test", "src"), getConverterId({ fromSchemaName: "src", toSchemaName: "dst", converter: () => ({}) }))], preloadType: "full" }]);
                 sig.resolve();
               },
             }}
@@ -951,11 +1223,11 @@ describe("PanelExtensionAdapter", () => {
     expect(initPanel).toHaveBeenCalled();
 
     expect(mockSetSubscriptions.mock.calls).toEqual([
-      [expect.any(String), [{ preloadType: "full", topic: "x" }]],
+      [expect.any(String), [{ preloadType: "full", topic: "x", channelIds: [] }]],
     ]);
     unmount();
     expect(mockSetSubscriptions.mock.calls).toEqual([
-      [expect.any(String), [{ preloadType: "full", topic: "x" }]],
+      [expect.any(String), [{ preloadType: "full", topic: "x", channelIds: [] }]],
       [expect.any(String), []],
     ]);
     await act(async () => {
@@ -963,7 +1235,7 @@ describe("PanelExtensionAdapter", () => {
     });
     unmount();
     expect(mockSetSubscriptions.mock.calls).toEqual([
-      [expect.any(String), [{ preloadType: "full", topic: "x" }]],
+      [expect.any(String), [{ preloadType: "full", topic: "x", channelIds: [] }]],
       [expect.any(String), []],
     ]);
   });

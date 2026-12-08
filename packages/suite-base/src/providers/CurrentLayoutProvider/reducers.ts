@@ -807,6 +807,15 @@ export default function (panelsState: Readonly<LayoutData>, action: PanelsAction
       };
     }
 
+    case "SET_CONVERSION_SETTINGS":
+      return {
+        ...panelsState,
+        conversionSettings: {
+          ...panelsState.conversionSettings,
+          [action.payload.channelId]: action.payload.config,
+        },
+      };
+
     case "SET_PLAYBACK_CONFIG":
       return {
         ...panelsState,

@@ -705,7 +705,8 @@ export interface ExtensionContext {
   /**
    * Register a function to convert messages from one schema to another.
    *
-   * A converter function is invoked when a panel subscribes to a topic with the `convertTo` option.
+   * A channel runtime invokes the converter and distributes its output to subscribers.
+   * Panels can select the output by channel ID or through the `convertTo` option.
    * The return value of the converter function is the converted message and is provided to the
    * panel.
    *

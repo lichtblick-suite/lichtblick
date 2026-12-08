@@ -27,6 +27,10 @@ import {
   useCurrentLayoutSelector,
   useSelectedPanels,
 } from "@lichtblick/suite-base/context/CurrentLayoutContext";
+import {
+  useExtensionCatalog,
+  selectInstalledMessageConverters,
+} from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { usePanelCatalog } from "@lichtblick/suite-base/context/PanelCatalogContext";
 import {
   PanelStateStore,
@@ -34,8 +38,12 @@ import {
 } from "@lichtblick/suite-base/context/PanelStateContext";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import { PanelConfig } from "@lichtblick/suite-base/types/panels";
+import { channelCatalog } from "@lichtblick/suite-base/util/channels";
 import { TAB_PANEL_TYPE } from "@lichtblick/suite-base/util/constants";
 import { getPanelTypeFromId } from "@lichtblick/suite-base/util/layout";
+import { resolveSharedConversionSettings } from "@lichtblick/suite-base/util/sharedConversionSettings";
+
+const layoutDataSelector = (state: LayoutState) => state.selectedLayout?.data;
 
 const singlePanelIdSelector = (state: LayoutState) =>
   typeof state.selectedLayout?.data?.layout === "string"
@@ -89,7 +97,12 @@ export default function PanelSettings({
   });
 
   const panelCatalog = usePanelCatalog();
-  const { getCurrentLayoutState: getCurrentLayout, savePanelConfigs } = useCurrentLayoutActions();
+  const {
+    getCurrentLayoutState: getCurrentLayout,
+    savePanelConfigs,
+    setConversionSettings,
+  } = useCurrentLayoutActions();
+  const layoutData = useCurrentLayoutSelector(layoutDataSelector);
   const panelType = useMemo(
     () => (selectedPanelId != undefined ? getPanelTypeFromId(selectedPanelId) : undefined),
     [selectedPanelId],
@@ -115,7 +128,13 @@ export default function PanelSettings({
         initialValue={panelConfigById[selectedPanelId] ?? {}}
         onChange={(config) => {
           savePanelConfigs({
-            configs: [{ id: selectedPanelId, config: config as PanelConfig, override: true }],
+            configs: [
+              {
+                id: selectedPanelId,
+                config: config as PanelConfig,
+                override: true,
+              },
+            ],
           });
           incrementSequenceNumber(selectedPanelId);
         }}
@@ -131,6 +150,7 @@ export default function PanelSettings({
     t,
   ]);
 
+  const messageConverters = useExtensionCatalog(selectInstalledMessageConverters);
   const [config, , extensionSettings] = useConfigById(selectedPanelId);
   const messagePipelineState = useMessagePipelineGetter();
 
@@ -140,29 +160,39 @@ export default function PanelSettings({
     [selectedPanelId],
   );
   const storedSettingsTree = usePanelStateStore(storedSettingsTreeSelector);
-  const settingsTree = useMemo(
-    () =>
-      buildSettingsTree({
-        config,
-        extensionSettings,
-        messagePipelineState,
-        panelType,
-        settingsTree: storedSettingsTree,
-      }),
-    [
+  const settingsTree = useMemo(() => {
+    const resolved = resolveSharedConversionSettings(
+      layoutData,
+      channelCatalog(messagePipelineState().sortedTopics, messageConverters),
+      messageConverters ?? [],
+    );
+    return buildSettingsTree({
       config,
       extensionSettings,
+      messageConverters,
       messagePipelineState,
       panelType,
-      storedSettingsTree,
-      /**
-       * The core issue is that settingsTrees object in the PanelStateStore is being
-       * mutated on each render, leading to unnecessary calls to buildSettingsTree
-       * To address this, we need to ensure that settingsTrees remains
-       * referentially stable unless its actual content changes.
-       */
-    ],
-  );
+      settingsTree: storedSettingsTree,
+      conversionSettings: resolved.settings,
+      conversionConflicts: resolved.conflicts,
+      setConversionSettings,
+    });
+  }, [
+    config,
+    extensionSettings,
+    messageConverters,
+    messagePipelineState,
+    panelType,
+    storedSettingsTree,
+    layoutData,
+    setConversionSettings,
+    /**
+     * The core issue is that settingsTrees object in the PanelStateStore is being
+     * mutated on each render, leading to unnecessary calls to buildSettingsTree
+     * To address this, we need to ensure that settingsTrees remains
+     * referentially stable unless its actual content changes.
+     */
+  ]);
 
   const resetToDefaults = useCallback(() => {
     if (selectedPanelId) {

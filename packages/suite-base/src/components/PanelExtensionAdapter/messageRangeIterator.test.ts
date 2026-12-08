@@ -1,6 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
@@ -14,29 +20,10 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import { createMessageRangeIterator } from "./messageRangeIterator";
 import { IteratorResult } from "../../players/IterablePlayer/IIterableSource";
 
-// Mock the message processing module
-jest.mock("./messageProcessing", () => ({
-  convertMessage: jest.fn(),
-  collateTopicSchemaConversions: jest.fn().mockReturnValue({
-    topicSchemaConverters: new Map(),
-    unconvertedSubscriptionTopics: new Set(),
-  }),
-}));
-
 describe("createMessageRangeIterator", () => {
   const mockTopic = `/${BasicBuilder.string()}`;
-  const mockSortedTopics = [PlayerBuilder.topic({ name: mockTopic })];
+  const mockSortedTopics = [PlayerBuilder.topic({ name: mockTopic, schemaName: "schema" })];
   const mockMessageConverters: never[] = [];
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    // Update the mock to include our test topic in unconvertedSubscriptionTopics
-    const { collateTopicSchemaConversions } = jest.requireMock("./messageProcessing");
-    collateTopicSchemaConversions.mockReturnValue({
-      topicSchemaConverters: new Map(),
-      unconvertedSubscriptionTopics: new Set([mockTopic]),
-    });
-  });
 
   async function* createMockRawBatchIterator(
     results: IteratorResult[],
@@ -62,7 +49,10 @@ describe("createMessageRangeIterator", () => {
   });
 
   it("should handle cancellation", async () => {
-    const mockMessage: MessageEvent = MessageEventBuilder.messageEvent({ topic: mockTopic });
+    const mockMessage: MessageEvent = MessageEventBuilder.messageEvent({
+      schemaName: "schema",
+      topic: mockTopic,
+    });
 
     // Create a slow iterator to test cancellation
     async function* slowIterator(): AsyncIterableIterator<Readonly<IteratorResult>> {
@@ -123,8 +113,13 @@ describe("createMessageRangeIterator", () => {
 
   it("should batch messages based on time", async () => {
     const mockMessages: MessageEvent[] = [
-      MessageEventBuilder.messageEvent({ topic: mockTopic, receiveTime: { sec: 1, nsec: 0 } }),
       MessageEventBuilder.messageEvent({
+        schemaName: "schema",
+        topic: mockTopic,
+        receiveTime: { sec: 1, nsec: 0 },
+      }),
+      MessageEventBuilder.messageEvent({
+        schemaName: "schema",
         topic: mockTopic,
         receiveTime: { sec: 1, nsec: 1000000 }, // 1ms later
       }),
@@ -187,6 +182,7 @@ describe("createMessageRangeIterator", () => {
   it("should properly cancel during iteration", async () => {
     const mockMessages: MessageEvent[] = Array.from({ length: 10 }, (_, i) =>
       MessageEventBuilder.messageEvent({
+        schemaName: "schema",
         topic: mockTopic,
         receiveTime: { sec: 1, nsec: i * 1000000 },
         message: { data: `test${i}` },
@@ -238,8 +234,9 @@ describe("createMessageRangeIterator", () => {
   it("should yield batches after 16ms timeout", async () => {
     const mockMessages: MessageEvent[] = Array.from({ length: 5 }, (_, i) =>
       MessageEventBuilder.messageEvent({
+        schemaName: "schema",
         topic: mockTopic,
-        schemaName: "test_schema",
+
         receiveTime: { sec: 1, nsec: i * 1000000 },
         message: { data: `test${i}` },
         sizeInBytes: 100,
@@ -291,7 +288,10 @@ describe("createMessageRangeIterator", () => {
 
   it("should keep previously yielded batches intact", async () => {
     const mockMessages: MessageEvent[] = Array.from({ length: 4 }, () =>
-      MessageEventBuilder.messageEvent({ topic: mockTopic }),
+      MessageEventBuilder.messageEvent({
+        schemaName: "schema",
+        topic: mockTopic,
+      }),
     );
     let mockTime = 0;
     const performanceNowSpy = jest.spyOn(performance, "now").mockImplementation(() => mockTime);
@@ -322,55 +322,44 @@ describe("createMessageRangeIterator", () => {
     }
   });
 
-  it("should handle message conversion when converters are available", async () => {
-    const mockMessage: MessageEvent = MessageEventBuilder.messageEvent({ topic: mockTopic });
-
-    const { convertMessage, collateTopicSchemaConversions } =
-      jest.requireMock("./messageProcessing");
-
-    // Mock to include topic schema converters
-    collateTopicSchemaConversions.mockReturnValue({
-      topicSchemaConverters: new Map([["test_key", jest.fn()]]),
-      unconvertedSubscriptionTopics: new Set(),
-    });
-
-    const rawBatchIterator = createMockRawBatchIterator([
-      {
-        type: "message-event",
-        msgEvent: mockMessage,
-      },
-    ]);
-
+  it("does not run registered converters during range delivery", async () => {
+    const converter = {
+      fromSchemaName: "schema",
+      toSchemaName: "Output",
+      converter: jest.fn(),
+    };
     const { iterable } = createMessageRangeIterator({
       topic: mockTopic,
-      rawBatchIterator,
       sortedTopics: mockSortedTopics,
-      messageConverters: mockMessageConverters,
+      messageConverters: [converter],
+      rawBatchIterator: createMockRawBatchIterator([
+        {
+          type: "message-event",
+          msgEvent: MessageEventBuilder.messageEvent({
+            schemaName: "schema",
+            topic: mockTopic,
+          }),
+        },
+      ]),
     });
-
     const batches: MessageEvent[][] = [];
     for await (const batch of iterable) {
       batches.push(batch);
     }
-
-    // Should have called convertMessage since topicSchemaConverters is not empty
-    expect(convertMessage).toHaveBeenCalledWith(
-      mockMessage,
-      expect.any(Map),
-      expect.any(Array),
-      undefined,
-      expect.objectContaining({ emitAlert: undefined }),
-    );
+    expect(batches).toHaveLength(1);
+    expect(converter.converter).not.toHaveBeenCalled();
   });
 
   it("should yield final batch of remaining messages", async () => {
     const mockMessages: MessageEvent[] = [
       MessageEventBuilder.messageEvent({
+        schemaName: "schema",
         topic: mockTopic,
         receiveTime: { sec: 1, nsec: 0 },
         message: { data: "test1" },
       }),
       MessageEventBuilder.messageEvent({
+        schemaName: "schema",
         topic: mockTopic,
         receiveTime: { sec: 1, nsec: 1000000 },
         message: { data: "test2" },
@@ -419,7 +408,7 @@ describe("createMessageRangeIterator", () => {
         type: "message-event",
         msgEvent: {
           topic: mockTopic,
-          schemaName: "test_schema",
+          schemaName: "schema",
           receiveTime: { sec: 1, nsec: 0 },
           message: { data: "test" },
           sizeInBytes: 100,
@@ -574,6 +563,7 @@ describe("createMessageRangeIterator", () => {
       // Given messages split into a time-based batch and a final batch
       const mockMessages: MessageEvent[] = Array.from({ length: 4 }, (_, i) =>
         MessageEventBuilder.messageEvent({
+          schemaName: "schema",
           topic: mockTopic,
           receiveTime: { sec: 1, nsec: i },
           sizeInBytes: 10,

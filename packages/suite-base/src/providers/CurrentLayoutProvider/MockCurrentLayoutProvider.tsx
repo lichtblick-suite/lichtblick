@@ -141,6 +141,9 @@ export default function MockCurrentLayoutProvider({
       setPlaybackConfig: (payload) => {
         performAction({ type: "SET_PLAYBACK_CONFIG", payload });
       },
+      setConversionSettings: (payload) => {
+        performAction({ type: "SET_CONVERSION_SETTINGS", payload });
+      },
       closePanel: (payload) => {
         performAction({ type: "CLOSE_PANEL", payload });
       },

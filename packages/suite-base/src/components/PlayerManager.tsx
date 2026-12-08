@@ -51,6 +51,7 @@ import useIndexedDbRecents, {
   RecentRecord,
 } from "@lichtblick/suite-base/hooks/useIndexedDbRecents";
 import AnalyticsMetricsCollector from "@lichtblick/suite-base/players/AnalyticsMetricsCollector";
+import { ConversionPlayer } from "@lichtblick/suite-base/players/ConversionPlayer/ConversionPlayer";
 import {
   TopicAliasFunctions,
   TopicAliasingPlayer,
@@ -131,7 +132,7 @@ export default function PlayerManager(
 
   const globalVariablesRef = useLatest(globalVariables);
 
-  const player = useMemo(() => {
+  const scriptPlayer = useMemo(() => {
     if (!topicAliasPlayer) {
       return undefined;
     }
@@ -154,10 +155,30 @@ export default function PlayerManager(
       return;
     }
 
-    player?.setUserScripts(userScripts).catch((error: unknown) => {
+    scriptPlayer?.setUserScripts(userScripts).catch((error: unknown) => {
       log.error(error);
     });
-  }, [player, userScripts, isLayoutLoading]);
+  }, [scriptPlayer, userScripts, isLayoutLoading]);
+
+  const player = useMemo(
+    () => (scriptPlayer == undefined ? undefined : new ConversionPlayer(scriptPlayer)),
+    [scriptPlayer],
+  );
+  const layout = useCurrentLayoutSelector((state) => state.selectedLayout?.data);
+  useLayoutEffect(() => {
+    if (!isLayoutLoading) {
+      player?.setLayout(layout);
+    }
+  }, [player, layout, isLayoutLoading]);
+  useLayoutEffect(() => {
+    if (extensionCatalogContext == undefined) {
+      return;
+    }
+    player?.setConverters(extensionCatalogContext.getState().installedMessageConverters ?? []);
+    return extensionCatalogContext.subscribe((state) => {
+      player?.setConverters(state.installedMessageConverters ?? []);
+    });
+  }, [player, extensionCatalogContext]);
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -171,7 +192,9 @@ export default function PlayerManager(
         (source) => (source.id === sourceId || source.legacyIds?.includes(sourceId)) ?? false,
       );
       if (!foundSource) {
-        enqueueSnackbar(`Unknown data source: ${sourceId}`, { variant: "warning" });
+        enqueueSnackbar(`Unknown data source: ${sourceId}`, {
+          variant: "warning",
+        });
         return;
       }
 
@@ -190,7 +213,9 @@ export default function PlayerManager(
       }
 
       if (!args) {
-        enqueueSnackbar("Unable to initialize player: no args", { variant: "error" });
+        enqueueSnackbar("Unable to initialize player: no args", {
+          variant: "error",
+        });
         setSelectedSource(undefined);
         return;
       }
@@ -244,13 +269,17 @@ export default function PlayerManager(
               return;
             } else if (handles) {
               for (const handle of handles) {
-                const permission = await handle.queryPermission({ mode: "read" });
+                const permission = await handle.queryPermission({
+                  mode: "read",
+                });
                 if (!isMounted()) {
                   return;
                 }
 
                 if (permission !== "granted") {
-                  const newPerm = await handle.requestPermission({ mode: "read" });
+                  const newPerm = await handle.requestPermission({
+                    mode: "read",
+                  });
                   if (newPerm !== "granted") {
                     throw new Error(`Permission denied: ${handle.name}`);
                   }
@@ -337,7 +366,9 @@ function createSelectRecentCallback(
     // find the recent from the list and initialize
     const foundRecent = recents.find((value) => value.id === recentId);
     if (!foundRecent) {
-      enqueueSnackbar(`Failed to restore recent: ${recentId}`, { variant: "error" });
+      enqueueSnackbar(`Failed to restore recent: ${recentId}`, {
+        variant: "error",
+      });
       return;
     }
 

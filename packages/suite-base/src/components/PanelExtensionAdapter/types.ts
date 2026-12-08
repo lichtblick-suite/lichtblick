@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import {
-  Immutable,
-  MessageConverterAlert,
-  MessageEvent,
-  PanelExtensionContext,
-} from "@lichtblick/suite";
+import { Immutable, MessageEvent, PanelExtensionContext } from "@lichtblick/suite";
 import { IteratorResult } from "@lichtblick/suite-base/players/IterablePlayer/IIterableSource";
 import { PlayerAlert, Topic } from "@lichtblick/suite-base/players/types";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
@@ -28,6 +26,8 @@ export type Asset = {
 };
 
 export type DraggedMessagePath = {
+  /** Exact native or virtual channel selected by the dragged row. */
+  channelId?: string;
   /** The full message path */
   path: string;
   /** The schema name of the top-level topic being dragged */
@@ -69,6 +69,11 @@ export type MessagePathDropConfig = {
  * extensions.
  */
 export type BuiltinPanelExtensionContext = {
+  /** Built-in panels can handle output edits through their own configuration lifecycle. */
+  updatePanelSettingsEditor: (
+    settings: import("@lichtblick/suite").SettingsTree,
+    options?: { handlesMessageStreamSettings: boolean },
+  ) => void;
   /**
    * Fetch an asset from Studio's asset manager.
    *
@@ -100,21 +105,17 @@ export type BuiltinPanelExtensionContext = {
    * clears the alert with the given `alertId`.
    */
   unstable_setAlert?: (alertId: string, alert: Immutable<PlayerAlert> | undefined) => void;
-} & PanelExtensionContext;
-
-export type MessageConverterAlertHandler = (
-  converter: InstalledMessageConverter,
-  alert: MessageConverterAlert,
-  alertId?: string,
-) => void;
+} & Omit<PanelExtensionContext, "updatePanelSettingsEditor">;
 
 export type CreateMessageRangeIteratorParams = {
+  resolvedSubscriptions?: readonly import("./subscriptionResolution").ResolvedSubscription[];
+  channelId?: string;
   topic: string;
   convertTo?: string;
+  converterId?: string;
   rawBatchIterator: AsyncIterableIterator<Readonly<IteratorResult>>;
   sortedTopics: readonly Topic[];
   messageConverters: readonly InstalledMessageConverter[];
-  emitAlert?: MessageConverterAlertHandler;
   /**
    * Called with each batch right before it is yielded (the batch array is reused afterwards, so
    * it must not be retained). Used for telemetry; omit it to leave the iterator untouched.
