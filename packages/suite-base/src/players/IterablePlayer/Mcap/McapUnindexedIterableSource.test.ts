@@ -34,9 +34,9 @@ describe("McapUnindexedIterableSource", () => {
     const { attachments } = await source.initialize();
     expect(attachments).toHaveLength(2);
     expect(attachments?.[1]).toMatchObject({ name: "sample.bin", size: 1 });
-    const blob = await source.readAttachment(1);
+    const blob = source.readAttachment(1);
     expect(new Uint8Array(await blob!.arrayBuffer())).toEqual(Uint8Array.of(22));
-    expect(await source.readAttachment(2)).toBeUndefined();
+    expect(source.readAttachment(2)).toBeUndefined();
   });
 
   it("returns the correct metadata", async () => {

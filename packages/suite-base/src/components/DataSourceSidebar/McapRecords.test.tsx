@@ -30,6 +30,42 @@ describe("MCAP sidebar tabs", () => {
     expect(screen.getByText("truck")).toBeDefined();
   });
 
+  it("preserves each same-named record's row when the source order changes", () => {
+    const records = [
+      { name: "vehicle", metadata: { model: "rover" } },
+      { name: "vehicle", metadata: { model: "truck" } },
+    ];
+    const attachment = {
+      name: "map.bin",
+      mediaType: "",
+      size: 0,
+      createTime: { sec: 0, nsec: 0 },
+      logTime: { sec: 0, nsec: 0 },
+      getData: jest.fn(),
+    };
+    const attachments = [attachment, { ...attachment }];
+    (useMessagePipeline as jest.Mock).mockImplementation((select) =>
+      select({
+        getMetadata: () => records,
+        playerState: { activeData: { attachments } },
+      }),
+    );
+    const tabs = () => (
+      <>
+        <MetadataList />
+        <AttachmentList />
+      </>
+    );
+    const { rerender } = render(tabs());
+    const rover = screen.getByText("rover");
+    const firstDownload = screen.getAllByRole("button")[0];
+    records.reverse();
+    attachments.reverse();
+    rerender(tabs());
+    expect(screen.getByText("rover")).toBe(rover);
+    expect(screen.getAllByRole("button")[1]).toBe(firstDownload);
+  });
+
   it("downloads only the selected attachment on request", async () => {
     const blob = new Blob(["selected"]);
     const getData = jest.fn().mockResolvedValue(blob);

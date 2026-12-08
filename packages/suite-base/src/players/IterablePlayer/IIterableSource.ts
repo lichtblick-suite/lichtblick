@@ -197,7 +197,7 @@ export interface IIterableSource<MessageType = unknown> {
   ) => IMessageCursor<MessageType>;
 
   /** Reads the attachment at the given index in the initialization result. */
-  readAttachment?: (index: number) => Promise<Blob | undefined>;
+  readAttachment?: (index: number) => Blob | undefined | Promise<Blob | undefined>;
 
   getStart?: () => Time | undefined;
 

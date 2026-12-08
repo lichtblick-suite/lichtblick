@@ -24,6 +24,19 @@ const useStyles = makeStyles()((theme) => ({
   attachment: { minWidth: 0, overflowWrap: "anywhere" },
 }));
 
+// Records keep their object identity for the lifetime of the source, even when names repeat.
+const recordKeys = new WeakMap<object, number>();
+let nextRecordKey = 0;
+function recordKey(record: object): number {
+  let key = recordKeys.get(record);
+  if (key == undefined) {
+    key = nextRecordKey;
+    nextRecordKey += 1;
+    recordKeys.set(record, key);
+  }
+  return key;
+}
+
 const selectMetadata = (ctx: MessagePipelineContext) => ctx.getMetadata();
 const selectAttachments = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.attachments;
 
@@ -35,11 +48,11 @@ export function MetadataList(): React.JSX.Element {
   }
   return (
     <Stack divider={<Divider />}>
-      {records.map(({ name, metadata }, index) => (
-        <section key={index} className={classes.record}>
-          <Typography variant="subtitle2">{name}</Typography>
+      {records.map((record) => (
+        <section key={recordKey(record)} className={classes.record}>
+          <Typography variant="subtitle2">{record.name}</Typography>
           <dl className={classes.fields}>
-            {Object.entries(metadata).map(([key, value]) => (
+            {Object.entries(record.metadata).map(([key, value]) => (
               <div className={classes.field} key={key}>
                 <Typography component="dt" variant="caption" color="text.secondary">
                   {key}
@@ -58,7 +71,7 @@ export function MetadataList(): React.JSX.Element {
 
 type Attachment = NonNullable<PlayerStateActiveData["attachments"]>[number];
 
-function AttachmentRow({ attachment }: { attachment: Attachment }): React.JSX.Element {
+function AttachmentRow({ attachment }: Readonly<{ attachment: Attachment }>): React.JSX.Element {
   const { classes } = useStyles();
   const { enqueueSnackbar } = useSnackbar();
   const [loading, setLoading] = useState(false);
@@ -107,8 +120,8 @@ export function AttachmentList(): React.JSX.Element {
   }
   return (
     <Stack divider={<Divider />}>
-      {attachments.map((attachment, index) => (
-        <AttachmentRow key={index} attachment={attachment} />
+      {attachments.map((attachment) => (
+        <AttachmentRow key={recordKey(attachment)} attachment={attachment} />
       ))}
     </Stack>
   );

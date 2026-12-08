@@ -87,6 +87,35 @@ describe("McapIndexedIterableSource", () => {
     expect((await source.readAttachment(0))?.size).toBe(0);
   });
 
+  it("bounds concurrent metadata reads and returns records in file order", async () => {
+    const buffer = new TempBuffer();
+    const writer = new McapWriter({ writable: buffer });
+    await writer.start({ library: "", profile: "" });
+    const names = ["third", "first", "second", "last"];
+    for (const name of names) {
+      await writer.addMetadata({ name, metadata: new Map() });
+    }
+    await writer.end();
+    const readable = new BlobReadable(new Blob([buffer.get()]) as unknown as globalThis.Blob);
+    const reader = await McapIndexedReader.Initialize({ readable });
+    const read = readable.read.bind(readable);
+    let inFlight = 0;
+    let peak = 0;
+    jest.spyOn(readable, "read").mockImplementation(async (offset, length) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      try {
+        return await read(offset, length);
+      } finally {
+        inFlight--;
+      }
+    });
+    const source = new McapIndexedIterableSource(reader, readable);
+    const { metadata } = await source.initialize();
+    expect(peak).toBe(2);
+    expect(metadata?.map((record) => record.name)).toEqual(names);
+  });
+
   it("returns the correct metadata", async () => {
     const tempBuffer = new TempBuffer();
 

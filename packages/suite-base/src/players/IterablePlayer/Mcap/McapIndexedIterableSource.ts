@@ -6,6 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { McapIndexedReader, McapTypes } from "@mcap/core";
+import { Semaphore } from "async-mutex";
 
 import Logger from "@lichtblick/log";
 import { ParsedChannel, parseChannel } from "@lichtblick/mcap-support";
@@ -64,7 +65,6 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
     const topicsByName = new Map<string, TopicWithDecodingInfo>();
     const datatypes: RosDatatypes = new Map();
     const alerts: PlayerAlert[] = [];
-    const metadata: Metadata[] = [];
 
     const publishersByTopic = new Map<string, Set<string>>();
 
@@ -134,16 +134,20 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
 
     const indexes = await getFileRecordIndexes(this.#reader, this.#readable);
     this.#attachmentIndexes = indexes.attachments;
-    for (const entry of indexes.metadata) {
-      const record = await readFileRecord(this.#readable, entry);
-      if (record?.type !== "Metadata") {
-        throw new Error(`Invalid metadata record at offset ${entry.offset}`);
-      }
-      metadata.push({
-        name: record.name,
-        metadata: Object.fromEntries(record.metadata),
-      });
-    }
+    // Bound concurrent range reads when a remote recording contains many metadata records.
+    const reads = new Semaphore(2);
+    const metadata: Metadata[] = await Promise.all(
+      indexes.metadata.map(
+        async (entry) =>
+          await reads.runExclusive(async () => {
+            const record = await readFileRecord(this.#readable, entry);
+            if (record?.type !== "Metadata") {
+              throw new Error(`Invalid metadata record at offset ${entry.offset}`);
+            }
+            return { name: record.name, metadata: Object.fromEntries(record.metadata) };
+          }),
+      ),
+    );
 
     return {
       start: this.#start,

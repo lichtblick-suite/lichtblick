@@ -288,7 +288,7 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
     };
   }
 
-  public async readAttachment(index: number): Promise<Blob | undefined> {
+  public readAttachment(index: number): Blob | undefined {
     return this.#attachmentData[index];
   }
 
