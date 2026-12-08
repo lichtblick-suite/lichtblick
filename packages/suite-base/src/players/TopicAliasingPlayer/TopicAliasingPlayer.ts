@@ -76,7 +76,7 @@ export class TopicAliasingPlayer implements Player {
 
   public getBatchIterator(
     topic: string,
-    options?: { start?: Time; end?: Time; abort?: AbortSignal },
+    options?: { start?: Time; end?: Time; abort?: AbortSignal; channelId?: string },
   ): AsyncIterableIterator<Readonly<IteratorResult>> | undefined {
     return this.#player.getBatchIterator(topic, options);
   }

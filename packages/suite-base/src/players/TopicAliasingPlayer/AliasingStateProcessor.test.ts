@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
@@ -8,6 +11,7 @@
 import { Topic } from "@lichtblick/suite-base/players/types";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
+import { messageChannelId, nativeChannelId } from "@lichtblick/suite-base/util/channels";
 
 import { AliasingStateProcessor } from "./AliasingStateProcessor";
 import { mockPlayerState } from "./mocks";
@@ -42,6 +46,20 @@ describe("StateProcessor", () => {
     const mapped2 = processor.process(state, []);
     expect(mapped2).not.toBe(mapped);
     expect(mapped2.activeData?.messages).toBe(mapped.activeData?.messages);
+  });
+
+  it.each([undefined, "source-channel"])("keeps alias discovery and events on their source identity (%s)", (channelId) => {
+    const topic: Topic = { name: "/source", schemaName: "Input", channelId };
+    const message = MessageEventBuilder.messageEvent({ topic: topic.name, schemaName: topic.schemaName, channelId });
+    const state = mockPlayerState(undefined, { topics: [topic], messages: [message] });
+    const processor = new AliasingStateProcessor(new Map([[topic.name, ["/alias"]]]));
+    const mapped = processor.process(state, []);
+    const aliasTopic = mapped.activeData?.topics.find((entry) => entry.name === "/alias");
+    const aliasMessage = mapped.activeData?.messages.find((entry) => entry.topic === "/alias");
+    expect(aliasTopic?.channelId).toBe(messageChannelId(message));
+    expect(aliasMessage?.channelId).toBe(aliasTopic?.channelId);
+    expect(mapped.activeData?.messages[0]).toBe(message);
+    expect(message.channelId).toBe(channelId);
   });
 
   it("should map blocks", () => {
@@ -166,7 +184,7 @@ describe("StateProcessor", () => {
     const mapped = processor.process(state, []);
     expect(mapped.activeData?.topics).toEqual([
       { name: "/topic_1", schemaName: "whatever" },
-      { name: "/renamed_topic_1", schemaName: "whatever", aliasedFromName: "/topic_1" },
+      { name: "/renamed_topic_1", schemaName: "whatever", aliasedFromName: "/topic_1", channelId: nativeChannelId("/topic_1", "whatever") },
       { name: "/topic_2", schemaName: "whatever" },
     ]);
 
