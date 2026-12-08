@@ -28,13 +28,13 @@ export class RenderableMeshResource extends RenderableMarker {
   #updateId = 0;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
     options?: { referenceUrl?: string },
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     this.#material = makeStandardMaterial(marker.color);
     this.#referenceUrl = options?.referenceUrl;

@@ -6,13 +6,13 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { FrameTransform, FrameTransforms } from "@foxglove/schemas";
+import { FrameTransform, FrameTransforms, SceneEntityDeletionType } from "@foxglove/schemas";
 import { setupJestCanvasMock } from "jest-canvas-mock";
 import * as THREE from "three";
 
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { fromNanoSec, toNanoSec } from "@lichtblick/rostime";
-import { MessageEvent } from "@lichtblick/suite";
+import { MessageEvent, SettingsTreeAction } from "@lichtblick/suite";
 import { Asset, DraggedMessagePath } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { Renderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderer";
 import { DEFAULT_SCENE_EXTENSION_CONFIG } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtensionConfig";
@@ -23,9 +23,11 @@ import { DEFAULT_PUBLISH_SETTINGS } from "@lichtblick/suite-base/panels/ThreeDee
 import { TFMessage, TransformStamped } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import { makePose } from "@lichtblick/suite-base/panels/ThreeDeeRender/transforms";
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
+import { convertedChannelId, nativeChannelId } from "@lichtblick/suite-base/util/channels";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { RendererConfig } from "./IRenderer";
+import { latestMessagePerStream } from "./SceneExtension";
 
 jest.mock("./Picker", () => {
   const actual = jest.requireActual("./Picker");
@@ -233,6 +235,871 @@ describe("3D Renderer", () => {
     (console.warn as jest.Mock).mockClear();
   });
 
+  it("keeps topic defaults separate from channel settings when names overlap", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      config: {
+        ...defaultRendererConfig,
+        topics: {
+          "/scene": { visible: false },
+          "/other": { visible: true },
+          "/unavailable": { visible: true },
+        },
+      },
+    });
+    renderer.setTopics([
+      { name: "/scene", schemaName: "foxglove.SceneUpdate", channelId: "/other" },
+      { name: "/other", schemaName: "foxglove.SceneUpdate", channelId: "visible" },
+    ]);
+    expect([...renderer.getStreamSettingsByChannel().keys()]).toEqual(["/other", "visible"]);
+    expect(renderer.getStreamSettings("/scene")).toBeUndefined();
+    expect(renderer.getStreamSettings("/unavailable")).toBeUndefined();
+    expect(renderer.getStreamSettings("/other")?.visible).toBe(false);
+    expect(renderer.getStreamSettings("visible")?.visible).toBe(true);
+    expect(renderer.parseStreamSettingsPath(["topics", "/other", "visible"])).toEqual({
+      channelId: "visible",
+      topicName: "/other",
+      fields: ["visible"],
+    });
+    renderer.saveStreamSettingFromPath(["topics", "/other", "visible"], false);
+    expect(renderer.config.topics["/other"]?.visible).toBe(false);
+    expect(renderer.config.topics["/scene"]?.visible).toBe(false);
+    renderer.dispose();
+  });
+
+  it("addresses channel IDs resembling settings fields or object properties exactly", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics(
+      ["visible", "constructor", "__proto__"].map((channelId) => ({
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        channelId,
+      })),
+    );
+    const saved = renderer.config;
+    for (const channelId of ["visible", "constructor", "__proto__"]) {
+      expect(renderer.getStreamSettings(channelId)).toEqual({});
+      expect(renderer.parseStreamSettingsPath(["topics", "/scene", channelId, "visible"])).toEqual({
+        channelId,
+        topicName: "/scene",
+        fields: ["visible"],
+      });
+    }
+    expect(renderer.getStreamSettings("toString")).toBeUndefined();
+    expect(renderer.config).toBe(saved);
+    renderer.dispose();
+  });
+
+  it("preserves effective settings identity and isolates snapshots from topic defaults", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      config: { ...defaultRendererConfig, topics: { "/scene": { visible: true } } },
+    });
+    const topics = ["A", "B"].map((channelId) => ({
+      name: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      channelId,
+    }));
+    renderer.setTopics(topics);
+    const before = renderer.getStreamSettingsByChannel();
+    expect(renderer.getStreamSettingsByChannel()).toBe(before);
+    renderer.updateConfig((draft) => {
+      draft.scene.labelScaleFactor = 2;
+    });
+    expect(renderer.getStreamSettings("A")).toBe(before.get("A"));
+    expect(renderer.getStreamSettings("B")).toBe(before.get("B"));
+    renderer.saveStreamSettingFromPath(["topics", "/scene", "A", "visible"], false);
+    const overridden = renderer.getStreamSettings("A");
+    expect(overridden).not.toBe(before.get("A"));
+    expect(renderer.getStreamSettings("B")).toBe(before.get("B"));
+    renderer.updateConfig((draft) => {
+      draft.topics["/scene"] = { visible: false, frameLocked: true };
+    });
+    expect(renderer.getStreamSettings("A")).toBe(overridden);
+    expect(renderer.getStreamSettings("B")).toEqual({ visible: false, frameLocked: true });
+    renderer.setTopics([...topics]);
+    expect(renderer.getStreamSettings("A")).toBe(overridden);
+    renderer.dispose();
+  });
+
+  it("saves parameter-backed URDF settings outside channel lookup", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      config: {
+        ...defaultRendererConfig,
+        topics: { "param:/robot_description": { visible: true } },
+      },
+    });
+    renderer.setParameters(new Map([["/robot_description", ""]]));
+    const urdfs = renderer.sceneExtensions.get("foxglove.Urdfs")!;
+    expect(urdfs.renderables.get("param:/robot_description")?.userData.settings.visible).toBe(true);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["topics", "param:/robot_description", "visible"],
+        input: "boolean",
+        value: false,
+      },
+    });
+    expect(urdfs.renderables.get("param:/robot_description")?.userData.settings.visible).toBe(
+      false,
+    );
+    expect(renderer.config.topics["param:/robot_description"]?.visible).toBe(false);
+    expect(renderer.getStreamSettings("param:/robot_description")).toBeUndefined();
+    expect(renderer.getStreamSettingsByChannel().size).toBe(0);
+    expect(renderer.config.channelSettings).toBeUndefined();
+    renderer.dispose();
+  });
+
+  it("toggles all outputs of a topic and omits transform topics", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      {
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        conversionOutputs: [{ converterId: "A", schemaName: "foxglove.SceneUpdate" }],
+      },
+      { name: "/tf", schemaName: "foxglove.FrameTransform" },
+      { name: "/tf_array", schemaName: "foxglove.FrameTransforms" },
+      { name: "/ros_tf", schemaName: "tf2_msgs/TFMessage" },
+    ]);
+    expect(renderer.settings.tree().topics?.children?.["/tf"]).toBeUndefined();
+    expect(renderer.settings.tree().topics?.children?.["/tf_array"]).toBeUndefined();
+    expect(renderer.settings.tree().topics?.children?.["/ros_tf"]).toBeUndefined();
+    for (const value of [true, false, true]) {
+      renderer.settings.handleAction({
+        action: "update",
+        payload: {
+          path: ["topics", "/scene", "visible"],
+          input: "boolean",
+          value,
+        },
+      });
+      for (const output of renderer.renderStreams.filter((entry) => entry.topic === "/scene")) {
+        expect(renderer.getStreamSettings(output.channelId)?.visible).toBe(value);
+      }
+      expect(renderer.settings.tree().topics?.children?.["/scene"]?.visible).toBe(value);
+    }
+    renderer.dispose();
+  });
+
+  it("uses channel paths without rewriting layouts and creates only the edited output override", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      config: { ...defaultRendererConfig, topics: { "/scene": { visible: true } } },
+    });
+    const before = renderer.config;
+    const changed = jest.fn();
+    renderer.on("configChange", changed);
+    renderer.setTopics([
+      {
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        channelId: "opaque:native",
+        conversionOutputs: [{ converterId: "A", schemaName: "foxglove.SceneUpdate" }],
+      },
+    ]);
+    const native = renderer.renderStreams[0]!;
+    const converted = renderer.renderStreams[1]!;
+    expect(renderer.getStreamSettingsPath(native.channelId)).toEqual([
+      "topics",
+      "/scene",
+      "opaque:native",
+    ]);
+    expect(renderer.getStreamSettingsPath(converted.channelId)).toEqual([
+      "topics",
+      "/scene",
+      converted.channelId,
+    ]);
+    expect(renderer.config).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: [...renderer.getStreamSettingsPath(native.channelId), "visible"],
+        input: "boolean",
+        value: false,
+      },
+    });
+    expect(renderer.getStreamSettings(native.channelId)?.visible).toBe(false);
+    expect(renderer.getStreamSettings(converted.channelId)?.visible).toBe(true);
+    expect(renderer.config.topics).toEqual(before.topics);
+    expect(Object.keys(renderer.config.channelSettings?.["/scene"] ?? {})).toEqual([native.channelId]);
+    renderer.settings.errors.add(
+      renderer.getStreamSettingsPath(converted.channelId),
+      "test",
+      "converted error",
+    );
+    expect(
+      renderer.settings.tree().topics?.children?.["/scene"]?.children?.[converted.channelId]?.error,
+    ).toBe("converted error");
+    expect(
+      renderer.settings.tree().topics?.children?.["/scene"]?.children?.[native.channelId]?.error,
+    ).toBeUndefined();
+    renderer.settings.errors.remove(renderer.getStreamSettingsPath(converted.channelId), "test");
+    expect(
+      renderer.settings.tree().topics?.children?.["/scene"]?.children?.[converted.channelId]?.error,
+    ).toBeUndefined();
+    renderer.dispose();
+  });
+
+  it("constructs Grid controls under their advertised output nodes", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      {
+        name: "/grid",
+        schemaName: "foxglove.Grid",
+        channelId: "opaque:grid",
+        conversionOutputs: [{ converterId: "A", schemaName: "foxglove.Grid" }],
+      },
+    ]);
+    const outputs = renderer.settings.tree().topics?.children?.["/grid"]?.children;
+    for (const stream of renderer.renderStreams) {
+      expect(outputs?.[stream.channelId]?.fields?.frameLocked).toBeDefined();
+    }
+    expect(renderer.settings.tree().topics?.children?.["opaque:grid"]).toBeUndefined();
+    renderer.dispose();
+  });
+
+  it("keeps marker namespace edits and pooled marker error paths scoped to their output", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    const native = {
+      name: "/markers",
+      schemaName: "visualization_msgs/Marker",
+      channelId: "opaque:markers",
+    };
+    renderer.setTopics([
+      { ...native, conversionOutputs: [{ converterId: "A", schemaName: native.schemaName }] },
+    ]);
+    const subscription = renderer.schemaSubscriptions.get(native.schemaName)![0]!;
+    for (const output of renderer.renderStreams) {
+      subscription.handler({
+        topic: output.topic,
+        channelId: output.channelId,
+        schemaName: output.schemaName,
+        receiveTime: { sec: 0, nsec: 0 },
+        sizeInBytes: 0,
+        message: { ns: "boxes", id: 1, type: 1, action: 0 },
+      });
+    }
+    const original = renderer.renderStreams[0]!;
+    const converted = renderer.renderStreams[1]!;
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: [...converted.settingsPath, "ns:boxes", "visible"],
+        input: "boolean",
+        value: false,
+      },
+    });
+    expect(renderer.getStreamSettings(converted.channelId)).toMatchObject({
+      namespaces: { boxes: { visible: false } },
+    });
+    expect(renderer.getStreamSettings(original.channelId)).not.toHaveProperty(
+      "namespaces.boxes.visible",
+    );
+    expect(renderer.config.topics).toEqual({});
+    const extension = renderer.sceneExtensions.get("foxglove.Markers")!;
+    const renderable = extension.renderables.get(original.channelId)!;
+    expect(renderable.children[0]?.userData.settingsPath).toEqual(original.settingsPath);
+    renderer.setTopics([native]);
+    expect(extension.renderables.get(original.channelId)).toBe(renderable);
+    expect(renderable.userData.settingsPath).toEqual(["topics", "/markers"]);
+    expect(renderable.children[0]?.userData.settingsPath).toEqual(["topics", "/markers"]);
+    renderer.dispose();
+  });
+
+  it.each([
+    "perform-node-action",
+    "reorder-node",
+  ] as const)("delivers canonical %s actions unchanged", (actionType) => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      {
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        conversionOutputs: [{ converterId: "A", schemaName: "foxglove.SceneUpdate" }],
+      },
+    ]);
+    const output = renderer.renderStreams[1]!;
+    const handler = jest.fn();
+    const entry = renderer.streamSettingsEntry(output.channelId, { handler });
+    renderer.settings.setNodesForKey("canonical-action", [entry]);
+    const action: SettingsTreeAction =
+      actionType === "perform-node-action"
+        ? { action: actionType, payload: { path: entry.path, id: "reset" } }
+        : {
+            action: actionType,
+            payload: {
+              path: entry.path,
+              targetPath: renderer.getStreamSettingsPath(renderer.renderStreams[0]!.channelId),
+            },
+          };
+    renderer.settings.handleAction(action);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0]![0]).toBe(action);
+    renderer.dispose();
+  });
+
+  it("shows single native settings directly and restores output groups when choices are available", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    const native = { name: "/scene", schemaName: "foxglove.SceneUpdate", channelId: "visible" };
+    renderer.setTopics([native]);
+    const original = renderer.renderStreams[0]!;
+    expect(renderer.getStreamSettingsPath(original.channelId)).toEqual(["topics", "/scene"]);
+    const single = renderer.settings.tree().topics?.children?.["/scene"];
+    expect(single?.label).toBe("/scene");
+    expect(single?.fields).toBeDefined();
+    expect(single?.visible).toBeDefined();
+    renderer.settings.handleAction({
+      action: "update",
+      payload: { path: ["topics", "/scene", "visible"], input: "boolean", value: true },
+    });
+    expect(renderer.config.topics["/scene"]?.visible).toBe(true);
+    renderer.settings.setNodesForKey("test-native-child", [
+      {
+        path: [...renderer.getStreamSettingsPath(original.channelId), "nested"],
+        node: { visible: false },
+      },
+    ]);
+    expect(renderer.settings.tree().topics?.children?.["/scene"]?.visible).toBe(true);
+    renderer.settings.setNodesForKey("test-native-child", []);
+    renderer.settings.errors.add(
+      renderer.getStreamSettingsPath(original.channelId),
+      "test",
+      "native error",
+    );
+    expect(renderer.settings.tree().topics?.children?.["/scene"]?.error).toBe("native error");
+
+    renderer.setTopics([
+      {
+        ...native,
+        conversionOutputs: [{ converterId: "A", schemaName: "foxglove.SceneUpdate" }],
+      },
+    ]);
+    expect(renderer.getStreamSettingsPath(original.channelId)).toHaveLength(3);
+    expect(
+      renderer.settings.errors.errors.errorAtPath(
+        renderer.getStreamSettingsPath(original.channelId),
+      ),
+    ).toBe("native error");
+    expect(
+      Object.values(renderer.settings.tree().topics?.children?.["/scene"]?.children ?? {}).filter(
+        (node) => node != undefined,
+      ),
+    ).toHaveLength(2);
+
+    renderer.setTopics([native]);
+    expect(renderer.getStreamSettingsPath(original.channelId)).toEqual(["topics", "/scene"]);
+    expect(renderer.settings.tree().topics?.children?.["/scene"]?.fields).toBeDefined();
+    expect(renderer.settings.tree().topics?.children?.["/scene"]?.error).toBe("native error");
+    renderer.settings.errors.clearPath(renderer.getStreamSettingsPath(original.channelId));
+    expect(renderer.settings.tree().topics?.children?.["/scene"]?.error).toBeUndefined();
+    renderer.dispose();
+  });
+
+  it("retains output groups for multiple native channels sharing a topic", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      { name: "/mixed", schemaName: "foxglove.SceneUpdate" },
+      { name: "/mixed", schemaName: "foxglove.PointCloud" },
+    ]);
+    expect(renderer.renderStreams).toHaveLength(2);
+    for (const output of renderer.renderStreams) {
+      expect(renderer.getStreamSettingsPath(output.channelId)).toHaveLength(3);
+    }
+    expect(
+      Object.values(renderer.settings.tree().topics?.children?.["/mixed"]?.children ?? {}).filter(
+        (node) => node != undefined,
+      ),
+    ).toHaveLength(2);
+    renderer.dispose();
+  });
+
+  it("restores a hidden point cloud on a shared topic without another message", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      { name: "/mixed", schemaName: "foxglove.SceneUpdate", channelId: "mcap:1" },
+      { name: "/mixed", schemaName: "foxglove.PointCloud", channelId: "mcap:2" },
+    ]);
+    const cloudOutput = renderer.renderStreams.find(
+      (output) => output.schemaName === "foxglove.PointCloud",
+    )!;
+    const toggle = ({ visible }: { visible: boolean }) => {
+      renderer.settings.handleAction({
+        action: "update",
+        payload: {
+          path: [...renderer.getStreamSettingsPath(cloudOutput.channelId), "visible"],
+          input: "boolean",
+          value: visible,
+        },
+      });
+    };
+    renderer.settings.handleAction({
+      action: "update",
+      payload: { path: ["topics", "/mixed", "visible"], input: "boolean", value: true },
+    });
+    renderer.setCurrentTime(0n);
+    renderer.addMessageEvent({
+      topic: "/mixed",
+      channelId: "mcap:1",
+      schemaName: "foxglove.SceneUpdate",
+      receiveTime: { sec: 0, nsec: 0 },
+      sizeInBytes: 0,
+      message: {
+        entities: [{ id: "cube", frame_id: "map", cubes: [{ size: { x: 1, y: 1, z: 1 } }] }],
+        deletions: [],
+      },
+    });
+    renderer.addMessageEvent({
+      topic: "/mixed",
+      channelId: "mcap:2",
+      schemaName: "foxglove.PointCloud",
+      receiveTime: { sec: 0, nsec: 0 },
+      sizeInBytes: 12,
+      message: {
+        timestamp: { sec: 0, nsec: 0 },
+        frame_id: "map",
+        point_stride: 12,
+        fields: [
+          { name: "x", offset: 0, type: 7 },
+          { name: "y", offset: 4, type: 7 },
+          { name: "z", offset: 8, type: 7 },
+        ],
+        data: new Uint8Array(new Float32Array([1, 2, 3]).buffer),
+      },
+    });
+    renderer.animationFrame();
+    const clouds = renderer.sceneExtensions.get("foxglove.PointClouds")!;
+    const cloud = clouds.renderables.get(cloudOutput.channelId)!;
+    expect(cloud).toBeDefined();
+    expect(cloud.visible).toBe(true);
+    const sceneOutput = renderer.renderStreams.find(
+      (output) => output.schemaName === "foxglove.SceneUpdate",
+    )!;
+    const scene = renderer.sceneExtensions
+      .get("foxglove.SceneEntities")!
+      .renderables.get(sceneOutput.channelId)!;
+    expect(scene.children).toHaveLength(1);
+    const dispose = jest.spyOn(cloud, "dispose");
+
+    for (let i = 0; i < 2; i++) {
+      toggle({ visible: false });
+      renderer.animationFrame();
+      expect(cloud.visible).toBe(false);
+      expect(scene.visible).toBe(true);
+      expect(dispose).not.toHaveBeenCalled();
+
+      toggle({ visible: true });
+      renderer.animationFrame();
+      expect(clouds.renderables.get(cloudOutput.channelId)).toBe(cloud);
+      expect(cloud.parent).toBe(clouds);
+      expect(cloud.visible).toBe(true);
+    }
+    renderer.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("labels and routes same-schema native channels separately from converted outputs", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics(
+      ["2", "5"].map((channelId) => ({
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        channelId,
+        conversionOutputs: [
+          { converterId: "A", schemaName: "foxglove.SceneUpdate", displayName: "Scene converter" },
+        ],
+      })),
+    );
+    expect(renderer.renderStreams).toHaveLength(4);
+    const nodes = renderer.settings.tree().topics?.children?.["/scene"]?.children;
+    for (const output of renderer.renderStreams) {
+      const path = renderer.getStreamSettingsPath(output.channelId);
+      const node = nodes?.[path[2]!];
+      expect(node?.label).toBe(`foxglove.SceneUpdate · channel ${output.origin.sourceChannelId}`);
+      expect(node?.labelBadge).toEqual(
+        output.origin.kind === "original"
+          ? undefined
+          : {
+              text: "Converted",
+              tooltip: `Scene converter · channel ${output.origin.sourceChannelId}`,
+            },
+      );
+    }
+    const events: MessageEvent[] = ["2", "5"].map((channelId) => ({
+      channelId,
+      topic: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      message: {},
+      receiveTime: { sec: 0, nsec: 0 },
+      sizeInBytes: 0,
+    }));
+    expect(latestMessagePerStream(events)).toEqual(events);
+    expect(events.map((event) => renderer.getRenderStreamId(event))).toEqual([
+      renderer.renderStreams[0]!.channelId,
+      renderer.renderStreams[2]!.channelId,
+    ]);
+    const converted = renderer.renderStreams[3]!;
+    expect(
+      renderer.getRenderStreamId({
+        ...events[1]!,
+        channelId: converted.channelId,
+        originalMessageEvent: events[1]!,
+        origin: {
+          kind: "converted",
+          sourceSchemaName: "foxglove.SceneUpdate",
+          converterId: "A",
+        },
+      }),
+    ).toBe(converted.channelId);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: [...renderer.getStreamSettingsPath(renderer.renderStreams[0]!.channelId), "visible"],
+        input: "boolean",
+        value: true,
+      },
+    });
+    expect(renderer.getStreamSettings(renderer.renderStreams[0]!.channelId)?.visible).toBe(true);
+    expect(renderer.getStreamSettings(renderer.renderStreams[2]!.channelId)?.visible).not.toBe(
+      true,
+    );
+    renderer.dispose();
+  });
+
+  it("isolates settings and scene entities for original and same-schema converted outputs", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      config: {
+        ...defaultRendererConfig,
+        topics: { "/scene": { visible: true } },
+      },
+    });
+    renderer.setTopics([
+      {
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        conversionOutputs: [
+          { converterId: "A", schemaName: "foxglove.SceneUpdate" },
+          { converterId: "B", schemaName: "foxglove.SceneUpdate" },
+        ],
+      },
+    ]);
+    const outputs = renderer.renderStreams;
+    expect(outputs).toHaveLength(3);
+    const nodes = renderer.settings.tree().topics?.children?.["/scene"]?.children;
+    expect(Object.keys(nodes ?? {})).toHaveLength(3);
+    const a = outputs[1]!;
+    const b = outputs[2]!;
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: [...renderer.getStreamSettingsPath(a.channelId), "visible"],
+        input: "boolean",
+        value: false,
+      },
+    });
+    expect(renderer.getStreamSettings(a.channelId)?.visible).toBe(false);
+    expect(renderer.getStreamSettings(b.channelId)?.visible).toBe(true);
+    expect(renderer.config.topics["/scene"]?.visible).toBe(true);
+    const extension = renderer.sceneExtensions.get("foxglove.SceneEntities")!;
+    const subscription = renderer.schemaSubscriptions.get("foxglove.SceneUpdate")![0]!;
+    for (const output of outputs) {
+      subscription.handler({
+        topic: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        origin: output.origin,
+        message: {
+          entities: [{ id: "same-id", cubes: [{ size: { x: 1, y: 1, z: 1 } }] }],
+          deletions: [],
+        },
+        receiveTime: { sec: 0, nsec: 0 },
+        sizeInBytes: 0,
+      });
+    }
+    expect(extension.renderables.size).toBe(3);
+    expect(extension.renderables.get(a.channelId)).not.toBe(extension.renderables.get(b.channelId));
+    expect(extension.renderables.get(a.channelId)?.topic).toBe("/scene");
+    expect(extension.renderables.get(a.channelId)?.children).toHaveLength(1);
+    expect(extension.renderables.get(b.channelId)?.children).toHaveLength(1);
+    subscription.handler({
+      topic: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      origin: a.origin,
+      message: {
+        entities: [],
+        deletions: [{ type: SceneEntityDeletionType.MATCHING_ID, id: "same-id" }],
+      },
+      receiveTime: { sec: 1, nsec: 0 },
+      sizeInBytes: 0,
+    });
+    expect(extension.renderables.get(a.channelId)?.children).toHaveLength(0);
+    expect(extension.renderables.get(b.channelId)?.children).toHaveLength(1);
+
+    renderer.settings.errors.add(
+      renderer.getStreamSettingsPath(a.channelId),
+      "test",
+      "output A error",
+    );
+    expect(
+      renderer.settings.errors.errors.errorAtPath(renderer.getStreamSettingsPath(a.channelId)),
+    ).toBe("output A error");
+    expect(
+      renderer.settings.errors.errors.errorAtPath(renderer.getStreamSettingsPath(b.channelId)),
+    ).toBeUndefined();
+    renderer.setTopics([
+      {
+        name: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        conversionOutputs: [{ converterId: "B", schemaName: "foxglove.SceneUpdate" }],
+      },
+    ]);
+    expect(extension.renderables.size).toBe(2);
+    expect(extension.renderables.has(a.channelId)).toBe(false);
+    expect(renderer.config.channelSettings?.["/scene"]).toHaveProperty([a.channelId]);
+    expect(extension.renderables.get(b.channelId)?.children).toHaveLength(1);
+    renderer.dispose();
+  });
+
+  it("restores legacy Image selections and keeps settings separate when changing converter outputs", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      interfaceMode: "image",
+      config: {
+        ...defaultRendererConfig,
+        imageMode: { imageTopic: "/encoded" },
+      },
+    });
+    const originalConfig = renderer.config;
+    renderer.setTopics([
+      {
+        name: "/encoded",
+        schemaName: "InputImage",
+        conversionOutputs: [
+          { converterId: "A", schemaName: "foxglove.RawImage" },
+          { converterId: "B", schemaName: "foxglove.RawImage" },
+        ],
+      },
+    ]);
+    expect(renderer.config).toBe(originalConfig);
+    const a = renderer.renderStreams[1]!;
+    const b = renderer.renderStreams[2]!;
+    expect(renderer.settings.tree().imageMode?.fields?.imageTopic?.value).toBe(a.channelId);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["imageMode", "brightness"],
+        input: "number",
+        value: 27,
+      },
+    });
+    expect(renderer.config.channelSettings?.["/encoded"]?.[a.channelId]).toMatchObject({
+      brightness: 27,
+    });
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["imageMode", "imageTopic"],
+        input: "select",
+        value: b.channelId,
+      },
+    });
+    expect(renderer.config.imageMode.imageTopic).toBe(b.channelId);
+    expect(renderer.settings.tree().imageMode?.fields?.brightness?.value).not.toBe(27);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["imageMode", "imageTopic"],
+        input: "select",
+        value: a.channelId,
+      },
+    });
+    expect(renderer.settings.tree().imageMode?.fields?.brightness?.value).toBe(27);
+    expect(renderer.config.imageMode.imageTopic).toBe(a.channelId);
+    const unavailable = convertedChannelId(nativeChannelId("/encoded", "InputImage"), "missing");
+    expect(renderer.resolveStreamSelection(unavailable, new Set(["foxglove.RawImage"]))).toBe(
+      unavailable,
+    );
+    renderer.dispose();
+  });
+
+  it("inherits main's annotation settings and saves independent channel visibility", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      interfaceMode: "image",
+      config: {
+        ...defaultRendererConfig,
+        imageMode: {
+          imageTopic: "/camera/image",
+          annotations: { "/annotations": { visible: true } },
+        },
+      },
+    });
+    const originalConfig = renderer.config;
+    renderer.setTopics([
+      { name: "/camera/image", schemaName: "foxglove.RawImage", channelId: "image" },
+      ...["annotation-A", "annotation-B"].map((channelId) => ({
+        name: "/annotations",
+        schemaName: "foxglove.ImageAnnotations",
+        channelId,
+      })),
+    ]);
+    expect(renderer.config).toBe(originalConfig);
+    const nodes = () => renderer.settings.tree().topics?.children?.["/annotations"]?.children;
+    expect(nodes()?.["annotation-A"]?.visible).toBe(true);
+    expect(nodes()?.["annotation-B"]?.visible).toBe(true);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["topics", "/annotations", "annotation-A", "visible"],
+        input: "boolean",
+        value: false,
+      },
+    });
+    expect(nodes()?.["annotation-A"]?.visible).toBe(false);
+    expect(nodes()?.["annotation-B"]?.visible).toBe(true);
+    expect(renderer.config.channelSettings?.["/annotations"]).toMatchObject({
+      "annotation-A": { visible: false },
+    });
+    expect(renderer.config.imageMode.annotations).toEqual({ "/annotations": { visible: true } });
+    renderer.dispose();
+  });
+
+  it("keeps unavailable Image and calibration channel selections without choosing siblings", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      interfaceMode: "image",
+      config: {
+        ...defaultRendererConfig,
+        imageMode: { imageTopic: "missing-image", calibrationTopic: "missing-camera" },
+        channelSettings: { "/camera/image": { "missing-image": { visible: true } } },
+      },
+    });
+    const saved = renderer.config;
+    renderer.setTopics([
+      { name: "/camera/image", schemaName: "foxglove.RawImage", channelId: "image" },
+      { name: "/camera/info", schemaName: "foxglove.CameraCalibration", channelId: "camera" },
+    ]);
+    expect(renderer.settings.tree().imageMode?.fields?.imageTopic?.value).toBe("missing-image");
+    expect(renderer.settings.tree().imageMode?.fields?.calibrationTopic?.value).toBe(
+      "missing-camera",
+    );
+    expect(renderer.config).toBe(saved);
+    renderer.dispose();
+  });
+
+  it("routes advertised IDs exactly and uses logical fallback only for ID-free events", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    const topics = ["A", "B"].map((channelId) => ({
+      name: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      channelId,
+      conversionOutputs: [{ converterId: "converter", schemaName: "foxglove.SceneUpdate" }],
+    }));
+    renderer.setTopics(topics, [
+      { id: "A", topic: "/scene", schemaName: "foxglove.SceneUpdate", source: { kind: "native" } },
+      { id: "B", topic: "/scene", schemaName: "foxglove.SceneUpdate", source: { kind: "native" } },
+      {
+        id: "opaque-output",
+        topic: "/scene",
+        schemaName: "foxglove.SceneUpdate",
+        source: { kind: "converted", inputChannelId: "B", converterId: "converter" },
+      },
+    ]);
+    expect(renderer.renderStreams.map((stream) => stream.channelId)).toEqual([
+      "A",
+      "B",
+      "opaque-output",
+    ]);
+    const event = { topic: "/scene", schemaName: "foxglove.SceneUpdate" };
+    expect(renderer.getRenderStreamId({ ...event, channelId: "missing" })).toBe("missing");
+    expect(renderer.getRenderStreamId(event)).not.toBe("A");
+    expect(renderer.getRenderStreamId(event)).not.toBe("B");
+    const converted = renderer.renderStreams[2]!;
+    expect(renderer.getRenderStreamId({ ...event, origin: converted.origin })).toBe(
+      "opaque-output",
+    );
+    expect(renderer.resolveStreamSelection(converted.channelId, new Set([event.schemaName]))).toBe(
+      "opaque-output",
+    );
+    renderer.dispose();
+  });
+
+  it("preserves layout overrides across source reordering, missing channels, and file replacement", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    const schemas = new Set(["foxglove.SceneUpdate"]);
+    const topics = ["source:0:mcap:7", "source:1:mcap:7"].map((channelId) => ({
+      name: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      channelId,
+    }));
+    renderer.setTopics(topics);
+    const selected = renderer.renderStreams[0]!;
+    renderer.updateConfig((draft) => {
+      renderer.setStreamSettings(draft, selected.channelId, { visible: true });
+    });
+    const saved = renderer.config;
+    renderer.setTopics([...topics].reverse());
+    expect(renderer.getStreamSettings(selected.channelId)?.visible).toBe(true);
+    expect(renderer.resolveStreamSelection(selected.channelId, schemas)).toBe(selected.channelId);
+    // An unqualified explicit output selection is ambiguous and remains unavailable.
+    const unqualified = JSON.stringify(["/scene", "foxglove.SceneUpdate", "original", ""]);
+    expect(renderer.resolveStreamSelection(unqualified, schemas)).toBe(unqualified);
+    renderer.setTopics([]);
+    expect(renderer.resolveStreamSelection(selected.channelId, schemas)).toBe(selected.channelId);
+    expect(renderer.config).toEqual(saved);
+    renderer.setTopics(topics);
+    expect(renderer.getStreamSettings(selected.channelId)?.visible).toBe(true);
+    renderer.setTopics([{ ...topics[0]!, channelId: "replacement" }]);
+    expect(renderer.getStreamSettings("replacement")?.visible).toBeUndefined();
+    expect(renderer.resolveStreamSelection(selected.channelId, schemas)).toBe(selected.channelId);
+    expect(renderer.config).toEqual(saved);
+    // Reusing a channel ID reuses its settings, even if its schema changes.
+    renderer.setTopics([{ ...topics[0]!, schemaName: "foxglove.PointCloud" }]);
+    expect(renderer.getStreamSettings(selected.channelId)?.visible).toBe(true);
+    expect(renderer.config).toEqual(saved);
+    renderer.dispose();
+  });
+
+  it("resolves saved camera selections to exact channel subscriptions", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas });
+    renderer.setTopics([
+      { name: "/camera/image", schemaName: "foxglove.RawImage", channelId: "image" },
+      { name: "/camera/info", schemaName: "foxglove.CameraCalibration", channelId: "camera-A" },
+      { name: "/camera/info", schemaName: "foxglove.CameraCalibration", channelId: "camera-B" },
+    ]);
+    const selected = renderer.renderStreams[2]!;
+    renderer.saveStreamSettingFromPath(["topics", "/camera/image", "visible"], true);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: {
+        path: ["topics", "/camera/image", "cameraInfoTopic"],
+        input: "select",
+        value: selected.channelId,
+      },
+    });
+    const subscriptions = renderer.schemaSubscriptions.get("foxglove.CameraCalibration")!;
+    expect(
+      subscriptions.some((subscription) => subscription.shouldSubscribe?.("camera-B") === true),
+    ).toBe(true);
+    expect(
+      subscriptions.some((subscription) => subscription.shouldSubscribe?.("camera-A") === true),
+    ).toBe(false);
+    expect(renderer.config.topics["/camera/image"]).toMatchObject({
+      cameraInfoTopic: selected.channelId,
+    });
+    renderer.dispose();
+  });
+
   it("constructs a renderer without error", () => {
     expect(() => new Renderer({ ...defaultRendererProps, canvas })).not.toThrow();
   });
@@ -376,7 +1243,10 @@ describe("3D Renderer", () => {
       }));
     }
 
-    function createHoverRenderer(): { renderer: Renderer; hoverCanvas: HTMLCanvasElement } {
+    function createHoverRenderer(): {
+      renderer: Renderer;
+      hoverCanvas: HTMLCanvasElement;
+    } {
       const hoverParent = document.createElement("div");
       const hoverCanvas = document.createElement("canvas");
       hoverParent.appendChild(hoverCanvas);
@@ -526,7 +1396,6 @@ describe("3D Renderer", () => {
 
     // Then: Should update topics and emit event
     expect(renderer.topics).toBe(topics);
-    expect(renderer.topicsByName?.get("/test")).toEqual(topics[0]);
     expect(emitSpy).toHaveBeenCalledWith("topicsChanged", renderer);
 
     renderer.dispose();
@@ -843,6 +1712,52 @@ describe("3D Renderer", () => {
   });
 
   describe("image-only mode topic settings validator", () => {
+    it.each([
+      {
+        name: "a lone native image",
+        topics: [{ name: "/camera", schemaName: "foxglove.RawImage", channelId: "visible" }],
+      },
+      {
+        name: "duplicate native images",
+        topics: ["opaque:A", "opaque:B"].map((channelId) => ({
+          name: "/camera",
+          schemaName: "foxglove.RawImage",
+          channelId,
+        })),
+      },
+      {
+        name: "an image converter sharing a topic with 3D outputs",
+        topics: [
+          {
+            name: "/camera",
+            schemaName: "foxglove.SceneUpdate",
+            channelId: "opaque:scene",
+            conversionOutputs: [
+              { converterId: "image", schemaName: "foxglove.RawImage" },
+              { converterId: "scene", schemaName: "foxglove.SceneUpdate" },
+            ],
+          },
+        ],
+      },
+    ])("exempts supported image nodes at canonical paths: $name", ({ topics }) => {
+      const renderer = new Renderer({ ...defaultRendererProps, interfaceMode: "image", canvas });
+      renderer.setTopics(topics);
+      renderer.enableImageOnlySubscriptionMode();
+      const entries = renderer.renderStreams.map((output) =>
+        renderer.streamSettingsEntry(output.channelId, { visible: true }),
+      );
+      renderer.settings.setNodesForKey("test-image-output-nodes", entries);
+      for (const output of renderer.renderStreams) {
+        const error = renderer.settings.errors.errors.errorAtPath(output.settingsPath);
+        const expected =
+          output.schemaName === "foxglove.RawImage"
+            ? undefined
+            : "Camera calibration information is required to display 3D topics";
+        expect(error).toBe(expected);
+      }
+      renderer.dispose();
+    });
+
     it("adds an IMAGE_ONLY_TOPIC error to visible topics while in image-only mode", () => {
       // Given: A renderer in image mode with image-only subscription mode enabled
       const renderer = new Renderer({

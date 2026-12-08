@@ -14,9 +14,14 @@ import { LayerErrors, Path } from "./LayerErrors";
 
 export type ActionHandler = (action: SettingsTreeAction) => void;
 
-export type SettingsTreeNodeWithActionHandler = SettingsTreeNode & { handler?: ActionHandler };
+export type SettingsTreeNodeWithActionHandler = SettingsTreeNode & {
+  handler?: ActionHandler;
+};
 
-export type SettingsTreeEntry = { path: Path; node: SettingsTreeNodeWithActionHandler };
+export type SettingsTreeEntry = {
+  path: Path;
+  node: SettingsTreeNodeWithActionHandler;
+};
 
 export type SettingsManagerEvents = {
   update: () => void;
@@ -71,6 +76,19 @@ export class SettingsManager extends EventEmitter<SettingsManagerEvents> {
     this.emit("update");
   }
 
+  /** Update a grouping node while retaining the children registered by extensions. */
+  public setGroup(path: Path, node: SettingsTreeNodeWithActionHandler): void {
+    this.#root = produce(this.#root, (draft) => {
+      let current = draft;
+      for (const segment of path) {
+        current.children ??= {};
+        current.children[segment] ??= {};
+        current = current.children[segment]!;
+      }
+      Object.assign(current, node);
+    });
+  }
+
   public setLabel(path: Path, label: string): void {
     this.#root = produce(this.#root, (draft) => {
       setLabelAtPath(draft, path, label);
@@ -96,7 +114,7 @@ export class SettingsManager extends EventEmitter<SettingsManagerEvents> {
 
     // Walk the settings tree down to the end of the path, firing any action
     // handlers along the way
-    let curNode = this.#root;
+    let curNode: SettingsTreeNodeWithActionHandler = this.#root;
     curNode.handler?.(action);
     for (const segment of path) {
       const nextNode: SettingsTreeNodeWithActionHandler | undefined = curNode.children?.[segment];
@@ -195,7 +213,7 @@ function addNodeAtPath(root: SettingsTreeNode, path: Path, node: SettingsTreeNod
   for (let i = 0; i < path.length - 1; i++) {
     const segment = path[i]!;
     curNode.children ??= {};
-    curNode.children[segment] ??= {};
+    curNode.children[segment] ??= { label: segment };
     curNode = curNode.children[segment]!;
   }
 

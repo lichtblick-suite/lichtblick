@@ -9,7 +9,7 @@ import { useSnackbar } from "notistack";
 import { useMemo } from "react";
 
 import { CameraModelsMap } from "@lichtblick/den/image/types";
-import { useCrash } from "@lichtblick/hooks";
+import { useCrash, useGuaranteedContext } from "@lichtblick/hooks";
 import { CaptureErrorBoundary } from "@lichtblick/suite-base/components/CaptureErrorBoundary";
 import {
   ForwardAnalyticsContextProvider,
@@ -22,7 +22,7 @@ import {
   PanelExtensionAdapter,
 } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { INJECTED_FEATURE_KEYS, useAppContext } from "@lichtblick/suite-base/context/AppContext";
-import { useExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
+import { ExtensionCatalogContext, useExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { createSyncRoot } from "@lichtblick/suite-base/panels/createSyncRoot";
 import { SaveConfig } from "@lichtblick/suite-base/types/panels";
 
@@ -32,6 +32,7 @@ import { InitPanelArgs, InterfaceMode } from "./types";
 function initPanel(args: InitPanelArgs, context: BuiltinPanelExtensionContext) {
   const {
     crash,
+    extensionCatalog,
     forwardedAnalytics,
     interfaceMode,
     testOptions,
@@ -45,6 +46,7 @@ function initPanel(args: InitPanelArgs, context: BuiltinPanelExtensionContext) {
       <ForwardAnalyticsContextProvider forwardedAnalytics={forwardedAnalytics}>
         <ThreeDeeRender
           context={context}
+          extensionCatalog={extensionCatalog}
           interfaceMode={interfaceMode}
           testOptions={testOptions}
           customSceneExtensions={customSceneExtensions}
@@ -67,6 +69,7 @@ type Props = {
 
 function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
   const crash = useCrash();
+  const extensionCatalog = useGuaranteedContext(ExtensionCatalogContext);
   const { enqueueSnackbar } = useSnackbar();
   const panelContext = React.useContext(PanelContext);
 
@@ -90,6 +93,7 @@ function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
     () =>
       initPanel.bind(undefined, {
         crash,
+        extensionCatalog,
         forwardedAnalytics,
         interfaceMode,
         testOptions: {
@@ -108,6 +112,7 @@ function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
       }),
     [
       crash,
+      extensionCatalog,
       forwardedAnalytics,
       interfaceMode,
       props.onDownloadImage,

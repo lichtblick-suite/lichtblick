@@ -12,8 +12,8 @@ const TOPIC_PREFIX_REGEX = /^.+\/(?=.)/;
  *
  * Matches everything up to the last `/` in a topic name, e.g. `getTopicMatchPrefix("/a/b/c")` returns `"/a/b/"`.
  */
-export function getTopicMatchPrefix(topic: string): string | undefined {
-  return TOPIC_PREFIX_REGEX.exec(topic)?.[0];
+export function getTopicMatchPrefix(channelId: string): string | undefined {
+  return TOPIC_PREFIX_REGEX.exec(channelId)?.[0];
 }
 
 /**

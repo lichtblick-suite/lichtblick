@@ -18,12 +18,12 @@ export class RenderableSphereList extends RenderableMarker {
   #mesh: DynamicInstancedMesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: Renderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     // Sphere instanced mesh
     const geometry = renderer.sharedGeometry.getGeometry(

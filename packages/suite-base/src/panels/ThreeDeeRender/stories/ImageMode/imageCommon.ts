@@ -23,11 +23,11 @@ export function makeRawImageAndCalibration(args: MakeImageArgs): {
   calibrationMessage: MessageEvent<Partial<CameraCalibration>>;
   cameraMessage: MessageEvent<Partial<RawImage>>;
 } {
-  const { width, height, frameId, imageTopic, calibrationTopic, fx = 500, fy = 500 } = args;
+  const { width, height, frameId, imageTopic, calibrationTopic: calibrationChannelId, fx = 500, fy = 500 } = args;
   const cx = width / 2;
   const cy = height / 2;
   const calibrationMessage: MessageEvent<Partial<CameraCalibration>> = {
-    topic: calibrationTopic,
+    topic: calibrationChannelId,
     receiveTime: { sec: 0, nsec: 0 },
     message: {
       timestamp: { sec: 0, nsec: 0 },

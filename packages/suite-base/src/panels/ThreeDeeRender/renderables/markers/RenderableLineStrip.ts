@@ -30,12 +30,12 @@ export class RenderableLineStrip extends RenderableMarker {
   #colorBuffer = new Uint8Array();
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     this.#geometry = new LineGeometry();
 

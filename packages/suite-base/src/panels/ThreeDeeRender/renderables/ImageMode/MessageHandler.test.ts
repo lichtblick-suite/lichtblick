@@ -27,6 +27,7 @@ import {
   WAITING_FOR_SYNC_EMPTY_HUD_ITEM,
   WAITING_FOR_SYNC_NOTICE_HUD_ITEM,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/ImageMode/MessageHandler";
+import { messageChannelId } from "@lichtblick/suite-base/util/channels";
 
 import { PartialMessageEvent } from "../../SceneExtension";
 
@@ -46,6 +47,36 @@ function wrapInMessageEvent<T>(
 }
 
 describe("MessageHandler: synchronized = false", () => {
+  it("retains annotations from different converters on the same topic", () => {
+    const handler = new MessageHandler(
+      { synchronize: false },
+      new HUDItemManager(() => {}),
+      messageChannelId,
+    );
+    const base = wrapInMessageEvent<ImageAnnotations>(
+      "/annotations",
+      "foxglove.ImageAnnotations",
+      0n,
+      createCircleAnnotations([0n]),
+    ) as MessageEvent<ImageAnnotations>;
+    const a = {
+      ...base,
+      channelId: "opaque-A",
+      origin: { kind: "converted" as const, sourceSchemaName: "Objects", converterId: "A" },
+    };
+    const b = {
+      ...base,
+      channelId: "opaque-B",
+      origin: { kind: "converted" as const, sourceSchemaName: "Objects", converterId: "B" },
+    };
+    handler.handleAnnotations(a);
+    handler.handleAnnotations(b);
+    const state = handler.getRenderStateAndUpdateHUD();
+    expect(state.annotationsByChannel?.size).toBe(2);
+    expect(state.annotationsByChannel?.get(messageChannelId(a))?.originalMessage).toBe(a);
+    expect(state.annotationsByChannel?.get(messageChannelId(b))?.originalMessage).toBe(b);
+  });
+
   it("should return an empty state if no messages are handled", () => {
     const hud = new HUDItemManager(() => {});
     const initConfig = { synchronize: false };
@@ -54,7 +85,7 @@ describe("MessageHandler: synchronized = false", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect(state).toEqual({
-      annotationsByTopic: new Map(),
+      annotationsByChannel: new Map(),
     });
   });
 
@@ -113,7 +144,7 @@ describe("MessageHandler: synchronized = false", () => {
     messageHandler.handleAnnotations(annotationMessage as MessageEvent<ImageAnnotations>);
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
-    expect(state.annotationsByTopic?.get("annotations")).not.toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations")).not.toBeUndefined();
   });
   it("clears image if image topic changed", () => {
     const hud = new HUDItemManager(() => {});
@@ -200,8 +231,8 @@ describe("MessageHandler: synchronized = false", () => {
     });
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
-    expect(state.annotationsByTopic?.get("annotations1")).not.toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations2")).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations1")).not.toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations2")).toBeUndefined();
   });
   it("listener function called whenever a message is handled or when config changes", () => {
     const hud = new HUDItemManager(() => {});
@@ -267,6 +298,34 @@ describe("MessageHandler: synchronized = false", () => {
 });
 
 describe("MessageHandler: synchronized = true", () => {
+  it("waits for each selected annotation channel when their topic and schema match", () => {
+    const handler = new MessageHandler(
+      { synchronize: true, annotations: { A: { visible: true }, B: { visible: true } } },
+      new HUDItemManager(() => {}),
+      messageChannelId,
+    );
+    handler.setAvailableAnnotationChannels(["A", "B"]);
+    const image = wrapInMessageEvent<RawImage>("/camera", "foxglove.RawImage", 0n, {
+      timestamp: fromNanoSec(2n),
+    });
+    const base = wrapInMessageEvent<ImageAnnotations>(
+      "/camera",
+      "foxglove.ImageAnnotations",
+      0n,
+      createCircleAnnotations([2n]),
+    ) as MessageEvent<ImageAnnotations>;
+    const a = { ...base, channelId: "A" };
+    const b = { ...base, channelId: "B" };
+    handler.handleRawImage(image);
+    handler.handleAnnotations(a);
+    expect(handler.getRenderStateAndUpdateHUD().image).toBeUndefined();
+    handler.handleAnnotations(b);
+    const state = handler.getRenderStateAndUpdateHUD();
+    expect(state.image).toMatchObject(image);
+    expect(state.annotationsByChannel?.get("A")?.originalMessage).toBe(a);
+    expect(state.annotationsByChannel?.get("B")?.originalMessage).toBe(b);
+  });
+
   it("handles and shows camera info in state", () => {
     const hud = new HUDItemManager(() => {});
     const messageHandler = new MessageHandler(
@@ -316,9 +375,9 @@ describe("MessageHandler: synchronized = true", () => {
     messageHandler.handleAnnotations(annotationMessage as MessageEvent<ImageAnnotations>);
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
-    expect(state.annotationsByTopic?.get("annotations")).toBeUndefined();
-    expect(state.presentAnnotationTopics).toBeUndefined();
-    expect(state.missingAnnotationTopics).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations")).toBeUndefined();
+    expect(state.presentAnnotationChannelIds).toBeUndefined();
+    expect(state.missingAnnotationChannelIds).toBeUndefined();
   });
 
   it("shows state with image and annotations if they have the same timestamp", () => {
@@ -349,9 +408,9 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect(state.image).not.toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations")).not.toBeUndefined();
-    expect(state.presentAnnotationTopics).toBeUndefined();
-    expect(state.missingAnnotationTopics).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations")).not.toBeUndefined();
+    expect(state.presentAnnotationChannelIds).toBeUndefined();
+    expect(state.missingAnnotationChannelIds).toBeUndefined();
   });
 
   it("shows state without image and annotations if they have different header timestamps", () => {
@@ -366,7 +425,7 @@ describe("MessageHandler: synchronized = true", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations1", "annotations2"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations1", "annotations2"]);
     const time = 2n;
 
     const image = wrapInMessageEvent<RawImage>("image", "foxglove.RawImage", 0n, {
@@ -394,10 +453,10 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect(state.image).toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations1")).toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations2")).toBeUndefined();
-    expect(state.presentAnnotationTopics).toEqual(["annotations1"]);
-    expect(state.missingAnnotationTopics).toEqual(["annotations2"]);
+    expect(state.annotationsByChannel?.get("annotations1")).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations2")).toBeUndefined();
+    expect(state.presentAnnotationChannelIds).toEqual(["annotations1"]);
+    expect(state.missingAnnotationChannelIds).toEqual(["annotations2"]);
   });
 
   it("shows state with image and annotation if one of two visible image annotation topics is unavailable", () => {
@@ -412,7 +471,7 @@ describe("MessageHandler: synchronized = true", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations1"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations1"]);
     const time = 2n;
 
     const image = wrapInMessageEvent<RawImage>("image", "foxglove.RawImage", 0n, {
@@ -432,10 +491,10 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect(state.image).not.toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations1")).not.toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations2")).toBeUndefined();
-    expect(state.presentAnnotationTopics).toBeUndefined();
-    expect(state.missingAnnotationTopics).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations1")).not.toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations2")).toBeUndefined();
+    expect(state.presentAnnotationChannelIds).toBeUndefined();
+    expect(state.missingAnnotationChannelIds).toBeUndefined();
   });
   it("shows most recent image and annotations with same timestamps", () => {
     const hud = new HUDItemManager(() => {});
@@ -482,7 +541,7 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect((state.image?.message as RawImage).timestamp).toEqual(fromNanoSec(time));
-    expect(state.annotationsByTopic?.get("annotations")?.annotations[0]?.stamp).toEqual(
+    expect(state.annotationsByChannel?.get("annotations")?.annotations[0]?.stamp).toEqual(
       fromNanoSec(time),
     );
   });
@@ -496,7 +555,7 @@ describe("MessageHandler: synchronized = true", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations"]);
 
     const time = 2n;
 
@@ -534,7 +593,7 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect((state.image?.message as RawImage).timestamp).toEqual(fromNanoSec(time));
-    expect(state.annotationsByTopic?.get("annotations")?.annotations[0]?.stamp).toEqual(
+    expect(state.annotationsByChannel?.get("annotations")?.annotations[0]?.stamp).toEqual(
       fromNanoSec(time),
     );
   });
@@ -548,7 +607,7 @@ describe("MessageHandler: synchronized = true", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations1", "annotations2"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations1", "annotations2"]);
     const time = 2n;
 
     const image = wrapInMessageEvent<RawImage>("image", "foxglove.RawImage", 0n, {
@@ -569,7 +628,7 @@ describe("MessageHandler: synchronized = true", () => {
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
     expect(state.image).toBeUndefined();
-    expect(state.annotationsByTopic).toBeUndefined();
+    expect(state.annotationsByChannel).toBeUndefined();
   });
 
   it("clears image when image topic changed", () => {
@@ -644,8 +703,8 @@ describe("MessageHandler: synchronized = true", () => {
     });
     const state = messageHandler.getRenderStateAndUpdateHUD();
 
-    expect(state.annotationsByTopic?.get("annotations1")).not.toBeUndefined();
-    expect(state.annotationsByTopic?.get("annotations2")).toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations1")).not.toBeUndefined();
+    expect(state.annotationsByChannel?.get("annotations2")).toBeUndefined();
   });
   it("listener function called whenever a message is handled or when config changes", () => {
     const hud = new HUDItemManager(() => {});
@@ -945,7 +1004,7 @@ describe("MessageHandler: hud item display", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations1", "annotations2"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations1", "annotations2"]);
     const time = 2n;
 
     const image = wrapInMessageEvent<RawImage>("image", "foxglove.RawImage", 0n, {
@@ -989,7 +1048,7 @@ describe("MessageHandler: hud item display", () => {
       },
       hud,
     );
-    messageHandler.setAvailableAnnotationTopics(["annotations1", "annotations2"]);
+    messageHandler.setAvailableAnnotationChannels(["annotations1", "annotations2"]);
     const time = 2n;
 
     const image = wrapInMessageEvent<RawImage>("image", "foxglove.RawImage", 0n, {

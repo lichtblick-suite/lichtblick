@@ -45,12 +45,14 @@ export class RenderablePrimitive extends Renderable<EntityRenderableUserData> {
     super(name, renderer, userData);
   }
   public update(
-    topic: string | undefined,
+    channelId: string | undefined,
     entity: SceneEntity | undefined,
     settings: LayerSettingsEntity,
     receiveTime: bigint,
   ): void {
-    this.userData.topic = topic;
+    this.userData.streamId = channelId;
+    this.userData.topic =
+      channelId == undefined ? undefined : this.renderer.getStreamTopicName(channelId);
     this.userData.entity = entity;
     this.userData.settings = settings;
     this.userData.receiveTime = receiveTime;
@@ -66,7 +68,7 @@ export class RenderablePrimitive extends Renderable<EntityRenderableUserData> {
   }
 
   public getSettings(): LayerSettingsEntity | undefined {
-    if (this.userData.topic == undefined) {
+    if (this.userData.streamId == undefined) {
       return undefined;
     }
     return this.userData.settings;

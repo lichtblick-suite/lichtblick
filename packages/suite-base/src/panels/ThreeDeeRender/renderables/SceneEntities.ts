@@ -24,7 +24,7 @@ import {
 import { toNanoSec } from "@lichtblick/rostime";
 import { SettingsTreeAction } from "@lichtblick/suite";
 
-import { TopicEntities } from "./TopicEntities";
+import { StreamEntities } from "./StreamEntities";
 import type { AnyRendererSubscription, IRenderer } from "../IRenderer";
 import { SELECTED_ID_VARIABLE } from "../Renderable";
 import { PartialMessage, PartialMessageEvent, SceneExtension } from "../SceneExtension";
@@ -39,7 +39,7 @@ import {
   normalizeByteArray,
 } from "../normalizeMessages";
 import { LayerSettingsEntity } from "../settings";
-import { topicIsConvertibleToSchema } from "../topicIsConvertibleToSchema";
+import { streamIsConvertibleToSchema } from "../streamIsConvertibleToSchema";
 import { makePose } from "../transforms";
 import { PrimitivePool } from "./primitives/PrimitivePool";
 
@@ -50,7 +50,7 @@ const SCENE_ENTITIES_DEFAULT_SETTINGS: LayerSettingsEntity = {
   selectedIdVariable: undefined,
 };
 
-export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
+export class FoxgloveSceneEntities extends SceneExtension<StreamEntities> {
   public static extensionId = "foxglove.SceneEntities";
   #primitivePool = new PrimitivePool(this.renderer);
 
@@ -68,18 +68,19 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
   }
 
   public override settingsNodes(): SettingsTreeEntry[] {
-    const configTopics = this.renderer.config.topics;
+    const settingsByChannel = this.renderer.getStreamSettingsByChannel();
     const entries: SettingsTreeEntry[] = [];
-    for (const topic of this.renderer.topics ?? []) {
-      if (!topicIsConvertibleToSchema(topic, SCENE_UPDATE_DATATYPES)) {
+    for (const stream of this.renderer.renderStreams) {
+      if (!streamIsConvertibleToSchema(stream, SCENE_UPDATE_DATATYPES)) {
         continue;
       }
-      const config = (configTopics[topic.name] ?? {}) as Partial<LayerSettingsEntity>;
+      const config = (settingsByChannel.get(stream.channelId) ??
+        {}) as Partial<LayerSettingsEntity>;
 
       const node: SettingsTreeNodeWithActionHandler = {
-        label: topic.name,
+        label: this.renderer.getStreamLabel(stream.channelId),
         icon: "Shapes",
-        order: topic.name.toLocaleLowerCase(),
+        order: stream.topic.toLocaleLowerCase(),
         fields: {
           color: { label: "Color", input: "rgba", value: config.color },
           showOutlines: {
@@ -99,7 +100,7 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
         handler: this.handleSettingsAction,
       };
 
-      entries.push({ path: ["topics", topic.name], node });
+      entries.push(this.renderer.streamSettingsEntry(stream.channelId, node));
     }
     return entries;
   }
@@ -127,37 +128,38 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
 
   public override handleSettingsAction = (action: SettingsTreeAction): void => {
     const path = action.payload.path;
-    if (action.action !== "update" || path.length !== 3) {
+    const { channelId, fields } = this.renderer.parseStreamSettingsPath(path);
+    if (channelId == undefined || action.action !== "update" || fields.length !== 1) {
       return;
     }
 
     this.saveSetting(path, action.payload.value);
 
-    // Update the TopicEntities settings
-    const topicName = path[1]!;
-    const renderable = this.renderables.get(topicName);
+    // Update the StreamEntities settings
+
+    const renderable = this.renderables.get(channelId);
     if (renderable) {
-      const settings = this.renderer.config.topics[topicName];
+      const settings = this.renderer.getStreamSettings(channelId);
       renderable.userData.settings = { ...SCENE_ENTITIES_DEFAULT_SETTINGS, ...settings };
       renderable.updateSettings();
     }
   };
 
   #handleSceneUpdate = (messageEvent: PartialMessageEvent<SceneUpdate>): void => {
-    const topic = messageEvent.topic;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const sceneUpdates = messageEvent.message;
 
     for (const deletionMsg of sceneUpdates.deletions ?? []) {
       if (deletionMsg) {
         const deletion = normalizeSceneEntityDeletion(deletionMsg);
-        this.#getTopicEntities(topic).deleteEntities(deletion);
+        this.#getStreamEntities(channelId).deleteEntities(deletion);
       }
     }
 
     for (const entityMsg of sceneUpdates.entities ?? []) {
       if (entityMsg) {
         const entity = normalizeSceneEntity(entityMsg);
-        this.#getTopicEntities(topic).addOrUpdateEntity(
+        this.#getStreamEntities(channelId).addOrUpdateEntity(
           entity,
           toNanoSec(messageEvent.receiveTime),
         );
@@ -165,24 +167,24 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
     }
   };
 
-  #getTopicEntities(topic: string): TopicEntities {
-    let topicEntities = this.renderables.get(topic);
-    if (!topicEntities) {
-      const userSettings = this.renderer.config.topics[topic];
+  #getStreamEntities(channelId: string): StreamEntities {
+    let streamEntities = this.renderables.get(channelId);
+    if (!streamEntities) {
+      const userSettings = this.renderer.getStreamSettings(channelId);
 
-      topicEntities = new TopicEntities(topic, this.#primitivePool, this.renderer, {
+      streamEntities = new StreamEntities(channelId, this.#primitivePool, this.renderer, {
         receiveTime: -1n,
         messageTime: -1n,
         frameId: "",
         pose: makePose(),
-        settingsPath: ["topics", topic],
-        topic,
+        settingsPath: this.renderer.getStreamSettingsPath(channelId),
+        streamId: channelId,
         settings: { ...SCENE_ENTITIES_DEFAULT_SETTINGS, ...userSettings },
       });
-      this.renderables.set(topic, topicEntities);
-      this.add(topicEntities);
+      this.renderables.set(channelId, streamEntities);
+      this.add(streamEntities);
     }
-    return topicEntities;
+    return streamEntities;
   }
 
   public override dispose(): void {

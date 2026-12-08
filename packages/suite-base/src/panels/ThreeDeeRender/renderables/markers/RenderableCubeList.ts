@@ -19,12 +19,12 @@ export class RenderableCubeList extends RenderableMarker {
   // outline: THREE.LineSegments | undefined;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: Renderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     // Cube instanced mesh
     const material = makeStandardInstancedMaterial(marker);

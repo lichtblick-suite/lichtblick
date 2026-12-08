@@ -17,9 +17,9 @@ import { RenderableTextAnnotation } from "./RenderableTextAnnotation";
 import { Annotation as NormalizedAnnotation } from "./types";
 
 /**
- * Holds renderables for all the 2D image annotations on a single topic.
+ * Holds renderables for all the 2D image annotations on a single stream.
  */
-export class RenderableTopicAnnotations extends THREE.Object3D {
+export class RenderableStreamAnnotations extends THREE.Object3D {
   #labelPool: LabelPool;
   #points: RenderablePointsAnnotation[] = [];
   #lines: RenderableLineAnnotation[] = [];

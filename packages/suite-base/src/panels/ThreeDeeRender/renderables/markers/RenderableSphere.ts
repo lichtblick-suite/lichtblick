@@ -18,12 +18,12 @@ export class RenderableSphere extends RenderableMarker {
   public mesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     // Sphere mesh
     const geometry = renderer.sharedGeometry.getGeometry(

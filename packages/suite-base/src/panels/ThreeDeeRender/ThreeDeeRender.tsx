@@ -24,6 +24,7 @@ import {
   SettingsTreeNodes,
   Subscription,
   Topic,
+  Channel,
 } from "@lichtblick/suite";
 import { AppSetting } from "@lichtblick/suite-base/AppSetting";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
@@ -42,6 +43,8 @@ import {
   TRANSFORM_STAMPED_DATATYPES,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
+import { resolveOutputConfig } from "@lichtblick/suite-base/util/channelSettings";
+import { renderStreams } from "@lichtblick/suite-base/util/renderStreams";
 
 import type { IRenderer, ImageModeConfig, RendererConfig, RendererSubscription } from "./IRenderer";
 import type { Path } from "./LayerErrors";
@@ -124,6 +127,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       scene: partialConfig?.scene ?? {},
       transforms,
       topics: partialConfig?.topics ?? {},
+      channelSettings: partialConfig?.channelSettings as RendererConfig["channelSettings"],
       layers: partialConfig?.layers ?? {},
       publish,
       // deep partial on config, makes gradient tuple type [string | undefined, string | undefined]
@@ -206,6 +210,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
 
   const [colorScheme, setColorScheme] = useState<"dark" | "light" | undefined>();
   const [timezone, setTimezone] = useState<string | undefined>();
+  const [channels, setChannels] = useState<readonly Channel[] | undefined>();
   const [topics, setTopics] = useState<ReadonlyArray<Topic> | undefined>();
   const [parameters, setParameters] = useState<
     Immutable<Map<string, ParameterValue>> | undefined
@@ -252,7 +257,10 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
         // This needs to be before `setConfig` otherwise flickering will occur during
         // non-follow mode playback
         renderer.setCameraState(newCameraState);
-        setConfig((prevConfig) => ({ ...prevConfig, cameraState: newCameraState }));
+        setConfig((prevConfig) => ({
+          ...prevConfig,
+          cameraState: newCameraState,
+        }));
 
         if (config.scene.syncCamera === true) {
           context.setSharedPanelState({
@@ -358,13 +366,19 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
 
   // Rebuild the settings sidebar tree as needed
   useEffect(() => {
-    context.updatePanelSettingsEditor({
-      actionHandler,
-      enableFilter: true,
-      focusedPath: focusedSettingsPath,
-      nodes: settingsTree ?? {},
-    });
-  }, [actionHandler, context, focusedSettingsPath, settingsTree]);
+    context.updatePanelSettingsEditor(
+      {
+        actionHandler,
+        enableFilter: true,
+        focusedPath: focusedSettingsPath,
+        nodes: settingsTree ?? {},
+        messageStreams: renderer?.renderStreams.filter((output) =>
+          schemaSubscriptions.has(output.schemaName),
+        ),
+      },
+      { handlesMessageStreamSettings: true },
+    );
+  }, [actionHandler, context, focusedSettingsPath, settingsTree, renderer, schemaSubscriptions]);
 
   // Update the renderer's reference to `config` when it changes. Note that this does *not*
   // automatically update the settings tree.
@@ -378,14 +392,17 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
   // Update the renderer's reference to `topics` when it changes
   useEffect(() => {
     if (renderer) {
-      renderer.setTopics(topics);
+      renderer.setTopics(topics, channels);
       renderRef.current.needsRender = true;
     }
-  }, [topics, renderer]);
+  }, [topics, channels, renderer]);
 
   const hasTransformTopics = useMemo(
-    () => topics?.some((topic) => TRANSFORM_TOPIC_SCHEMAS.has(topic.schemaName)) ?? false,
-    [topics],
+    () =>
+      renderStreams(topics, channels).some((topic) =>
+        TRANSFORM_TOPIC_SCHEMAS.has(topic.schemaName),
+      ),
+    [topics, channels],
   );
   const isPreloadingEnabled = config.scene.transforms?.enablePreloading === true;
   useEffect(() => {
@@ -457,6 +474,9 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
         if (currentSub.topic !== filteredSub.topic) {
           return false;
         }
+        if (currentSub.converterId !== filteredSub.converterId) {
+          return false;
+        }
         if (currentSub.convertTo !== filteredSub.convertTo) {
           return false;
         }
@@ -518,6 +538,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
         const unsubscribe = context.unstable_subscribeMessageRange({
           topic: topic.topic,
           convertTo: topic.convertTo,
+          converterId: topic.converterId,
           onNewRangeIterator: async (batchIterator) => {
             for await (const batch of batchIterator) {
               if (batch.length > 0) {
@@ -556,6 +577,8 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     config.scene.transforms?.maxPreloadMessages,
     transformTopicsToPreload,
     reloadPreloadTrigger,
+    config.topics,
+    config.channelSettings,
   ]);
 
   // Establish a connection to the message pipeline with context.watch and context.onRender
@@ -585,6 +608,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       // We may have new topics - since we are also watching for messages in
       // the current frame, topics may not have changed
       setTopics(renderState.topics);
+      setChannels(renderState.channels);
 
       setSharedPanelState(renderState.sharedPanelState as Shared3DPanelState);
 
@@ -602,6 +626,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     context.watch("parameters");
     context.watch("sharedPanelState");
     context.watch("topics");
+    context.watch("channels");
     context.watch("appSettings");
     context.subscribeAppSettings([AppSetting.TIMEZONE]);
   }, [context, renderer]);
@@ -614,45 +639,45 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
 
     const newSubscriptions: Subscription[] = [];
 
+    const outputs = renderStreams(topics, channels);
     const addSubscription = (
-      topic: Topic,
-      rendererSubscription: RendererSubscription,
-      convertTo?: string,
+      stream: (typeof outputs)[number],
+      subscription: RendererSubscription,
     ) => {
-      let shouldSubscribe = rendererSubscription.shouldSubscribe?.(topic.name);
-      if (shouldSubscribe == undefined) {
-        if (config.topics[topic.name]?.visible === true) {
-          shouldSubscribe = true;
-        } else if (config.imageMode.annotations?.[topic.name]?.visible === true) {
-          shouldSubscribe = true;
-        } else {
-          shouldSubscribe = false;
-        }
+      const outputConfig = resolveOutputConfig(config, stream, stream.defaultConfig);
+      const annotationConfig =
+        config.imageMode.annotations?.[stream.channelId] ??
+        config.imageMode.annotations?.[stream.topic];
+      const visibility =
+        config.channelSettings?.[stream.topic]?.[stream.channelId]?.visible ??
+        annotationConfig?.visible ??
+        outputConfig.visible;
+      const shouldSubscribe =
+        subscription.shouldSubscribe?.(stream.channelId) ?? visibility === true;
+      if (!shouldSubscribe) {
+        return;
       }
-      if (shouldSubscribe) {
-        const sampling =
-          rendererSubscription.preload === true
+      newSubscriptions.push({
+        topic: stream.topic,
+        channelId: stream.channelId,
+        convertTo: stream.origin.kind === "converted" ? stream.schemaName : undefined,
+        converterId: stream.origin.kind === "converted" ? stream.origin.converterId : undefined,
+        preload: subscription.preload,
+        // Mixed source schemas cannot safely share latest-per-topic sampling.
+        sampling:
+          subscription.preload === true ||
+          topics.filter((topic) => topic.name === stream.topic).length > 1
             ? undefined
-            : { mode: "latest-per-render-tick" as const };
-        newSubscriptions.push({
-          topic: topic.name,
-          preload: rendererSubscription.preload,
-          convertTo,
-          sampling,
-        });
-      }
+            : { mode: "latest-per-render-tick" },
+      });
     };
-
-    for (const topic of topics) {
-      for (const rendererSubscription of topicSubscriptions.get(topic.name) ?? []) {
-        addSubscription(topic, rendererSubscription);
+    for (const output of outputs) {
+      for (const subscription of schemaSubscriptions.get(output.schemaName) ?? []) {
+        addSubscription(output, subscription);
       }
-      for (const rendererSubscription of schemaSubscriptions.get(topic.schemaName) ?? []) {
-        addSubscription(topic, rendererSubscription);
-      }
-      for (const schemaName of topic.convertibleTo ?? []) {
-        for (const rendererSubscription of schemaSubscriptions.get(schemaName) ?? []) {
-          addSubscription(topic, rendererSubscription, schemaName);
+      if (output.origin.kind === "original") {
+        for (const subscription of topicSubscriptions.get(output.topic) ?? []) {
+          addSubscription(output, subscription);
         }
       }
     }
@@ -662,7 +687,10 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     setTopicsToSubscribe((prev) => (_.isEqual(prev, newSubscriptions) ? prev : newSubscriptions));
   }, [
     topics,
+    channels,
     config.topics,
+    config.channelSettings,
+    config,
     // Need to update subscriptions when imagemode topics change
     // shouldSubscribe values will be re-evaluated
     config.imageMode.calibrationTopic,
@@ -883,8 +911,12 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
   useEffect(() => {
     const datatypes =
       context.dataSourceProfile === "ros2" ? PublishRos2Datatypes : PublishRos1Datatypes;
-    context.advertise?.(publishTopics.goal, "geometry_msgs/PoseStamped", { datatypes });
-    context.advertise?.(publishTopics.point, "geometry_msgs/PointStamped", { datatypes });
+    context.advertise?.(publishTopics.goal, "geometry_msgs/PoseStamped", {
+      datatypes,
+    });
+    context.advertise?.(publishTopics.point, "geometry_msgs/PointStamped", {
+      datatypes,
+    });
     context.advertise?.(publishTopics.pose, "geometry_msgs/PoseWithCovarianceStamped", {
       datatypes,
     });

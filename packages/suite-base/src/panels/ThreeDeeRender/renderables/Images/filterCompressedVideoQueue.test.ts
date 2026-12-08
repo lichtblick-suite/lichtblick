@@ -168,6 +168,29 @@ describe("filterCompressedVideoQueue", () => {
     expect(result).toEqual([h265Key, h264Key, h265Delta1, h264Delta2, h265Delta2]);
   });
 
+  it("keeps independent GOPs for native and converted channels on the same topic", () => {
+    const queued = ["native-A", "native-B", "converted-A", "converted-B"].map((channelId, i) => ({
+      ...videoMessageEvent("/shared", h264Keyframe(), i + 1),
+      channelId,
+    }));
+    const latestKey = { ...videoMessageEvent("/shared", h264Keyframe(), 5), channelId: "native-A" };
+    const delta = { ...videoMessageEvent("/shared", h264Frame(), 6), channelId: "converted-A" };
+    expect(filterCompressedVideoQueue([...queued, latestKey, delta])).toEqual([
+      ...queued.slice(1),
+      latestKey,
+      delta,
+    ]);
+  });
+
+  it("keeps independent logical converter queues when channel IDs are absent", () => {
+    const queued = ["A", "B"].map((converterId, i) => ({
+      ...videoMessageEvent("/shared", h264Keyframe(), i + 1),
+      origin: { kind: "converted" as const, sourceSchemaName: "Input", converterId },
+    }));
+    const latestKey = { ...queued[0]!, receiveTime: { sec: 3, nsec: 0 } };
+    expect(filterCompressedVideoQueue([...queued, latestKey])).toEqual([queued[1], latestKey]);
+  });
+
   it("does not mutate the input array", () => {
     const messages = [
       videoMessageEvent("/h264", h264Frame(), 1),

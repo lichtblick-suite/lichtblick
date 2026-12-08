@@ -9,10 +9,13 @@
 
 import "@testing-library/jest-dom";
 import { act, render, waitFor } from "@testing-library/react";
+import { produce } from "immer";
+import { createStore } from "zustand";
 
-import { Topic } from "@lichtblick/suite";
+import { Topic, SettingsTreeAction } from "@lichtblick/suite";
 import { BuiltinPanelExtensionContext } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
+import { ExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import {
   DEFAULT_FOLLOW_MODE,
   MAX_TRANSFORM_MESSAGES,
@@ -21,6 +24,7 @@ import type { MessageEvent } from "@lichtblick/suite-base/players/types";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import RenderStateBuilder from "@lichtblick/suite-base/testing/builders/RenderStateBuilder";
 
+import { RendererConfig } from "./IRenderer";
 import { Renderer } from "./Renderer";
 import { ThreeDeeRender } from "./ThreeDeeRender";
 import { DEFAULT_CAMERA_STATE } from "./camera";
@@ -43,7 +47,10 @@ const createMockRenderer = (overrides?: Record<string, any>) => {
   const listeners = new Map<string, Set<(...args: any[]) => void>>();
   const defaultRenderer = {
     dispose: jest.fn(),
-    config: {},
+    config: {} as RendererConfig,
+    updateConfig: jest.fn<void, [(draft: RendererConfig) => void]>(),
+    setStreamSettings: jest.fn<void, [RendererConfig, string, Record<string, unknown>]>(),
+    renderStreams: [],
     setTopics: jest.fn(),
     setParameters: jest.fn(),
     setCurrentTime: jest.fn(),
@@ -179,6 +186,155 @@ function buildTfMessages({
 }
 
 describe("ThreeDeeRender", () => {
+  it.each(["3d", "image"] as const)(
+    "updates %s output configuration through configChange before saving",
+    async (interfaceMode) => {
+      const output = {
+        channelId: "opaque-output",
+        topic: "/input",
+        schemaName: "Output",
+        origin: {
+          kind: "converted" as const,
+          sourceSchemaName: "Input",
+          converterId: "A",
+        },
+      };
+      const key = output.channelId;
+      const order: string[] = [];
+      const handler = jest.fn((action: SettingsTreeAction, effective: unknown) => {
+        order.push("converter");
+        expect(action.payload.path).toEqual(["topics", "/input", "size"]);
+        expect(effective).toEqual({
+          size: 7,
+          color: "red",
+          defaultValue: true,
+        });
+        const settings = effective as Record<string, unknown>;
+        delete settings.color;
+        settings.normalized = true;
+      });
+      const installedMessageConverters: ExtensionCatalog["installedMessageConverters"] = [
+        {
+          converterId: "A",
+          fromSchemaName: "Input",
+          toSchemaName: "Output",
+          converter: () => ({}),
+          panelSettings: {
+            [interfaceMode === "image" ? "Image" : "3D"]: {
+              defaultConfig: { defaultValue: true },
+              handler,
+              settings: () => ({}),
+            },
+          },
+        },
+      ];
+      const refresh = jest.fn();
+      const customRenderer = createMockRenderer({
+        renderStreams: [output],
+        sceneExtensions: new Map([["scene", { updateSettingsTree: refresh }]]),
+      });
+      customRenderer.updateConfig = jest.fn((update) => {
+        customRenderer.config = produce(customRenderer.config, update);
+        customRenderer.emit("configChange", customRenderer);
+      });
+      customRenderer.setStreamSettings = jest.fn((draft, _channelId, settings) => {
+        draft.channelSettings!["/input"]![key] = settings;
+      });
+      customRenderer.settings.handleAction.mockImplementation(() => {
+        order.push("default");
+        customRenderer.updateConfig((draft) => {
+          draft.channelSettings!["/input"]![key] = {
+            size: 7, color: "red",
+          } as NonNullable<RendererConfig["topics"][string]>;
+        });
+      });
+      jest.mocked(Renderer).mockImplementationOnce(() => customRenderer as unknown as Renderer);
+      const subscribe = jest.fn();
+      const context = createMockContext({
+        subscribe,
+        initialState: {
+          channelSettings: { "/input": { sibling: { size: 2 } } },
+        },
+      });
+      render(<ThreeDeeRender {...setup({ interfaceMode }, context)} />);
+      act(() => {
+        extensionCatalog.setState({ installedMessageConverters });
+      });
+      const editor = jest.mocked(context.updatePanelSettingsEditor).mock.lastCall!;
+      expect(editor[1]).toEqual({ handlesMessageStreamSettings: true });
+      const subscriptionUpdates = subscribe.mock.calls.length;
+      act(() => {
+        editor[0].actionHandler({
+          action: "update",
+          payload: {
+            path: ["topics", "/input", "opaque-output", "size"],
+            input: "number",
+            value: 7,
+          },
+        });
+      });
+      expect(order).toEqual(["default", "converter"]);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(customRenderer.config.channelSettings!["/input"]).toEqual({
+        sibling: { size: 2 },
+        [key]: { size: 7, defaultValue: true, normalized: true },
+      });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(context.saveState).toHaveBeenCalledWith(customRenderer.config);
+      });
+      expect(subscribe).toHaveBeenCalledTimes(subscriptionUpdates);
+    },
+  );
+
+  it("subscribes with opaque advertised output IDs and reacts to catalog removal", async () => {
+    const customRenderer = createMockRenderer({
+      schemaSubscriptions: new Map([["Output", [{ shouldSubscribe: () => true }]]]),
+    });
+    jest.mocked(Renderer).mockImplementationOnce(() => customRenderer as unknown as Renderer);
+    const subscribe = jest.fn();
+    const context = createMockContext({ subscribe });
+    const topics: Topic[] = [
+      {
+        name: "/input",
+        schemaName: "Input",
+        channelId: "native-input",
+        conversionOutputs: [{ converterId: "converter", schemaName: "Output" }],
+      },
+    ];
+    const native = {
+      id: "native-input",
+      topic: "/input",
+      schemaName: "Input",
+      source: { kind: "native" as const },
+    };
+    const converted = {
+      id: "opaque-output",
+      topic: "/input",
+      schemaName: "Output",
+      source: { kind: "converted" as const, inputChannelId: native.id, converterId: "converter" },
+    };
+    render(<ThreeDeeRender {...setup({}, context)} />);
+    await waitFor(() => { expect(context.onRender).toBeDefined(); });
+    act(() => { context.onRender!({ topics, channels: [native, converted] }, jest.fn()); });
+    await waitFor(() =>
+      { expect(subscribe).toHaveBeenLastCalledWith([
+        expect.objectContaining({
+          topic: "/input",
+          channelId: "opaque-output",
+          converterId: "converter",
+          convertTo: "Output",
+        }),
+      ]); },
+    );
+    act(() => { context.onRender!({ topics, channels: [native] }, jest.fn()); });
+    await waitFor(() => { expect(subscribe).toHaveBeenLastCalledWith([]); });
+  });
+
+  const extensionCatalog = createStore<Pick<ExtensionCatalog, "installedMessageConverters">>(() => ({
+    installedMessageConverters: [],
+  }));
+
   const mockAnalytics = { logEvent: jest.fn() };
   const mockedRenderer = jest.mocked(Renderer);
 
@@ -193,6 +349,7 @@ describe("ThreeDeeRender", () => {
         : createMockContext(contextOrOverrides);
     return {
       context,
+      extensionCatalog,
       interfaceMode: "3d",
       testOptions: {},
       customCameraModels: new Map(),
@@ -202,6 +359,7 @@ describe("ThreeDeeRender", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    extensionCatalog.setState({ installedMessageConverters: [] });
     (useAnalytics as jest.Mock).mockReturnValue(mockAnalytics);
 
     // WebGL context
@@ -555,7 +713,7 @@ describe("ThreeDeeRender", () => {
       });
 
       await waitFor(() => {
-        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics);
+        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics, undefined);
       });
 
       // Then
@@ -591,7 +749,7 @@ describe("ThreeDeeRender", () => {
       });
 
       await waitFor(() => {
-        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics);
+        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics, undefined);
       });
 
       expect(mockContext.unstable_subscribeMessageRange).toHaveBeenCalledTimes(1);
@@ -647,7 +805,7 @@ describe("ThreeDeeRender", () => {
       });
 
       await waitFor(() => {
-        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics);
+        expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics, undefined);
       });
 
       expect(mockContext.unstable_subscribeMessageRange).toHaveBeenCalledTimes(1);
@@ -702,7 +860,7 @@ describe("ThreeDeeRender", () => {
         });
 
         await waitFor(() => {
-          expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics);
+          expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics, undefined);
         });
 
         expect(mockContext.unstable_subscribeMessageRange).toHaveBeenCalledTimes(1);
@@ -761,7 +919,7 @@ describe("ThreeDeeRender", () => {
         });
 
         await waitFor(() => {
-          expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics);
+          expect(customRendererInstance.setTopics).toHaveBeenCalledWith(topics, undefined);
         });
 
         expect(mockContext.unstable_subscribeMessageRange).toHaveBeenCalledTimes(1);
@@ -1212,6 +1370,50 @@ describe("ThreeDeeRender", () => {
       });
     });
 
+    it.each([
+      { interfaceMode: "3d", enablePreloading: false },
+      { interfaceMode: "image", enablePreloading: false },
+      { interfaceMode: "3d", enablePreloading: true },
+      { interfaceMode: "image", enablePreloading: true },
+    ] as const)("detects converted transforms in $interfaceMode with preloading $enablePreloading", async ({
+      interfaceMode,
+      enablePreloading,
+    }) => {
+      const topic = RenderStateBuilder.topic({
+        name: "/custom-transforms",
+        schemaName: "custom.Transforms",
+        conversionOutputs: [
+          { converterId: "transform-converter", schemaName: "foxglove.FrameTransform" },
+        ],
+      });
+      const mockContext = createMockContext({
+        initialState: { scene: { transforms: { enablePreloading } } },
+      });
+      render(<ThreeDeeRender {...setup({ interfaceMode }, mockContext)} />);
+      await waitFor(() => {
+        expect(mockContext.onRender).toBeDefined();
+      });
+
+      act(() => {
+        mockContext.onRender!({ topics: [topic] }, jest.fn());
+      });
+
+      const expectedAlert = expect.objectContaining({ severity: "info", tip: expect.any(String) });
+      await waitFor(() => {
+        expect(lastAlertFor(mockContext, TRANSFORM_ALERT_ID)).toEqual(
+          enablePreloading ? undefined : expectedAlert,
+        );
+      });
+
+      // Removing the conversion output removes the reason to recommend preloading.
+      act(() => {
+        mockContext.onRender!({ topics: [{ ...topic, conversionOutputs: [] }] }, jest.fn());
+      });
+      await waitFor(() => {
+        expect(lastAlertFor(mockContext, TRANSFORM_ALERT_ID)).toBeUndefined();
+      });
+    });
+
     it("clears the alert when a transform topic exists but preloading is enabled", async () => {
       // Given
       const topics = [RenderStateBuilder.topic({ name: "/tf", schemaName: "tf2_msgs/TFMessage" })];
@@ -1246,7 +1448,13 @@ describe("ThreeDeeRender", () => {
 
     it("does not show the alert when no transform topic exists", async () => {
       // Given
-      const topics = [RenderStateBuilder.topic({ name: "/other", schemaName: "std_msgs/String" })];
+      const topics = [
+        RenderStateBuilder.topic({
+          name: "/other",
+          schemaName: "std_msgs/String",
+          conversionOutputs: [{ converterId: "image-converter", schemaName: "foxglove.Image" }],
+        }),
+      ];
       const mockContext = createMockContext();
       const props = setup({}, mockContext);
 
