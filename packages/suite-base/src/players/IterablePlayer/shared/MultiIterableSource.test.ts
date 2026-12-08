@@ -82,6 +82,34 @@ describe("MultiIterableSource", () => {
       files: [new Blob(), new Blob()],
     };
   });
+  it("routes same-named attachments to the original file after sorting sources for playback", async () => {
+    for (const sec of [2, 1]) {
+      const start = { sec, nsec: 0 };
+      const attachment = {
+        name: "map.bin",
+        mediaType: "",
+        logTime: start,
+        createTime: start,
+        size: 1,
+      };
+      mockSourceConstructor.mockImplementationOnce(() => ({
+        initialize: async () => ({
+          ...InitializationSourceBuilder.initialization(),
+          start,
+          attachments: [attachment],
+        }),
+        getStart: () => start,
+        readAttachment: async (index: number) =>
+          index === 0 ? new Blob([String(sec)]) : undefined,
+      }));
+    }
+    const source = new MultiIterableSource(dataSource, mockSourceConstructor);
+    const { attachments } = await source.initialize();
+    expect(attachments?.map((entry) => entry.logTime.sec)).toEqual([2, 1]);
+    expect(await (await source.readAttachment(0))?.text()).toBe("2");
+    expect(await (await source.readAttachment(1))?.text()).toBe("1");
+  });
+
   describe("loadMultipleSources", () => {
     it("should load multiple file sources", async () => {
       const file1 = new Blob([BasicBuilder.string()]);
