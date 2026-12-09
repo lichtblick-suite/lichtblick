@@ -56,11 +56,6 @@ export class OpenChunk implements ChunkView {
       return;
     }
     const message = result.msgEvent.message;
-    // Keeping the source's view would retain its whole buffer, which the budget can't see.
-    this.#items.push({
-      type: "message-event",
-      msgEvent: { ...result.msgEvent, message: EMPTY_BYTES },
-    });
     const end = this.#messageBytes + message.byteLength;
     if (end > this.#bytes.byteLength) {
       const grown = new Uint8Array(Math.max(end, this.#bytes.byteLength * 2));
@@ -68,6 +63,12 @@ export class OpenChunk implements ChunkView {
       this.#bytes = grown;
     }
     this.#bytes.set(message, this.#messageBytes);
+    // Commit only after buffer growth and copy succeed so a failed append isn't exposed.
+    // Keeping the source's view would retain its whole buffer, which the budget can't see.
+    this.#items.push({
+      type: "message-event",
+      msgEvent: { ...result.msgEvent, message: EMPTY_BYTES },
+    });
     this.#messageIndex.push(this.#offsets.length);
     this.#offsets.push(this.#messageBytes);
     this.#lengths.push(message.byteLength);

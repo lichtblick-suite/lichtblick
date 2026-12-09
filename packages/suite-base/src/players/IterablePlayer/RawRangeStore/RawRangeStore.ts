@@ -62,7 +62,7 @@ export type RawRangeStoreOptions = {
   /** Start a pass at the latest this long after the first request it collects. */
   maxWaitMs: number;
   /** Raw bytes to keep; above it the least recently used data is dropped. */
-  maxBytes: number;
+  maxBytes: number | (() => number);
 } & RangeEntryOptions;
 
 type Pass = { iterator: AsyncIterator<RawResult>; slots: Set<Slot> };
@@ -104,6 +104,7 @@ export class RawRangeStore implements ISerializedIterableSource {
   readonly #slots = new Map<string, Slot>();
   readonly #pending = new Set<string>();
   readonly #passes = new Set<Pass>();
+  readonly #fallbacks = new Set<AsyncIterator<RawResult>>();
   #quietTimer: ReturnType<typeof setTimeout> | undefined;
   #maxWaitTimer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
@@ -160,6 +161,10 @@ export class RawRangeStore implements ISerializedIterableSource {
       pass.slots.clear();
       stopSourceIterator(pass.iterator);
     }
+    for (const iterator of this.#fallbacks) {
+      stopSourceIterator(iterator);
+    }
+    this.#fallbacks.clear();
     for (const slot of this.#slots.values()) {
       slot.changed.notifyAll();
     }
@@ -267,6 +272,10 @@ export class RawRangeStore implements ISerializedIterableSource {
     abort: AbortSignal | undefined,
     checkpoint: Checkpoint,
   ): AsyncGenerator<RawResult> {
+    const isClosed = () => this.#closed;
+    if (isClosed()) {
+      return;
+    }
     const start = checkpoint.count > 0 ? { sec: checkpoint.sec, nsec: checkpoint.nsec } : undefined;
     countTelemetry(RANGE_STORE_METRICS.fallbacks);
     const iterator = this.#source.messageIterator({
@@ -275,13 +284,14 @@ export class RawRangeStore implements ISerializedIterableSource {
       start,
       abort,
     });
+    this.#fallbacks.add(iterator);
     // shortcut: skips already delivered same-time messages by count, which relies on the source
     // returning them in the same order on every read (true for MCAP); track identity if that changes.
     let skip = checkpoint.count;
     try {
       for (;;) {
         const next = await iterator.next();
-        if (next.done === true || this.#closed) {
+        if (next.done === true || isClosed()) {
           return;
         }
         const result = next.value;
@@ -295,7 +305,9 @@ export class RawRangeStore implements ISerializedIterableSource {
         yield result;
       }
     } finally {
-      stopSourceIterator(iterator);
+      if (this.#fallbacks.delete(iterator)) {
+        stopSourceIterator(iterator);
+      }
     }
   }
 
@@ -419,7 +431,10 @@ export class RawRangeStore implements ISerializedIterableSource {
    * continue with their own read.
    */
   #enforceBudget(): void {
-    const maxBytes = this.#options.maxBytes ?? DEFAULT_MAX_STORE_BYTES;
+    const maxBytes =
+      typeof this.#options.maxBytes === "function"
+        ? Math.max(0, this.#options.maxBytes())
+        : (this.#options.maxBytes ?? DEFAULT_MAX_STORE_BYTES);
     // shortcut: open chunks are only counted once sealed, so the store can exceed the budget by
     // up to one open chunk per loading topic; check on every append if that becomes too much.
     let total = 0;

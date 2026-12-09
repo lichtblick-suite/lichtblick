@@ -447,6 +447,11 @@ export class BlockLoader {
     };
   }
 
+  /** Current estimated bytes held across all loaded blocks. */
+  public currentBytes(): number {
+    return this.#cacheSize();
+  }
+
   #cacheSize(): number {
     return this.#blocks.reduce((prev, block) => {
       if (!block) {

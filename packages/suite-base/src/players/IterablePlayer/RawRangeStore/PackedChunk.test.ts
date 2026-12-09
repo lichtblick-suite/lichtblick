@@ -242,4 +242,28 @@ describe("OpenChunk", () => {
     // Then
     expect(read).toThrow(RangeError);
   });
+
+  it("should not expose a message when buffer growth fails during append", () => {
+    // Given
+    const open = new OpenChunk();
+    open.append(RawResultBuilder.messageAt(1, 4));
+    const oversized = RawResultBuilder.messageAt(2, 70 * 1024);
+    const spy = jest.spyOn(globalThis, "Uint8Array").mockImplementationOnce(() => {
+      throw new RangeError("allocation failed");
+    });
+
+    // When
+    try {
+      expect(() => {
+        open.append(oversized);
+      }).toThrow(RangeError);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Then
+    expect(open.length()).toBe(1);
+    expect(open.messageCount()).toBe(1);
+    expect(open.resultAt(0)).toEqual(RawResultBuilder.messageAt(1, 4));
+  });
 });

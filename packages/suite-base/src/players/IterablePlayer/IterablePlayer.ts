@@ -65,6 +65,7 @@ import {
   IteratorResult,
 } from "./IIterableSource";
 import { RawRangeStore } from "./RawRangeStore/RawRangeStore";
+import { DEFAULT_MAX_STORE_BYTES } from "./RawRangeStore/constants";
 import { SharedRangeReader } from "./SharedRangeReader";
 import { coversFullRange } from "./coversFullRange";
 import { memoryMetricName } from "./memoryMetricName";
@@ -714,7 +715,13 @@ export class IterablePlayer implements Player {
         this.#messageRangeSource = this.#iterableSource;
         this.#sharedRangeReader = new SharedRangeReader(this.#messageRangeSource);
       } else {
-        this.#rawRangeStore = new RawRangeStore(this.#iterableSource);
+        this.#rawRangeStore = new RawRangeStore(this.#iterableSource, {
+          maxBytes: () =>
+            Math.min(
+              DEFAULT_MAX_STORE_BYTES,
+              Math.max(0, DEFAULT_CACHE_SIZE_BYTES - (this.#blockLoader?.currentBytes() ?? 0)),
+            ),
+        });
         this.#messageRangeSource = new DeserializingIterableSource(this.#rawRangeStore);
         (this.#messageRangeSource as DeserializingIterableSource).initializeDeserializers(
           initResult,

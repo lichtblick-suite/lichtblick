@@ -571,6 +571,59 @@ describe("RawRangeStore", () => {
       await expect(pending).resolves.toEqual({ done: true, value: undefined });
     });
 
+    it("should stop a reader's own fallback iterator when the store closes", async () => {
+      // Given: the reader's next chunk was dropped and its fallback read is pending
+      const { source, messageIterator } = createSource(sixOnA);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: 2500 });
+      const reader = fullRead(store, "/a");
+      await reader.next();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      let resolveNext!: (result: IteratorResult<RawResult>) => void;
+      const fallbackReturn = jest.fn(async () => {
+        resolveNext({ done: true, value: undefined });
+        return { done: true as const, value: undefined };
+      });
+      const fallbackIterator: AsyncIterableIterator<RawResult> = {
+        [Symbol.asyncIterator]() {
+          return this;
+        },
+        next: async () =>
+          await new Promise<IteratorResult<RawResult>>((resolve) => {
+            resolveNext = resolve;
+          }),
+        return: fallbackReturn,
+      };
+      messageIterator.mockImplementationOnce(() => fallbackIterator);
+      const pending = reader.next();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      // When
+      store.close();
+
+      // Then
+      expect(fallbackReturn).toHaveBeenCalledTimes(1);
+      await expect(pending).resolves.toEqual({ done: true, value: undefined });
+    });
+
+    it("should respect a dynamic maxBytes budget function", async () => {
+      // Given: enough budget for both /a and /b at first
+      let budget = 20_000;
+      const onA = [1, 2].map((sec) => big("/a", sec));
+      const onB = [1, 2].map((sec) => big("/b", sec));
+      const { source, messageIterator } = createSource([...onA, ...onB]);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: () => budget });
+      await collect(fullRead(store, "/a"));
+
+      // When: the budget shrinks before /b is loaded
+      budget = 2500;
+      await collect(fullRead(store, "/b"));
+      const passesBefore = messageIterator.mock.calls.length;
+      await collect(fullRead(store, "/a"));
+
+      // Then: /a was evicted when /b exceeded the shrunk budget, so reading /a hits the source again
+      expect(messageIterator.mock.calls.length).toBe(passesBefore + 1);
+    });
+
     it("should read straight from the source for a topic whose start was dropped", async () => {
       // Given
       const { source, messageIterator } = createSource(sixOnA);
