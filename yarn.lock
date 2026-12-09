@@ -19837,9 +19837,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"serve-handler@npm:6.1.7":
-  version: 6.1.7
-  resolution: "serve-handler@npm:6.1.7"
+"serve-handler@npm:6.1.8":
+  version: 6.1.8
+  resolution: "serve-handler@npm:6.1.8"
   dependencies:
     bytes: "npm:3.0.0"
     content-disposition: "npm:0.5.2"
@@ -19848,7 +19848,7 @@ __metadata:
     path-is-inside: "npm:1.0.2"
     path-to-regexp: "npm:3.3.0"
     range-parser: "npm:1.2.0"
-  checksum: 10/2366e53cc8e8376d58abb289293b930111fa5da6d14bb31eafac5b1162f332c45c6f394c7d78fdcf6b5736e12caf9370b02d05c7e8a75291d2fc6a55b52b14ea
+  checksum: 10/c04d3401f8dfdd9e8404605591fdb5af6cb78c41b5afc3a5077ada6a67973f070801fcae35aff62d4759337de18bc454cccaf9d22006d9bf593338ad94aff0f2
   languageName: node
   linkType: hard
 
@@ -22025,7 +22025,7 @@ __metadata:
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@types/serve-handler": "npm:^6"
     playwright: "npm:1.65.0"
-    serve-handler: "npm:6.1.7"
+    serve-handler: "npm:6.1.8"
     webpack: "npm:5.108.3"
     webpack-dev-server: "npm:5.2.6"
   languageName: unknown
