@@ -2438,15 +2438,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fluentui/react-icons@npm:2.0.308":
-  version: 2.0.308
-  resolution: "@fluentui/react-icons@npm:2.0.308"
+"@fluentui/react-icons@npm:2.0.347":
+  version: 2.0.347
+  resolution: "@fluentui/react-icons@npm:2.0.347"
   dependencies:
-    "@griffel/react": "npm:^1.0.0"
+    "@griffel/react": "npm:^1.6.1"
     tslib: "npm:^2.1.0"
   peerDependencies:
-    react: ">=16.8.0 <19.0.0"
-  checksum: 10/3ba2cffea7417ae322407f88f7373b87a4efce2b62f159870238d6ddcc434a11a4fcf25b6ff37dc3a21b89a7a1af3acfafd3618d24e9abfc3cea971717c572f2
+    react: ">=16.8.0 <20.0.0"
+  checksum: 10/c851af5e886d5d2ef7690ee4d49563cb16cec5a24695f262f9bc4e1fa999d07fee96eb5818bf3c7dd595af1b834045aa90c87252234f3da5664cdc5aa5f3173b
   languageName: node
   linkType: hard
 
@@ -2531,38 +2531,38 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@griffel/core@npm:^1.21.3":
-  version: 1.21.3
-  resolution: "@griffel/core@npm:1.21.3"
+"@griffel/core@npm:^1.21.4":
+  version: 1.21.4
+  resolution: "@griffel/core@npm:1.21.4"
   dependencies:
     "@emotion/hash": "npm:^0.9.0"
-    "@griffel/style-types": "npm:^1.4.2"
+    "@griffel/style-types": "npm:^1.4.3"
     csstype: "npm:^3.2.3"
     rtl-css-js: "npm:^1.16.1"
     stylis: "npm:^4.4.0"
     tslib: "npm:^2.1.0"
-  checksum: 10/25c380665d78cc198866df8ee3b7311eae5202f2022f8036bc79c666041b4c2934f21bd45e80c3f2b38cbc06c27898c584196c2d2b50cfa673abef6753cc49fb
+  checksum: 10/2e6a898aa4c0bd75b3d6f52439a3611a0702cde0c3ab8bc1aa2d0b441a0121089e3d7feb2a26fd279bdf86b27d872e9a374a26ffd57f6c09c853f077f106218a
   languageName: node
   linkType: hard
 
-"@griffel/react@npm:^1.0.0":
-  version: 1.7.5
-  resolution: "@griffel/react@npm:1.7.5"
+"@griffel/react@npm:^1.6.1":
+  version: 1.7.8
+  resolution: "@griffel/react@npm:1.7.8"
   dependencies:
-    "@griffel/core": "npm:^1.21.3"
+    "@griffel/core": "npm:^1.21.4"
     tslib: "npm:^2.1.0"
   peerDependencies:
     react: ">=16.14.0 <20.0.0"
-  checksum: 10/6ad0b42b8df50b5a4d88bd792b0dd75922f7e93429a642dd7d9f17e0f55c3bd2c92958c247eb831d072d0e32ea93f5a8b64269090deb300d947e8e300550f16a
+  checksum: 10/ad98e299d7b597ce077ce9bb873ebaacd94f0b7b5f6ae5365c8b86bb03e507b4dc3a5da2478ad2e4e04aa24503051321240d8264c6c68508b205b1769f699ed6
   languageName: node
   linkType: hard
 
-"@griffel/style-types@npm:^1.4.2":
-  version: 1.4.2
-  resolution: "@griffel/style-types@npm:1.4.2"
+"@griffel/style-types@npm:^1.4.3":
+  version: 1.4.3
+  resolution: "@griffel/style-types@npm:1.4.3"
   dependencies:
     csstype: "npm:^3.2.3"
-  checksum: 10/c1f959dc668a45045d1f3c5fbeb19e75676114ec91d407c0e7e474d7abe1c82a8fe0e0e18a2585d4198029094723b851cb3c1aa5dce848c08062f453e153ce56
+  checksum: 10/96884809f503e5faf35c9e14d1f52f27ea132f11b19429869c13c63b04eaa60a8edcad69c03dbf3d8a2bccc362be789067f7af98e09a646806f4e2494bbdd1fd
   languageName: node
   linkType: hard
 
@@ -3608,7 +3608,7 @@ __metadata:
     "@emotion/cache": "npm:11.14.0"
     "@emotion/react": "npm:11.14.0"
     "@emotion/styled": "npm:11.14.1"
-    "@fluentui/react-icons": "npm:2.0.308"
+    "@fluentui/react-icons": "npm:2.0.347"
     "@foxglove/schemas": "npm:1.13.0"
     "@foxglove/ws-protocol": "npm:0.8.0"
     "@lichtblick/avl": "npm:1.0.0"
@@ -3852,7 +3852,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@lichtblick/suite-web@workspace:packages/suite-web"
   dependencies:
-    "@fluentui/react-icons": "npm:2.0.308"
+    "@fluentui/react-icons": "npm:2.0.347"
     "@lichtblick/log": "workspace:*"
     "@lichtblick/suite-base": "workspace:*"
     "@lichtblick/test-builders": "npm:1.0.1"
@@ -3900,7 +3900,7 @@ __metadata:
   dependencies:
     "@emotion/react": "npm:11.14.0"
     "@emotion/styled": "npm:11.14.1"
-    "@fluentui/react-icons": "npm:2.0.308"
+    "@fluentui/react-icons": "npm:2.0.347"
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@mui/icons-material": "npm:7.3.8"
     "@mui/lab": "npm:5.0.0-alpha.177"
