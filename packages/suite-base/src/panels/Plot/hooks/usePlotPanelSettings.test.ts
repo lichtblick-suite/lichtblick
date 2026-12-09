@@ -92,34 +92,28 @@ describe("handleUpdateAction", () => {
     );
   });
 
-  it("should update minXValue and maxXValue to undefined", () => {
-    const initialConfig = PlotBuilder.config({ paths: [] });
-    const input: HandleUpdateAction = {
-      draft: _.cloneDeep(initialConfig),
-      path: [BasicBuilder.string(), "followingViewWidth"],
-      value: BasicBuilder.string(),
-    };
-
-    handleUpdateAction(input);
-
-    expect(input.draft.minXValue).toBeUndefined();
-    expect(input.draft.maxXValue).toBeUndefined();
-  });
-
   it.each([
     "minXValue",
     "maxXValue",
-  ])("should update followingViewWidth when path is minXValue or maxXValue", (path1) => {
-    const initialConfig = PlotBuilder.config({ paths: [] });
+    "followingViewWidth",
+  ])("should keep the values of both time window modes when %s changes", (field) => {
+    const initialConfig = PlotBuilder.config({
+      followingViewWidth: 5,
+      minXValue: 1,
+      maxXValue: 2,
+      paths: [],
+    });
     const input: HandleUpdateAction = {
       draft: _.cloneDeep(initialConfig),
-      path: [BasicBuilder.string(), path1],
-      value: BasicBuilder.string(),
+      path: ["xAxis", field],
+      value: 3,
     };
 
     handleUpdateAction(input);
 
-    expect(input.draft.followingViewWidth).toBeUndefined();
+    expect(input.draft).toEqual(
+      expect.objectContaining({ followingViewWidth: 5, minXValue: 1, maxXValue: 2, [field]: 3 }),
+    );
   });
 });
 
