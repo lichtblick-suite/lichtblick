@@ -7,21 +7,19 @@ import { changeToEpochFormat } from "../../../../fixtures/change-to-epoch-format
 import { test, expect } from "../../../../fixtures/electron";
 import { loadFiles } from "../../../../fixtures/load-files";
 import { loadFromFilePicker } from "../../../../fixtures/load-from-file-picker";
-import {
-  DataSourceDialog,
-  LayoutManager,
-  Panels,
-  PlayerControls,
-  Sidebar,
-} from "../../../../page-objects";
+import { DataSourceDialog, LayoutManager, PlayerControls, Sidebar } from "../../../../page-objects";
 
 const MCAP_FILENAME = "example-2.mcap";
 const SERIES_PATH = "mouse.clientX";
 const RECORDING_START = 1740566235.448;
 const RECORDING_DURATION = 3.108;
 const RANGE_LAYOUT_FILENAME = "plot-range-layout.json";
+const RANGE_LAYOUT_PLOT_ID = "Plot!3vfh2k1";
 /** With the epoch time format, the playback bar shows the time hovered in a plot as a bare number. */
 const HOVERED_TIME_PATTERN = /^\d+\.\d{9}$/;
+
+// Building a Plot through its settings takes most of the default 30 s on CI runners
+test.describe.configure({ timeout: 90_000 });
 
 type TimeWindow = "Fixed" | "Sliding";
 type PlayheadPosition = "Center" | "Right";
@@ -341,7 +339,6 @@ test("should open a Plot saved with a range in seconds as a Fixed time window th
   const dialog = new DataSourceDialog(mainWindow);
   const sidebar = new Sidebar(mainWindow);
   const layout = new LayoutManager(mainWindow);
-  const panels = new Panels(mainWindow);
 
   // Given
   await dialog.close();
@@ -350,7 +347,10 @@ test("should open a Plot saved with a range in seconds as a Fixed time window th
 
   // When
   await layout.importLayout();
-  await panels.getWorkspacePanels().getByRole("button", { name: "Settings" }).click();
+  await mainWindow
+    .getByTestId(`panel-mouseenter-container ${RANGE_LAYOUT_PLOT_ID}`)
+    .getByRole("button", { name: "Settings" })
+    .click();
   await mainWindow.getByTestId("settings__nodeHeaderToggle__xAxis").click();
 
   // Then
