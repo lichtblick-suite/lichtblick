@@ -620,7 +620,7 @@ describe("RawRangeStore", () => {
       await collect(fullRead(store, "/a"));
 
       // Then: /a was evicted when /b exceeded the shrunk budget, so reading /a hits the source again
-      expect(messageIterator.mock.calls.length).toBe(passesBefore + 1);
+      expect(messageIterator.mock.calls).toHaveLength(passesBefore + 1);
     });
 
     it("should read straight from the source for a topic whose start was dropped", async () => {
