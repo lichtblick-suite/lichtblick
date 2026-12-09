@@ -365,16 +365,31 @@ export class RawRangeStore implements ISerializedIterableSource {
   }
 
   async #runPass(pass: Pass): Promise<void> {
-    let ended = false;
+    const state = { ended: false, first: true };
+    const paced: AsyncIterable<RawResult> = {
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          if (!state.first) {
+            await yieldIfBusy();
+          }
+          state.first = false;
+          if (pass.slots.size === 0) {
+            return { done: true, value: undefined };
+          }
+          const next = await pass.iterator.next();
+          if (next.done === true) {
+            state.ended = true;
+          }
+          return next;
+        },
+      }),
+    };
     try {
-      while (pass.slots.size > 0) {
-        const next = await pass.iterator.next();
-        if (next.done === true) {
-          ended = true;
+      for await (const result of paced) {
+        if (pass.slots.size === 0) {
           break;
         }
-        this.#store(pass, next.value);
-        await yieldIfBusy();
+        this.#store(pass, result);
       }
       for (const slot of pass.slots) {
         slot.entry.finish();
@@ -385,7 +400,7 @@ export class RawRangeStore implements ISerializedIterableSource {
       this.#failSlots(pass.slots, error);
     } finally {
       this.#passes.delete(pass);
-      if (!ended) {
+      if (!state.ended) {
         stopSourceIterator(pass.iterator);
       }
     }

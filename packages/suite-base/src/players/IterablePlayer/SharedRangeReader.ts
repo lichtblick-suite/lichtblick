@@ -110,7 +110,7 @@ class ReadGroup {
   readonly #onStart: () => void;
   readonly #readerByTopic = new Map<string, TopicReader>();
   #quietTimer: ReturnType<typeof setTimeout> | undefined;
-  #maxWaitTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #maxWaitTimer: ReturnType<typeof setTimeout>;
   #started = false;
   #sourceIterator: AsyncIterator<Result> | undefined;
 
@@ -329,29 +329,28 @@ class TopicReader {
   }
 
   async #next(): Promise<IteratorReturnResult<undefined> | IteratorYieldResult<Result>> {
-    for (;;) {
-      if (this.#closed) {
-        return { done: true, value: undefined };
-      }
-      const queued = this.#takeQueued();
-      if (queued != undefined) {
-        return { done: false, value: queued };
-      }
-      if (this.#ownIterator != undefined) {
-        return await this.#nextOwn(this.#ownIterator);
-      }
-      if (this.#error != undefined) {
-        this.close();
-        throw this.#error.value;
-      }
-      if (this.#finished) {
-        this.close();
-        return { done: true, value: undefined };
-      }
-      await new Promise<void>((resolve) => {
-        this.#wake = resolve;
-      });
+    if (this.#closed) {
+      return { done: true, value: undefined };
     }
+    const queued = this.#takeQueued();
+    if (queued != undefined) {
+      return { done: false, value: queued };
+    }
+    if (this.#ownIterator != undefined) {
+      return await this.#nextOwn(this.#ownIterator);
+    }
+    if (this.#error != undefined) {
+      this.close();
+      throw this.#error.value;
+    }
+    if (this.#finished) {
+      this.close();
+      return { done: true, value: undefined };
+    }
+    await new Promise<void>((resolve) => {
+      this.#wake = resolve;
+    });
+    return await this.#next();
   }
 
   /** Takes the next queued result, compacting the queue once most of it was handed out. */

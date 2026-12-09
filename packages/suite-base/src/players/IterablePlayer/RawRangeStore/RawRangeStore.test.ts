@@ -578,21 +578,20 @@ describe("RawRangeStore", () => {
       const reader = fullRead(store, "/a");
       await reader.next();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      let resolveNext!: (result: IteratorResult<RawResult>) => void;
-      const fallbackReturn = jest.fn(async () => {
-        resolveNext({ done: true, value: undefined });
-        return { done: true as const, value: undefined };
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      const fallbackIterator: AsyncIterableIterator<RawResult> = {
-        [Symbol.asyncIterator]() {
-          return this;
-        },
-        next: async () =>
-          await new Promise<IteratorResult<RawResult>>((resolve) => {
-            resolveNext = resolve;
-          }),
-        return: fallbackReturn,
-      };
+      const fallbackIterator = (async function* (): AsyncGenerator<RawResult> {
+        await gate;
+        yield* sixOnA.slice(1);
+      })();
+      const originalReturn = fallbackIterator.return.bind(fallbackIterator);
+      const fallbackReturn = jest.fn(async () => {
+        release();
+        return await originalReturn(undefined);
+      });
+      fallbackIterator.return = fallbackReturn;
       messageIterator.mockImplementationOnce(() => fallbackIterator);
       const pending = reader.next();
       await new Promise((resolve) => setTimeout(resolve, 0));
