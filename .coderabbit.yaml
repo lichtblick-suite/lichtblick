@@ -1,18 +1,16 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # CodeRabbit configuration for Lichtblick
 # https://docs.coderabbit.ai/guides/configure-coderabbit
 
 language: "en-US"
+# Max 250 characters. Detailed hot-path guidance lives in reviews.path_instructions.
+tone_instructions: >-
+  Focus on performance in hot paths (players, MessagePipeline, 3D/Plot
+  rendering, Workers, hot React components). Measure before you optimize: flag
+  only concrete, high-confidence impact; skip speculative micro-optimizations.
 
 reviews:
   profile: "chill"
-  tone_instructions: |
-    Pay special attention to performance in hot paths — players, MessagePipeline, 3D and Plot
-    rendering, Web Workers, and frequently re-rendering React components. Flag allocations in
-    render/tick loops, lost reference stability or missing memoization, main-thread work that
-    belongs in a Worker, and buffer copies that should be zero-copy transfers. Follow "measure
-    before you optimize": raise performance concerns only with concrete, high-confidence impact and
-    avoid speculative micro-optimizations.
-  request_changes_workflow: false
   high_level_summary: true
   high_level_summary_placeholder: "@coderabbitai summary"
   auto_title_placeholder: "@coderabbitai"
@@ -120,8 +118,10 @@ reviews:
     base_branches:
       - "develop"
       - "main"
-    labels: ["!dependabot"]
-    ignore_usernames: ["lichtblick-bot", "dependabot"] # ignore bot PRs
+    labels: [ "!dependabot" ]
+    ignore_usernames: [ "lichtblick-bot", "dependabot" ] # ignore bot PRs
+  auto_approvals:
+    enabled: false
 
 chat:
   auto_reply: true

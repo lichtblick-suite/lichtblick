@@ -4,7 +4,7 @@ This file helps AI coding agents work effectively in the Lichtblick monorepo.
 
 ## Quick Start
 
-- Use Node.js 20+.
+- Use Node.js 24+ (see `.nvmrc`).
 - Enable Corepack and install dependencies with Yarn 3.6.3:
 
 ```sh
