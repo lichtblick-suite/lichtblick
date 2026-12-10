@@ -3691,7 +3691,7 @@ __metadata:
     "@types/geojson": "npm:7946.0.16"
     "@types/gl-matrix": "npm:3.2.0"
     "@types/hammerjs": "npm:2.0.46"
-    "@types/leaflet": "npm:1.9.20"
+    "@types/leaflet": "npm:1.9.23"
     "@types/lichtblick__roslibjs": "workspace:*"
     "@types/memoize-weak": "workspace:*"
     "@types/moment-duration-format": "npm:2.2.7"
@@ -6632,12 +6632,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/leaflet@npm:1.9.20":
-  version: 1.9.20
-  resolution: "@types/leaflet@npm:1.9.20"
+"@types/leaflet@npm:1.9.23":
+  version: 1.9.23
+  resolution: "@types/leaflet@npm:1.9.23"
   dependencies:
     "@types/geojson": "npm:*"
-  checksum: 10/d0d2d907b47264ff3440f1bd27132892b21c43b6e94fe921568ae2c79b0b5648b61d069e2c302e972df786c0395008a62da140d45602fb30b3e5e6a5441be924
+  checksum: 10/0d4719651ab80c2b515a4f2c784aec54b531a1de45150302212e495fd3f4dc678d935d9e4f2b4dbd1951f222969871651befa8f7ae8d896a09c7b8e94051cc15
   languageName: node
   linkType: hard
 
