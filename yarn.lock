@@ -2493,16 +2493,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@foxglove/rosmsg-msgs-common@npm:^3.2.2":
-  version: 3.2.3
-  resolution: "@foxglove/rosmsg-msgs-common@npm:3.2.3"
-  dependencies:
-    "@foxglove/message-definition": "npm:0.5.0"
-    "@foxglove/rosmsg": "npm:^5.0.5"
-  checksum: 10/d737b7c6fc6ee400d460709f9540ddd7751ebdd8db6d0f50691fc143cf2bae305a5b56b35c9da5694d29aec609c3d192a24ece0cf1ecd0fed9f5ee7cafed5ec7
-  languageName: node
-  linkType: hard
-
 "@foxglove/rosmsg-msgs-common@npm:^3.3.0":
   version: 3.3.0
   resolution: "@foxglove/rosmsg-msgs-common@npm:3.3.0"
@@ -2523,7 +2513,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@foxglove/schemas@npm:2.3.1":
+"@foxglove/schemas@npm:2.3.1, @foxglove/schemas@npm:^2.1.0":
   version: 2.3.1
   resolution: "@foxglove/schemas@npm:2.3.1"
   dependencies:
@@ -2531,16 +2521,6 @@ __metadata:
     "@foxglove/rosmsg-msgs-common": "npm:^3.3.0"
     tslib: "npm:^2"
   checksum: 10/30364a43380f41e97a9bf80240b6c3848337ea0949219ac290490588f0c8aa888dd292e06095dcb90f2007cb4dc29849b3db0040eca38de5879b2cb9da4d8f72
-  languageName: node
-  linkType: hard
-
-"@foxglove/schemas@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "@foxglove/schemas@npm:2.1.0"
-  dependencies:
-    "@foxglove/rosmsg-msgs-common": "npm:^3.2.2"
-    tslib: "npm:^2"
-  checksum: 10/a081afe08d8ff8873a86a54055e3a5c74dad354ca7d029d34d60e7ddae755d3a475bdeb4ed066ca49491e8c6fc41e0ccbbb5191e11a390e175d8080282517440
   languageName: node
   linkType: hard
 
