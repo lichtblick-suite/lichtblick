@@ -75,7 +75,7 @@
     "@tanstack/react-table": "9.3.1",
     "@tanstack/react-virtual": "3.14.31",
     "@testing-library/jest-dom": "7.0.1",
-    "@testing-library/react": "16.0.0",
+    "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.5.2",
     "@types/base16": "^1.0.5",
     "@types/cytoscape": "^3.31.0",
