@@ -5457,14 +5457,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@playwright/test@npm:1.65.0":
-  version: 1.65.0
-  resolution: "@playwright/test@npm:1.65.0"
+"@playwright/test@npm:1.65.2":
+  version: 1.65.2
+  resolution: "@playwright/test@npm:1.65.2"
   dependencies:
-    playwright: "npm:1.65.0"
+    playwright: "npm:1.65.2"
   bin:
     playwright: cli.js
-  checksum: 10/12837b3c866d27b5aeed0f8f581fccba805377f581e97bcfe0cb2fe1d77236c6e7d52dd23c7607235e8e346d1b97821c38959b5c0dd0eab576596a13e1efe2cc
+  checksum: 10/11cdf6ae4068d5be0261ac5a685d25a6a2e9132768309169685738803da9daae5211dee0abb54a98454283fa5502e33f193378f02033d1a41dcbc29ad57e5445
   languageName: node
   linkType: hard
 
@@ -8847,7 +8847,7 @@ __metadata:
     "@lichtblick/suite-base": "workspace:*"
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@mcap/core": "npm:2.4.0"
-    "@playwright/test": "npm:1.65.0"
+    "@playwright/test": "npm:1.65.2"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
     "@testing-library/react": "npm:16.0.0"
     "@types/react": "npm:18.3.12"
@@ -15560,7 +15560,7 @@ __metadata:
     "@mui/material": "npm:7.2.0"
     "@octokit/rest": "npm:22.0.1"
     "@playwright/mcp": "npm:0.0.85"
-    "@playwright/test": "npm:1.65.0"
+    "@playwright/test": "npm:1.65.2"
     "@storybook/react-webpack5": "npm:10.6.10"
     "@types/babel__core": "npm:^7.20.3"
     "@types/babel__preset-env": "npm:^7.10.0"
@@ -17959,6 +17959,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"playwright-core@npm:1.65.2":
+  version: 1.65.2
+  resolution: "playwright-core@npm:1.65.2"
+  bin:
+    playwright-core: cli.js
+  checksum: 10/e48bdde4e248473231283b530ab90e95fd671e6e63a71676d73ec686aa92d9760ba21381beb84548079c264d836863f3a047df8d9604e716ba8f819a24f45b56
+  languageName: node
+  linkType: hard
+
 "playwright-core@npm:1.66.0-alpha-2026-11-09":
   version: 1.66.0-alpha-2026-11-09
   resolution: "playwright-core@npm:1.66.0-alpha-2026-11-09"
@@ -17976,6 +17985,17 @@ __metadata:
   bin:
     playwright: cli.js
   checksum: 10/bda489bad0809f61a874407244f0de7c38cefb8864148c6094f0f9dc2f808bbcbf4a8074cf7366d90890ff7e88786fc93965614dd63de3ab4594e5a6b0a39abd
+  languageName: node
+  linkType: hard
+
+"playwright@npm:1.65.2":
+  version: 1.65.2
+  resolution: "playwright@npm:1.65.2"
+  dependencies:
+    playwright-core: "npm:1.65.2"
+  bin:
+    playwright: cli.js
+  checksum: 10/b688daed233962af11b5f722f715330bb4db52cdfc6d9f5f760ce5614ca5adc0fa2663a4f122e3878859711d27cd59da51210907486f6c9db81379ec2eed3b8f
   languageName: node
   linkType: hard
 
