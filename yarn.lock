@@ -3687,7 +3687,7 @@ __metadata:
     "@testing-library/react": "npm:16.0.0"
     "@testing-library/user-event": "npm:14.5.2"
     "@types/base16": "npm:^1.0.5"
-    "@types/cytoscape": "npm:^3.21.9"
+    "@types/cytoscape": "npm:^3.31.0"
     "@types/geojson": "npm:7946.0.16"
     "@types/gl-matrix": "npm:3.2.0"
     "@types/hammerjs": "npm:2.0.46"
@@ -3723,7 +3723,7 @@ __metadata:
     chromatic: "npm:18.14.5"
     crypto-browserify: "npm:3.12.1"
     css-loader: "npm:6.8.1"
-    cytoscape: "npm:3.31.1"
+    cytoscape: "npm:3.35.0"
     cytoscape-dagre: "npm:2.5.0"
     dompurify: "npm:3.5.1"
     dotenv: "npm:17.2.2"
@@ -6281,10 +6281,12 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@types/cytoscape@npm:^3.21.9":
-  version: 3.21.9
-  resolution: "@types/cytoscape@npm:3.21.9"
-  checksum: 10/09b24a92014e35816b0ce3842b5ae4032af7907bff38e44573905e4fca6774ecd57167f29360b2b7c269dd1ba910b931002b5ecd94fd0b8485cd8757e1bd3bb6
+"@types/cytoscape@npm:^3.31.0":
+  version: 3.31.0
+  resolution: "@types/cytoscape@npm:3.31.0"
+  dependencies:
+    cytoscape: "npm:*"
+  checksum: 10/45eeb54c6e9bcdadff80396f0ac9955253e163390f9205ff944e7ceb5ac649c11cc8b950368923cb07823a6108cec9715b1bfe34bb9e3f665fba68dd9dcd3c05
   languageName: node
   linkType: hard
 
@@ -10225,10 +10227,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cytoscape@npm:3.31.1":
-  version: 3.31.1
-  resolution: "cytoscape@npm:3.31.1"
-  checksum: 10/1be5582146aad279e3880f6860171c98d2a0c22afed8cf173cf37f57061a92f2b74ed605e1221b22f6838d36478ce832eb6bcad761f993d30dd9bf9b9c01bc8a
+"cytoscape@npm:*, cytoscape@npm:3.35.0":
+  version: 3.35.0
+  resolution: "cytoscape@npm:3.35.0"
+  checksum: 10/0f20e61774b948660b812e0365c6eaa5fa32e067ffc2077f84713b63f294fb2ffb14fe3db8ebcbb6cd5e422472443668cf9b38fee96e3efd49833aa70983dac5
   languageName: node
   linkType: hard
 
