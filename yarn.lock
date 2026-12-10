@@ -3426,7 +3426,7 @@ __metadata:
   dependencies:
     "@lichtblick/log": "workspace:*"
     "@lichtblick/tsconfig": "npm:1.1.2"
-    "@testing-library/react": "npm:16.0.0"
+    "@testing-library/react": "npm:16.3.3"
     "@types/foxglove__web": "workspace:*"
     "@types/lodash-es": "npm:^4"
     lodash-es: "npm:4.18.1"
@@ -3684,7 +3684,7 @@ __metadata:
     "@tanstack/react-table": "npm:9.3.1"
     "@tanstack/react-virtual": "npm:3.14.31"
     "@testing-library/jest-dom": "npm:7.0.1"
-    "@testing-library/react": "npm:16.0.0"
+    "@testing-library/react": "npm:16.3.3"
     "@testing-library/user-event": "npm:14.5.2"
     "@types/base16": "npm:^1.0.5"
     "@types/cytoscape": "npm:^3.31.0"
@@ -3881,7 +3881,7 @@ __metadata:
     "@mui/material": "npm:7.2.0"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
     "@storybook/react-webpack5": "npm:10.6.10"
-    "@testing-library/react": "npm:16.0.0"
+    "@testing-library/react": "npm:16.3.3"
     clean-webpack-plugin: "npm:4.0.0"
     copy-webpack-plugin: "npm:14.0.0"
     html-webpack-plugin: "npm:5.6.8"
@@ -6069,23 +6069,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@testing-library/react@npm:16.0.0":
-  version: 16.0.0
-  resolution: "@testing-library/react@npm:16.0.0"
+"@testing-library/react@npm:16.3.3":
+  version: 16.3.3
+  resolution: "@testing-library/react@npm:16.3.3"
   dependencies:
     "@babel/runtime": "npm:^7.12.5"
   peerDependencies:
     "@testing-library/dom": ^10.0.0
-    "@types/react": ^18.0.0
-    "@types/react-dom": ^18.0.0
-    react: ^18.0.0
-    react-dom: ^18.0.0
+    "@types/react": ^18.0.0 || ^19.0.0
+    "@types/react-dom": ^18.0.0 || ^19.0.0
+    react: ^18.0.0 || ^19.0.0
+    react-dom: ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
     "@types/react-dom":
       optional: true
-  checksum: 10/b32894be94e31276138decfa6bcea69dfebc0c37cf91499ff6c878f41eb1154a43a7df6eb1e72e7bede78468af6cb67ca59e4acd3206b41f3ecdae2c6efdf67e
+  checksum: 10/c330e2d8158fd0f4b059cb1cd30f74265c6e80b204cf7245c9b2c4117582d6deb985d51edb62bd1b94e79ef48a2eaba4d002278d06caf725830a8b0f475e0118
   languageName: node
   linkType: hard
 
@@ -8849,7 +8849,7 @@ __metadata:
     "@mcap/core": "npm:2.4.0"
     "@playwright/test": "npm:1.65.2"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
-    "@testing-library/react": "npm:16.0.0"
+    "@testing-library/react": "npm:16.3.3"
     "@types/react": "npm:18.3.12"
     "@types/react-dom": "npm:18.3.0"
     chart.js: "npm:4.4.8"
