@@ -66,7 +66,9 @@ export default class LocalFileStorage implements Storage {
     options?: { encoding?: "utf8" },
   ): Promise<StorageContent | undefined> {
     const filePath = await this.#makeFilePath(datastore, key);
-    const result = await fs.readFile(filePath, options).catch((err: unknown) => {
+    const readPromise: Promise<string | Uint8Array> =
+      options?.encoding === "utf8" ? fs.readFile(filePath, "utf8") : fs.readFile(filePath);
+    const result = await readPromise.catch((err: unknown) => {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
         throw err;
       }

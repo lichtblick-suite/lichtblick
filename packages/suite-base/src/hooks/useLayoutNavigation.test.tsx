@@ -121,6 +121,17 @@ describe("useLayoutNavigation", () => {
       expect(dispatchMock).toHaveBeenCalledWith({ type: "select-id", id: layout.id });
     });
 
+    it("does not reload the current layout when it is selected again", async () => {
+      const { result, layout } = setup({ layoutProps: { id: currentLayoutId } });
+
+      await act(async () => {
+        await result.current.onSelectLayout(layout);
+      });
+
+      expect(setSelectedLayoutIdMock).not.toHaveBeenCalled();
+      expect(dispatchMock).toHaveBeenCalledWith({ type: "select-id", id: currentLayoutId });
+    });
+
     it("calls menuClose when provided", async () => {
       const menuClose = jest.fn();
       const { result, layout } = setup({ menuClose });

@@ -5,6 +5,7 @@ import {
   BasePlotPath,
   PlotConfig,
   PlotPath,
+  PlotTimeWindowMode,
   PlotXAxisVal,
 } from "@lichtblick/suite-base/panels/Plot/utils/config";
 import { TimestampMethod } from "@lichtblick/suite-base/util/time";
@@ -67,6 +68,7 @@ export default class PlotBuilder {
       showYAxisLabels: BasicBuilder.boolean(),
       sidebarDimension: BasicBuilder.number(),
       sidebarWidth: BasicBuilder.number(),
+      timeWindowMode: BasicBuilder.sample(["fixed", "sliding"] as PlotTimeWindowMode[]),
       xAxisPath: PlotBuilder.basePlotPath(),
       xAxisVal: BasicBuilder.sample([
         "timestamp",

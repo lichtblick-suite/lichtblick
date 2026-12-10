@@ -42,6 +42,7 @@
       "isSynced": true,
       "xAxisVal": "timestamp",
       "sidebarDimension": 240,
+      "timeWindowMode": "sliding",
       "followingViewWidth": 10
     }
   },
