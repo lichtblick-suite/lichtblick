@@ -14,6 +14,11 @@ updates:
       default-days: 7
       semver-major-days: 30
 
+    ignore:
+      # v4+ is ESM-only and cannot be required by the electron-builder afterPack hook (ts-node, CommonJS).
+      - dependency-name: "@actions/tool-cache"
+        versions: [">=4.0.0"]
+
     # Define groups of dependencies to be updated together
     # https://github.blog/changelog/2023-06-30-grouped-version-updates-for-dependabot-public-beta/
     groups:
