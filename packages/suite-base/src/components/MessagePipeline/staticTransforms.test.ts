@@ -83,6 +83,17 @@ describe("mergeStaticTransforms", () => {
     expect(mergeStaticTransforms(other, jig)).toBe(jig);
   });
 
+  it("should return the new message when a transforms entry is null or undefined", () => {
+    // GIVEN - a valid message and messages whose transforms entries are not objects
+    const jig = tfStatic([transform("base", "jig", 1)]);
+    const nullEntry: MessageEvent = { ...jig, message: { transforms: [null] } };
+    const undefinedEntry: MessageEvent = { ...jig, message: { transforms: [undefined] } };
+
+    // WHEN / THEN - no throw, the new message is returned unchanged
+    expect(mergeStaticTransforms(jig, nullEntry)).toBe(nullEntry);
+    expect(mergeStaticTransforms(undefinedEntry, jig)).toBe(jig);
+  });
+
   it("should keep the newer receive time and schema and add up the kept sizes when merging", () => {
     // GIVEN
     const jig = tfStatic([transform("base", "jig", 1)], 100);
