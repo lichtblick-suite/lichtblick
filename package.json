@@ -193,7 +193,7 @@
     "playwright": "1.65.2",
     "prettier": "3.10.2",
     "react-refresh": "0.19.0",
-    "rimraf": "6.0.1",
+    "rimraf": "6.1.4",
     "semver": "7.7.2",
     "storybook": "10.6.10",
     "ts-loader": "9.5.4",
