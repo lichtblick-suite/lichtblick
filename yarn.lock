@@ -15600,7 +15600,7 @@ __metadata:
     jest-environment-jsdom: "npm:30.5.2"
     license-checker: "npm:25.0.1"
     lint-staged: "npm:17.0.8"
-    playwright: "npm:1.65.0"
+    playwright: "npm:1.65.2"
     prettier: "npm:3.10.2"
     react-refresh: "npm:0.19.0"
     react-use: "npm:17.6.1"
@@ -17950,15 +17950,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.65.0":
-  version: 1.65.0
-  resolution: "playwright-core@npm:1.65.0"
-  bin:
-    playwright-core: cli.js
-  checksum: 10/77c76725d9c60a8fc67439e9fcb1ef075268aaf81dd5edc5321da777eb0f2103e8569f9efa55dd0adbd9c8c41ef97c956dd7263dc91c4233f29388cfa451dee3
-  languageName: node
-  linkType: hard
-
 "playwright-core@npm:1.65.2":
   version: 1.65.2
   resolution: "playwright-core@npm:1.65.2"
@@ -17974,17 +17965,6 @@ __metadata:
   bin:
     playwright-core: cli.js
   checksum: 10/966c1ca48217eb61ec2d12ed5faec15e2068147d23c177559b04a74c8ec56867823b0fbef1bbe723c2b91bf2a706bdedcfb09cf89f20c91200ee7850c0ff5f73
-  languageName: node
-  linkType: hard
-
-"playwright@npm:1.65.0":
-  version: 1.65.0
-  resolution: "playwright@npm:1.65.0"
-  dependencies:
-    playwright-core: "npm:1.65.0"
-  bin:
-    playwright: cli.js
-  checksum: 10/bda489bad0809f61a874407244f0de7c38cefb8864148c6094f0f9dc2f808bbcbf4a8074cf7366d90890ff7e88786fc93965614dd63de3ab4594e5a6b0a39abd
   languageName: node
   linkType: hard
 
@@ -22079,7 +22059,7 @@ __metadata:
     "@lichtblick/suite-web": "workspace:*"
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@types/serve-handler": "npm:^6"
-    playwright: "npm:1.65.0"
+    playwright: "npm:1.65.2"
     serve-handler: "npm:6.1.8"
     webpack: "npm:5.108.3"
     webpack-dev-server: "npm:5.2.6"
