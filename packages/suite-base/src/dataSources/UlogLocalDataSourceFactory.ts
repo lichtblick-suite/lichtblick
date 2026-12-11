@@ -46,6 +46,7 @@ class UlogLocalDataSourceFactory implements IDataSourceFactory {
       metricsCollector: args.metricsCollector,
       source,
       name: file.name,
+      fileCount: 1,
       sourceId: this.id,
     });
   }
