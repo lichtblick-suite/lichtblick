@@ -10,13 +10,15 @@ export function isStaticTransformTopic(topic: string): boolean {
   return topic === "/tf_static" || topic.endsWith("/tf_static");
 }
 
-function transformsOf(messageEvent: MessageEvent): readonly Transform[] | undefined {
+function transformsOf(messageEvent: MessageEvent): readonly unknown[] | undefined {
   const transforms = (messageEvent.message as { transforms?: unknown } | undefined)?.transforms;
-  return Array.isArray(transforms) ? (transforms as Transform[]) : undefined;
+  return Array.isArray(transforms) ? transforms : undefined;
 }
 
-function childFrameIds(transforms: readonly Transform[]): string[] | undefined {
-  const ids = transforms.map((t) => t.child_frame_id);
+function childFrameIds(transforms: readonly unknown[]): string[] | undefined {
+  const ids = transforms.map((t) =>
+    typeof t === "object" && t != undefined ? (t as Transform).child_frame_id : undefined,
+  );
   return ids.every((id): id is string => typeof id === "string") ? ids : undefined;
 }
 
