@@ -3840,7 +3840,7 @@ __metadata:
     builder-util: "npm:*"
     clean-webpack-plugin: "npm:4.0.0"
     dotenv: "npm:17.2.2"
-    electron: "npm:45.6.0"
+    electron: "npm:45.6.1"
     electron-builder: "npm:26.18.0"
     electron-devtools-installer: "npm:4.0.0"
     electron-squirrel-startup: "npm:1.0.1"
@@ -8854,7 +8854,7 @@ __metadata:
     "@types/react-dom": "npm:18.3.0"
     chart.js: "npm:4.4.8"
     clean-webpack-plugin: "npm:4.0.0"
-    electron: "npm:45.6.0"
+    electron: "npm:45.6.1"
     html-webpack-plugin: "npm:5.6.8"
     mathjs: "npm:15.2.0"
     react: "npm:18.3.1"
@@ -11158,9 +11158,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"electron@npm:45.6.0":
-  version: 45.6.0
-  resolution: "electron@npm:45.6.0"
+"electron@npm:45.6.1":
+  version: 45.6.1
+  resolution: "electron@npm:45.6.1"
   dependencies:
     "@electron-internal/extract-zip": "npm:^1.0.1"
     "@electron/get": "npm:^5.0.0"
@@ -11168,7 +11168,7 @@ __metadata:
   bin:
     electron: cli.js
     install-electron: install.js
-  checksum: 10/3a42a8ed8ab7782a1208f9e1efc2f31211237f4d93baced6ab3cead38b0da1535011f8631ed948207de688c811451cec4fda761a9d3a75faaadc2780bb82c041
+  checksum: 10/acda8270ecf10779a17dd625af502643fcf010820fb2be049a14e75ef3c64108839587d6951795d995b18113862a74011dd5f91c3bc834ae29be899c98a395c0
   languageName: node
   linkType: hard
 
@@ -15578,7 +15578,7 @@ __metadata:
     babel-plugin-transform-import-meta: "npm:3.1.0"
     cross-env: "npm:10.0.0"
     depcheck: "npm:1.4.7"
-    electron: "npm:45.6.0"
+    electron: "npm:45.6.1"
     electron-builder: "npm:26.18.0"
     eslint: "npm:9.38.0"
     eslint-config-prettier: "npm:9.1.0"
