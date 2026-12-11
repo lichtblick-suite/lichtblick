@@ -57,6 +57,11 @@ updates:
           - "monaco-editor"
           - "monaco-editor-webpack-plugin"
           - "react-monaco-editor"
+      playwright:
+        # Must stay on the same version: @playwright/test runs tests with its own playwright copy.
+        patterns:
+          - "playwright"
+          - "@playwright/test"
 
   - package-ecosystem: "github-actions"
     directory: "/"
