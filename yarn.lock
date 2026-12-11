@@ -3696,7 +3696,7 @@ __metadata:
     "@types/memoize-weak": "workspace:*"
     "@types/moment-duration-format": "npm:2.2.7"
     "@types/nearley": "npm:2.11.5"
-    "@types/ramda": "npm:0.29.4"
+    "@types/ramda": "npm:0.32.0"
     "@types/react": "npm:18.3.12"
     "@types/react-dom": "npm:18.3.0"
     "@types/react-hover-observer": "workspace:*"
@@ -6796,12 +6796,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/ramda@npm:0.29.4":
-  version: 0.29.4
-  resolution: "@types/ramda@npm:0.29.4"
+"@types/ramda@npm:0.32.0":
+  version: 0.32.0
+  resolution: "@types/ramda@npm:0.32.0"
   dependencies:
-    types-ramda: "npm:^0.29.4"
-  checksum: 10/ff373b32ed83f2b2287c05a1357224a0ee62e99b569b35f03059eb6657bb1190f0fc81e7c49c3f0c8897fbe8b7619848288096a91cf94ed574df971b91c71de3
+    types-ramda: "npm:^0.32.0"
+  checksum: 10/8752d68243fdc92ac284fea5877dca55867b01c859691651fe8526838c24148419218097a011bfd93a3743b420cd192661db3ef7a8bbbf82b8f7218a0e1cadda
   languageName: node
   linkType: hard
 
@@ -21286,12 +21286,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"types-ramda@npm:^0.29.4":
-  version: 0.29.10
-  resolution: "types-ramda@npm:0.29.10"
+"types-ramda@npm:^0.32.0":
+  version: 0.32.0
+  resolution: "types-ramda@npm:0.32.0"
   dependencies:
     ts-toolbelt: "npm:^9.6.0"
-  checksum: 10/7b63decbe8b37e4908d4e9177814fed9a096680436b94815072522ba3bf1751d9cf97b39983a6ba8e85d8b52666763e327ef016a1606ee2438c3c7a58723c166
+  checksum: 10/1e3122103db8557b258169fd9e714d504e74da5d7a78374aab6890f4a2e169bb47ffdc27e63ddaa1ec41e449f6dafecfc8a446e93ba7b1d22169a4c2980b53ff
   languageName: node
   linkType: hard
 
