@@ -63,6 +63,7 @@ class McapLocalDataSourceFactory implements IDataSourceFactory {
       metricsCollector: args.metricsCollector,
       source,
       name: mergeMultipleFileNames(files.map((file) => file.name)),
+      fileCount: files.length,
       sourceId: this.id,
       readAheadDuration: { sec: 120, nsec: 0 },
       // MCAP can carry foxglove.CompressedVideo. Some codecs (e.g. H.265) cannot decode a P/B-frame

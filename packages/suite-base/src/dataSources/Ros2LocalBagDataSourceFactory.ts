@@ -47,6 +47,7 @@ class Ros2LocalBagDataSourceFactory implements IDataSourceFactory {
       metricsCollector: args.metricsCollector,
       source,
       name,
+      fileCount: files.length,
       sourceId: this.id,
       readAheadDuration: { sec: 120, nsec: 0 },
     });

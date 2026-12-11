@@ -8,6 +8,7 @@
 import { ErrorCircle16Filled } from "@fluentui/react-icons";
 import { CircularProgress, IconButton } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import tinycolor from "tinycolor2";
 import { makeStyles } from "tss-react/mui";
 
 import {
@@ -61,6 +62,16 @@ const useStyles = makeStyles<void, "adornmentError">()((theme, _params, _classes
     maxWidth: "30vw",
     overflow: "hidden",
   },
+  fileCount: {
+    flex: "none",
+    fontSize: theme.typography.caption.fontSize,
+    lineHeight: 1.4,
+    padding: theme.spacing(0.125, 0.75),
+    borderRadius: 10,
+    backgroundColor: tinycolor(theme.palette.appBar.text).setAlpha(0.14).toRgbString(),
+    color: theme.palette.appBar.text,
+    fontVariantNumeric: "tabular-nums",
+  },
   iconButton: {
     padding: 0,
     position: "relative",
@@ -74,6 +85,7 @@ const useStyles = makeStyles<void, "adornmentError">()((theme, _params, _classes
 }));
 
 const selectPlayerName = (ctx: MessagePipelineContext) => ctx.playerState.name;
+const selectPlayerFileCount = (ctx: MessagePipelineContext) => ctx.playerState.fileCount;
 const selectPlayerPresence = (ctx: MessagePipelineContext) => ctx.playerState.presence;
 const selectPlayerAlerts = (ctx: MessagePipelineContext) => ctx.playerState.alerts;
 const selectSeek = (ctx: MessagePipelineContext) => ctx.seekPlayback;
@@ -83,6 +95,7 @@ export function DataSource(): React.JSX.Element {
   const { classes, cx } = useStyles();
 
   const playerName = useMessagePipeline(selectPlayerName);
+  const playerFileCount = useMessagePipeline(selectPlayerFileCount);
   const playerPresence = useMessagePipeline(selectPlayerPresence);
   const playerAlerts = useMessagePipeline(selectPlayerAlerts) ?? [];
   const seek = useMessagePipeline(selectSeek);
@@ -113,6 +126,11 @@ export function DataSource(): React.JSX.Element {
           <div className={classes.textTruncate}>
             <TextMiddleTruncate text={playerDisplayName ?? `<${t("unknown")}>`} />
           </div>
+          {playerFileCount != undefined && playerFileCount > 1 && (
+            <span className={classes.fileCount} data-testid="app-bar-file-count">
+              {t("fileCount", { count: playerFileCount })}
+            </span>
+          )}
           {isLiveConnection && (
             <>
               <span>/</span>
