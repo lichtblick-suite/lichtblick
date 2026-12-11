@@ -64,6 +64,9 @@ import {
   ISerializedIterableSource,
   IteratorResult,
 } from "./IIterableSource";
+import { RawRangeStore } from "./RawRangeStore/RawRangeStore";
+import { DEFAULT_MAX_STORE_BYTES } from "./RawRangeStore/constants";
+import { SharedRangeReader } from "./SharedRangeReader";
 import { coversFullRange } from "./coversFullRange";
 import { memoryMetricName } from "./memoryMetricName";
 
@@ -220,6 +223,8 @@ export class IterablePlayer implements Player {
   #blockLoadingProcess?: Promise<void>;
 
   #messageRangeSource?: IDeserializedIterableSource;
+  #sharedRangeReader?: SharedRangeReader;
+  #rawRangeStore?: RawRangeStore;
   #samplingEnabled: boolean = false;
 
   #queueEmitState: ReturnType<typeof debouncePromise>;
@@ -466,6 +471,16 @@ export class IterablePlayer implements Player {
     topic: string,
     options?: { start?: Time; end?: Time; abort?: AbortSignal },
   ): AsyncIterableIterator<Readonly<IteratorResult>> | undefined {
+    // Deserialized sources share full-range reads here; serialized ones in the RawRangeStore below
+    // the deserializer. Cancelling via return() stops a shared read, so it ignores the abort signal.
+    if (
+      this.#sharedRangeReader != undefined &&
+      options?.start == undefined &&
+      options?.end == undefined
+    ) {
+      return this.#sharedRangeReader.iterator(topic);
+    }
+
     const topicSelection = new Map([[topic, { topic }]]);
 
     return this.#messageRangeSource?.messageIterator({
@@ -698,8 +713,16 @@ export class IterablePlayer implements Player {
 
       if (this.#iterableSource.sourceType === "deserialized") {
         this.#messageRangeSource = this.#iterableSource;
+        this.#sharedRangeReader = new SharedRangeReader(this.#messageRangeSource);
       } else {
-        this.#messageRangeSource = new DeserializingIterableSource(this.#iterableSource);
+        this.#rawRangeStore = new RawRangeStore(this.#iterableSource, {
+          maxBytes: () =>
+            Math.min(
+              DEFAULT_MAX_STORE_BYTES,
+              Math.max(0, DEFAULT_CACHE_SIZE_BYTES - (this.#blockLoader?.currentBytes() ?? 0)),
+            ),
+        });
+        this.#messageRangeSource = new DeserializingIterableSource(this.#rawRangeStore);
         (this.#messageRangeSource as DeserializingIterableSource).initializeDeserializers(
           initResult,
         );
@@ -1339,6 +1362,8 @@ export class IterablePlayer implements Player {
     this.#onPlaybackEnded("close");
 
     try {
+      this.#sharedRangeReader?.close();
+      this.#rawRangeStore?.close();
       await this.#blockLoader?.stopLoading();
       await this.#blockLoadingProcess;
       await this.#bufferImpl.terminate();
