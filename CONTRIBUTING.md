@@ -452,7 +452,7 @@ The following checks run automatically on every PR:
 
 ## AI-Assisted Development
 
-The project uses **GitHub Copilot agent mode** (VS Code 1.99+) with project-specific agents and skills to accelerate development workflows. AI agents are configured via Markdown files in `.github/` and operate within clearly defined conventions.
+The project ships its AI skills, agents and SDD workflows as the **`lichtblick-dev` agent plugin**, which works in GitHub Copilot (VS Code, CLI and app), Claude Code, Codex, Cursor and other harnesses that read [Agent Skills](https://agentskills.io). The sources live in `ai/` and are published to [lichtblick-agent-plugins](https://github.com/lichtblick-suite/lichtblick-agent-plugins) at every release. If you change code that a skill describes, update the skill under `ai/skills/` in the same pull request and run `yarn ai:build` (see [ai/README.md](ai/README.md)).
 
 ### Available Agents
 
@@ -462,38 +462,43 @@ The project uses **GitHub Copilot agent mode** (VS Code 1.99+) with project-spec
 
 For the full agent catalog see [docs/ai-agents/README.md](docs/ai-agents/README.md).
 
-### SDD Workflow Prompts
+### SDD Workflow Skills
 
-Reusable prompts in `.github/prompts/` implement a Specify → Setup → Plan → Tasks → Implement cycle:
+Workflow skills, run as slash commands, implement a Specify → Setup → Plan → Tasks → Implement cycle:
 
-| Prompt                         | Purpose                                                   |
-| ------------------------------ | --------------------------------------------------------- |
-| `lb-feature-develop.prompt.md` | Feature development end-to-end                            |
-| `lb-bug-fix.prompt.md`         | Root-cause-driven bug fixes                               |
-| `lb-upstream-sync.prompt.md`   | Upstream merge with risk analysis                         |
-| `lb-feature-adopt.prompt.md`   | Adopt a specific upstream feature                         |
-| `lb-open-pr.prompt.md`         | Create a well-structured PR via `github` MCP (fork-aware) |
-| `lb-review-pr.prompt.md`       | Structured review integrating CodeRabbit                  |
+| Command                       | Purpose                                                 |
+| ----------------------------- | ------------------------------------------------------- |
+| `/lichtblick-feature-develop` | Feature development end-to-end                          |
+| `/lichtblick-bug-fix`         | Root-cause-driven bug fixes                             |
+| `/lichtblick-upstream-sync`   | Upstream merge with risk analysis                       |
+| `/lichtblick-feature-adopt`   | Adopt a specific upstream feature                       |
+| `/lichtblick-open-pr`         | Create a well-structured PR (fork-aware)                |
+| `/lichtblick-review-pr`       | Structured review integrating CodeRabbit                |
+| `/lichtblick-setup-worktree`  | Git worktree for parallel work or PR review             |
+| `/lichtblick-release`         | Release runbook and post-release verification           |
 
-> **Fork-aware PR creation:** The `open-pr` and SDD prompts auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` parameter (`owner:branch` for forks, `branch` for direct) is set automatically when calling `github/create_pull_request`.
+> **Fork-aware PR creation:** The `open-pr` and SDD workflows auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` value (`owner:branch` for forks, `branch` for direct) is used whether the PR is created through a GitHub MCP server or the `gh` CLI.
 
 ### MCP Servers
 
-Configured in `.mcp.json` at the repo root. Placing the config at the root makes it recognized by any MCP-compatible tool — VS Code Copilot, Claude Code, Cursor, and others. Two servers are available:
+Configured in `.mcp.json` at the repo root. Placing the config at the root makes it recognized by any MCP-compatible tool — VS Code Copilot, Claude Code, Cursor, and others. Two servers are available, and the `lichtblick-dev` plugin adds a third:
 
-| Server       | Purpose                                                                            |
-| ------------ | ---------------------------------------------------------------------------------- |
-| `github`     | Read/create GitHub Issues and PRs. Authenticated automatically via GitHub Copilot. |
-| `playwright` | Drive Chrome for web app exploration and E2E test scaffold generation.             |
+| Server            | Purpose                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `github`          | Read/create GitHub Issues and PRs. Authenticated automatically via GitHub Copilot.            |
+| `playwright`      | Drive Chrome for web app exploration and E2E test scaffold generation.                        |
+| `lichtblick-docs` | Lichtblick documentation and `@lichtblick/suite` API search (bundled in the plugin, pinned).  |
 
 ### Skills
 
-Skills are reusable domain knowledge files loaded by agents before performing tasks:
+Skills are reusable domain knowledge files that agents and models load when a task needs them. The testing ones are:
 
-| Skill                | Location                                     | Scope                                                                                     |
-| -------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `test-conventions`   | `.github/skills/test-conventions/SKILL.md`   | GWT pattern, quality rules, and test-writing workflow for all test types                  |
-| `e2e-playwright-mcp` | `.github/skills/e2e-playwright-mcp/SKILL.md` | E2E-specific: fixture reference, selector strategy, MCP usage, and source instrumentation |
+| Skill                           | Location                                              | Scope                                                                                     |
+| ------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `lichtblick-test-conventions`   | `ai/skills/lichtblick-test-conventions/SKILL.md`   | GWT pattern, quality rules, and test-writing workflow for all test types                  |
+| `lichtblick-e2e-playwright-mcp` | `ai/skills/lichtblick-e2e-playwright-mcp/SKILL.md` | E2E-specific: fixture reference, selector strategy, MCP usage, and source instrumentation |
+
+See [docs/ai-agents/README.md](docs/ai-agents/README.md) for all 39 skills.
 
 ### Global Context
 

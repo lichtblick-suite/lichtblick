@@ -21,6 +21,8 @@
   },
   "scripts": {
     "clean": "bash ci/clean-build.sh",
+    "ai:build": "ts-node ai/build.ts",
+    "ai:check": "ts-node ai/build.ts --check",
     "build:packages": "tsc --build --verbose packages/*/tsconfig.json packages/*/src/*/tsconfig.json",
     "desktop:build:dev": "webpack --mode development --progress --config desktop/webpack.config.ts",
     "desktop:build:prod": "webpack --mode production --progress --config desktop/webpack.config.ts",

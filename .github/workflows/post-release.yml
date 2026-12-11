@@ -35,6 +35,69 @@ jobs:
 
       - run: npm publish ./packages/suite
 
+  agent-plugins:
+    name: Publish agent plugins
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      # A manual run publishes the ref selected in "Use workflow from" (pick the release tag).
+      - name: Checkout ${{ github.event.release.tag_name || github.ref_name }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: corepack enable yarn
+
+      - name: Restore cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            .yarn/cache
+            **/node_modules
+          key: v5-${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
+          restore-keys: v5-${{ runner.os }}-yarn-
+
+      - run: yarn install --immutable
+
+      # Needs a token with contents:write on lichtblick-suite/lichtblick-agent-plugins.
+      - name: Checkout lichtblick-agent-plugins
+        uses: actions/checkout@v7
+        with:
+          repository: lichtblick-suite/lichtblick-agent-plugins
+          token: ${{ secrets.AGENT_PLUGINS_TOKEN || secrets.LICHTBLICK_GITHUB_TOKEN }}
+          path: .agent-plugins
+          fetch-depth: 0
+
+      - name: Generate the distribution
+        run: yarn ai:build --dist-only --force --out .agent-plugins
+
+      - name: Commit, tag and push
+        working-directory: .agent-plugins
+        run: |
+          VERSION=$(node -p "require('../package.json').version")
+          SOURCE=$(git -C .. rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "No changes for v$VERSION"
+          else
+            git commit -m "Release v$VERSION" -m "Generated from lichtblick-suite/lichtblick@$SOURCE"
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "Tag v$VERSION already exists"
+          else
+            git tag "v$VERSION"
+          fi
+          git push origin HEAD:main --tags
+
   docker:
     name: Publish to GHCR
     runs-on: ubuntu-latest
