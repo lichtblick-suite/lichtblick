@@ -3697,7 +3697,7 @@ __metadata:
     "@types/moment-duration-format": "npm:2.2.7"
     "@types/nearley": "npm:2.11.5"
     "@types/ramda": "npm:0.32.0"
-    "@types/react": "npm:18.3.12"
+    "@types/react": "npm:19.3.0"
     "@types/react-dom": "npm:18.3.0"
     "@types/react-hover-observer": "workspace:*"
     "@types/react-transition-group": "npm:^4.4.8"
@@ -3765,7 +3765,7 @@ __metadata:
     path-browserify: "npm:1.0.1"
     prettier: "npm:3.10.2"
     ramda: "npm:0.32.0"
-    react: "npm:18.3.1"
+    react: "npm:19.3.1"
     react-colorful: "npm:5.8.1"
     react-dnd: "npm:16.0.1"
     react-dnd-html5-backend: "npm:16.0.1"
@@ -3856,7 +3856,7 @@ __metadata:
     pngjs: "npm:7.0.0"
     quicklookjs: "npm:1.0.1"
     randomstring: "npm:1.3.1"
-    react: "npm:18.3.1"
+    react: "npm:19.3.1"
     react-dom: "npm:18.3.1"
     react-refresh-typescript: "npm:2.0.12"
     react-use: "npm:17.6.1"
@@ -3885,7 +3885,7 @@ __metadata:
     clean-webpack-plugin: "npm:4.0.0"
     copy-webpack-plugin: "npm:14.0.0"
     html-webpack-plugin: "npm:5.6.8"
-    react: "npm:18.3.1"
+    react: "npm:19.3.1"
     react-dom: "npm:18.3.1"
     tss-react: "npm:4.9.21"
     webpack: "npm:5.108.3"
@@ -3927,8 +3927,8 @@ __metadata:
     "@mui/material": "npm:7.2.0"
     "@mui/x-data-grid": "npm:6.18.7"
     "@storybook/react-webpack5": "npm:10.6.10"
-    "@types/react": "npm:18.3.12"
-    react: "npm:18.3.1"
+    "@types/react": "npm:19.3.0"
+    react: "npm:19.3.1"
   languageName: unknown
   linkType: soft
 
@@ -8841,14 +8841,14 @@ __metadata:
     "@playwright/test": "npm:1.65.2"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
     "@testing-library/react": "npm:16.3.3"
-    "@types/react": "npm:18.3.12"
+    "@types/react": "npm:19.3.0"
     "@types/react-dom": "npm:18.3.0"
     chart.js: "npm:4.4.8"
     clean-webpack-plugin: "npm:4.0.0"
     electron: "npm:45.6.1"
     html-webpack-plugin: "npm:5.6.8"
     mathjs: "npm:15.2.0"
-    react: "npm:18.3.1"
+    react: "npm:19.3.1"
     react-dom: "npm:18.3.1"
     react-mosaic-component: "npm:6.2.0"
     webpack: "npm:5.108.3"
@@ -18823,12 +18823,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react@npm:18.3.1":
-  version: 18.3.1
-  resolution: "react@npm:18.3.1"
-  dependencies:
-    loose-envify: "npm:^1.1.0"
-  checksum: 10/261137d3f3993eaa2368a83110466fc0e558bc2c7f7ae7ca52d94f03aac945f45146bd85e5f481044db1758a1dbb57879e2fcdd33924e2dde1bdc550ce73f7bf
+"react@npm:19.3.1":
+  version: 19.3.1
+  resolution: "react@npm:19.3.1"
+  checksum: 10/8305f553520125f1b202998d403bf5b69de732d3e9d6ac3d42c53eeabc1c612a4f2ee68f5f9d17277258fc880252b0d5073750317a5c8801c83d9a4382e4b322
   languageName: node
   linkType: hard
 
