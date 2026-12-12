@@ -27,6 +27,7 @@ const selectSessionSections = (catalog: ExtensionCatalog) => catalog.installedSe
 type SessionExtensionSlotProps = {
   slot: SessionSectionSlot;
   sourceFiles: readonly PlayerSourceFile[];
+  selectedFile?: PlayerSourceFile;
   startTime: Time | undefined;
   endTime: Time | undefined;
   profile: string | undefined;
@@ -98,7 +99,8 @@ function SessionExtensionSlotInner(
     }
   >,
 ): React.JSX.Element | ReactNull {
-  const { slot, sections, sourceFiles, startTime, endTime, profile, presence } = props;
+  const { slot, sections, sourceFiles, selectedFile, startTime, endTime, profile, presence } =
+    props;
   const theme = useTheme();
   const { selectSource } = usePlayerSelection();
 
@@ -132,13 +134,14 @@ function SessionExtensionSlotInner(
     () => ({
       colorScheme,
       sourceFiles,
+      selectedFile,
       startTime,
       endTime,
       profile,
       presence,
       openSession,
     }),
-    [colorScheme, endTime, openSession, presence, profile, sourceFiles, startTime],
+    [colorScheme, endTime, openSession, presence, profile, selectedFile, sourceFiles, startTime],
   );
 
   if (matchingSections.length === 0) {

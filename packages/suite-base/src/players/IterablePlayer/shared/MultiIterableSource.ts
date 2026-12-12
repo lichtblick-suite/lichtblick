@@ -316,6 +316,11 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
       validateAndAddNewDatatypes(resultInit, init);
       validateAndAddNewTopics(resultInit, init);
 
+      const perFileExtras = {
+        ...(init.mcapInfo != undefined && { mcapInfo: init.mcapInfo }),
+        ...(init.metadata != undefined && init.metadata.length > 0 && { metadata: init.metadata }),
+      };
+
       if (this.dataSource.type === "files") {
         const file = this.dataSource.files[i];
         const name = file instanceof File ? file.name : (init.name ?? `file-${i + 1}`);
@@ -326,6 +331,7 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
           startTime: init.start,
           endTime: init.end,
           status: "ready",
+          ...perFileExtras,
         });
       } else {
         const url = this.dataSource.urls[i] ?? "";
@@ -347,6 +353,7 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
           startTime: init.start,
           endTime: init.end,
           status: "ready",
+          ...perFileExtras,
         });
       }
     }

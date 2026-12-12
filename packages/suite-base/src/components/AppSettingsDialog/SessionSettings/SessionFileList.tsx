@@ -47,6 +47,7 @@ type SessionFileListProps = {
   fromInput: string;
   toInput: string;
   onResetZoom: () => void;
+  onInspectFile: (item: NormalizedSourceFile) => void;
   selection: SessionFileSelection;
   actions: SessionActions;
 };
@@ -76,6 +77,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
     fromInput,
     toInput,
     onResetZoom,
+    onInspectFile,
     selection,
     actions,
   } = props;
@@ -316,7 +318,13 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     <span />
                   )}
 
-                  <Stack gap={0.25} style={{ minWidth: 0 }}>
+                  <Stack
+                    gap={0.25}
+                    style={{ minWidth: 0, cursor: "pointer" }}
+                    onClick={() => {
+                      onInspectFile(item);
+                    }}
+                  >
                     <Stack direction="row" alignItems="center" gap={1}>
                       <div className={classes.fileName}>
                         <TextMiddleTruncate text={file.name} />
@@ -336,7 +344,14 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     </Stack>
 
                     {file.location != undefined && (
-                      <Stack direction="row" alignItems="center" gap={0.5}>
+                      <Stack
+                        direction="row"
+                        alignItems="center"
+                        gap={0.5}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                        }}
+                      >
                         <div className={classes.fileLocation}>
                           <TextMiddleTruncate text={file.location} />
                         </div>

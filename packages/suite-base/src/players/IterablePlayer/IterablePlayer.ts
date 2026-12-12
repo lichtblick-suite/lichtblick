@@ -653,6 +653,7 @@ export class IterablePlayer implements Player {
         metadata,
         sourceFiles: initSourceFiles,
         sizeBytes: initSizeBytes,
+        mcapInfo: initMcapInfo,
       } = initResult;
 
       // Prior to initialization, the seekTarget may have been set to an out-of-bounds value
@@ -683,6 +684,8 @@ export class IterablePlayer implements Player {
             ...file,
             ...(file.sizeBytes == undefined &&
               initSizeBytes != undefined && { sizeBytes: initSizeBytes }),
+            ...(initMcapInfo != undefined && { mcapInfo: initMcapInfo }),
+            ...(metadata != undefined && metadata.length > 0 && { metadata }),
             startTime: start,
             endTime: end,
             status: "ready",

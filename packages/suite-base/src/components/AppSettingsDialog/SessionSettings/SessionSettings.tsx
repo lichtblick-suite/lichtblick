@@ -16,6 +16,7 @@ import Stack from "@lichtblick/suite-base/components/Stack";
 import { PlayerPresence, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 
 import { SessionExtensionSlot } from "./SessionExtensionSlot";
+import { SessionFileDetailsDialog } from "./SessionFileDetailsDialog";
 import { SessionFileList, StatusFilter } from "./SessionFileList";
 import { useStyles } from "./SessionSettings.style";
 import { SessionSummaryCard } from "./SessionSummaryCard";
@@ -59,10 +60,12 @@ export function SessionSettings(): React.JSX.Element {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [inspectedFileId, setInspectedFileId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     setSearch("");
     setStatusFilter("all");
+    setInspectedFileId(undefined);
   }, [sourceFiles]);
 
   const sessionStartSec = startTime ? toSec(startTime) : 0;
@@ -141,6 +144,18 @@ export function SessionSettings(): React.JSX.Element {
   }, [filesInZoom, search, statusFilter]);
 
   const selection = useSessionFileSelection(filteredFiles, sourceFiles);
+
+  const inspectedItem = useMemo(() => {
+    if (inspectedFileId == undefined) {
+      return undefined;
+    }
+    for (const item of coverage.normalizedFiles) {
+      if (item.file.id === inspectedFileId) {
+        return item;
+      }
+    }
+    return undefined;
+  }, [coverage.normalizedFiles, inspectedFileId]);
 
   if (playerPresence === PlayerPresence.NOT_PRESENT) {
     return (
@@ -239,6 +254,9 @@ export function SessionSettings(): React.JSX.Element {
             fromInput={zoom.fromInput}
             toInput={zoom.toInput}
             onResetZoom={zoom.resetZoom}
+            onInspectFile={(item) => {
+              setInspectedFileId(item.file.id);
+            }}
             selection={selection}
             actions={actions}
           />
@@ -252,6 +270,21 @@ export function SessionSettings(): React.JSX.Element {
         endTime={slotEndTime}
         profile={playerProfile}
         presence={playerPresence}
+      />
+
+      <SessionFileDetailsDialog
+        item={inspectedItem}
+        sourceFiles={sourceFiles}
+        startTime={startTime}
+        endTime={endTime}
+        profile={playerProfile}
+        presence={playerPresence}
+        onClose={() => {
+          setInspectedFileId(undefined);
+        }}
+        onOpenInNewTab={(fileId) => {
+          actions.openAsNewSession(new Set([fileId]));
+        }}
       />
     </Stack>
   );
