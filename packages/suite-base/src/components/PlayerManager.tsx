@@ -59,6 +59,7 @@ import UserScriptPlayer from "@lichtblick/suite-base/players/UserScriptPlayer";
 import { Player } from "@lichtblick/suite-base/players/types";
 import { UserScripts } from "@lichtblick/suite-base/types/panels";
 import { mergeMultipleFileNames } from "@lichtblick/suite-base/util/mergeMultipleFileName";
+import { receiveTransferredSessionFiles } from "@lichtblick/suite-base/util/sessionTransfer";
 
 const log = Logger.getLogger(__filename);
 
@@ -162,6 +163,13 @@ export default function PlayerManager(
   const { enqueueSnackbar } = useSnackbar();
 
   const [selectedSource, setSelectedSource] = useState<IDataSourceFactory | undefined>();
+  const [selectedSourceArgs, setSelectedSourceArgs] = useState<DataSourceArgs | undefined>();
+
+  const clearSource = useCallback(() => {
+    setBasePlayer(undefined);
+    setSelectedSource(undefined);
+    setSelectedSourceArgs(undefined);
+  }, []);
 
   const selectSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
@@ -204,6 +212,7 @@ export default function PlayerManager(
               sourceMetadata: args.sourceMetadata,
             });
             setBasePlayer(newPlayer);
+            setSelectedSourceArgs(args);
 
             if (args.params?.url) {
               addRecent({
@@ -241,6 +250,7 @@ export default function PlayerManager(
               });
 
               setBasePlayer(newPlayer);
+              setSelectedSourceArgs({ type: "file", files: fileList });
               return;
             } else if (handles) {
               for (const handle of handles) {
@@ -267,6 +277,7 @@ export default function PlayerManager(
               });
 
               setBasePlayer(newPlayer);
+              setSelectedSourceArgs({ type: "file", files: filesHandled, handles });
               addRecent({
                 type: "file",
                 title: mergeMultipleFileNames(handles.map((h) => h.name)),
@@ -287,6 +298,13 @@ export default function PlayerManager(
     [playerSources, metricsCollector, enqueueSnackbar, isMounted, addRecent],
   );
 
+  // Accept local files transferred from another tab via "Open as new session"
+  useEffect(() => {
+    return receiveTransferredSessionFiles((sourceId, files) => {
+      void selectSource(sourceId, { type: "file", files });
+    });
+  }, [selectSource]);
+
   // Select a recent entry by id
   // necessary to pull out callback creation to avoid capturing the initial player in closure context
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -305,7 +323,9 @@ export default function PlayerManager(
   const value: PlayerSelection = {
     selectSource,
     selectRecent,
+    clearSource,
     selectedSource,
+    selectedSourceArgs,
     availableSources: playerSources,
     recentSources,
   };

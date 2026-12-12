@@ -103,9 +103,13 @@ export type DataSourceArgs = FileDataSourceArgs | ConnectionDataSourceArgs;
 export interface PlayerSelection {
   selectSource: (sourceId: string, args?: DataSourceArgs) => void;
   selectRecent: (recentId: string) => void;
+  clearSource?: () => void;
 
   /** Currently selected data source */
   selectedSource?: IDataSourceFactory;
+
+  /** Arguments used to initialize the currently selected data source */
+  selectedSourceArgs?: DataSourceArgs;
 
   /** List of available data sources */
   availableSources: readonly IDataSourceFactory[];
