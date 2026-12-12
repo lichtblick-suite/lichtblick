@@ -5,6 +5,7 @@ export type AppSettingsSectionKey = "documentation" | "legal";
 
 export type AppSettingsTab =
   | "general"
+  | "session"
   | "privacy"
   | "extensions"
   | "experimental-features"
