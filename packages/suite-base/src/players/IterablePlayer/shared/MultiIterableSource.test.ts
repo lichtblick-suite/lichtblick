@@ -1029,9 +1029,13 @@ describe("MultiIterableSource telemetry", () => {
         const end = idx === 0 ? end1 : end2;
         idx++;
         return {
-          initialize: jest
-            .fn()
-            .mockResolvedValue(InitializationSourceBuilder.initialization({ start, end })),
+          initialize: jest.fn().mockResolvedValue(
+            InitializationSourceBuilder.initialization({
+              start,
+              end,
+              sizeBytes: idx === 1 ? 1024 : 2048,
+            }),
+          ),
           messageIterator: jest.fn().mockResolvedValue({ done: true, value: undefined }),
           getBackfillMessages: jest.fn().mockResolvedValue([]),
           getStart: jest.fn().mockReturnValue(start),
@@ -1049,6 +1053,7 @@ describe("MultiIterableSource telemetry", () => {
           id: "url-0",
           name: "seg_01.mcap",
           location: url1,
+          sizeBytes: 1024,
           startTime: start1,
           endTime: end1,
           status: "ready",
@@ -1057,6 +1062,7 @@ describe("MultiIterableSource telemetry", () => {
           id: "url-1",
           name: "seg_02.mcap",
           location: url2,
+          sizeBytes: 2048,
           startTime: start2,
           endTime: end2,
           status: "ready",

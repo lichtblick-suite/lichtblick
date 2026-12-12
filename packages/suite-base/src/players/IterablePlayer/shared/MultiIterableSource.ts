@@ -343,6 +343,7 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
           id: `url-${i}`,
           name,
           location: url,
+          ...(init.sizeBytes != undefined && { sizeBytes: init.sizeBytes }),
           startTime: init.start,
           endTime: init.end,
           status: "ready",

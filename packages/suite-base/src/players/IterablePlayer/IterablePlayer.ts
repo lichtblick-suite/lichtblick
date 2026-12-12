@@ -652,6 +652,7 @@ export class IterablePlayer implements Player {
         name,
         metadata,
         sourceFiles: initSourceFiles,
+        sizeBytes: initSizeBytes,
       } = initResult;
 
       // Prior to initialization, the seekTarget may have been set to an out-of-bounds value
@@ -678,7 +679,14 @@ export class IterablePlayer implements Player {
       } else if (this.#sourceFiles) {
         const resolved: PlayerSourceFile[] = [];
         for (const file of this.#sourceFiles) {
-          resolved.push({ ...file, startTime: start, endTime: end, status: "ready" });
+          resolved.push({
+            ...file,
+            ...(file.sizeBytes == undefined &&
+              initSizeBytes != undefined && { sizeBytes: initSizeBytes }),
+            startTime: start,
+            endTime: end,
+            status: "ready",
+          });
         }
         this.#sourceFiles = Object.freeze(resolved);
       }

@@ -39,6 +39,9 @@ export type Initialization = {
 
   /** Per-file metadata collected during multi-file initialization. */
   sourceFiles?: readonly PlayerSourceFile[];
+
+  /** Byte size of this source when known (e.g. local File.size or remote Content-Length). */
+  sizeBytes?: number;
 };
 
 export type MessageIteratorArgs = {
