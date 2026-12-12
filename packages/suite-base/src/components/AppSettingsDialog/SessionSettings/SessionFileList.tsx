@@ -216,16 +216,18 @@ export function SessionFileList(props: SessionFileListProps): React.JSX.Element 
             >
               {t("sessionOpenAsNew")}
             </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<ContentCopyIcon fontSize="small" />}
-              onClick={() => {
-                actions.copyFileLinks(selection.selectedIds);
-              }}
-            >
-              {t("sessionCopyLinks")}
-            </Button>
+            {actions.canCopySessionLink && (
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<ContentCopyIcon fontSize="small" />}
+                onClick={() => {
+                  actions.copySessionLink(selection.selectedIds);
+                }}
+              >
+                {t("sessionCopySessionLink")}
+              </Button>
+            )}
             {actions.canMutateFiles && (
               <Button
                 size="small"

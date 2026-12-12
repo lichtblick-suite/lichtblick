@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import AddIcon from "@mui/icons-material/Add";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { Button, Chip, IconButton, Tooltip, Typography } from "@mui/material";
-import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
@@ -42,32 +40,9 @@ export function SessionSummaryCard(props: SessionSummaryCardProps): React.JSX.El
 
   const { t } = useTranslation("appSettings");
   const { classes, cx } = useStyles();
-  const fileInputRef = useRef<HTMLInputElement | ReactNull>(ReactNull);
-
-  const handleAddClick = () => {
-    if (actions.canAddLocalFiles) {
-      fileInputRef.current?.click();
-    } else {
-      actions.openDataSourceDialog();
-    }
-  };
 
   return (
     <div className={classes.summaryCard}>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept={actions.acceptedFileTypes}
-        style={{ display: "none" }}
-        onChange={(event) => {
-          if (event.target.files && event.target.files.length > 0) {
-            actions.addLocalFiles(event.target.files);
-          }
-          event.target.value = "";
-        }}
-      />
-
       <Stack
         direction="row"
         alignItems="center"
@@ -101,14 +76,6 @@ export function SessionSummaryCard(props: SessionSummaryCardProps): React.JSX.El
         </Stack>
 
         <Stack direction="row" alignItems="center" gap={0.75}>
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<AddIcon fontSize="small" />}
-            onClick={handleAddClick}
-          >
-            {t("sessionAddFiles")}
-          </Button>
           {actions.canReload && (
             <Tooltip title={t("sessionReload")}>
               <IconButton

@@ -134,7 +134,7 @@ describe("<SessionSettings />", () => {
     );
   });
 
-  it("opens selected remote files in a new browser tab and supports reload/close", () => {
+  it("opens selected remote files in a new browser tab and supports reload/close", async () => {
     // Given
     const openSpy = jest.spyOn(window, "open").mockImplementation(() => ReactNull);
     const selectSource = jest.fn();
@@ -200,6 +200,18 @@ describe("<SessionSettings />", () => {
     );
     expect(openSpy.mock.calls[0]?.[0]).toContain("a.mcap");
     expect(openSpy.mock.calls[0]?.[0]).toContain("b.mcap");
+
+    // When: user clicks "Copy session link"
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    fireEvent.click(screen.getByText("Copy session link"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("ds=remote-file"));
+    expect(writeText.mock.calls[0]?.[0]).toContain("a.mcap");
+    expect(writeText.mock.calls[0]?.[0]).toContain("b.mcap");
+    expect(await screen.findByText("Copied session link to clipboard (2)")).toBeTruthy();
 
     // When: user clicks Reload and Close
     fireEvent.click(screen.getByLabelText("Reload session"));

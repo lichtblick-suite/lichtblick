@@ -17,7 +17,7 @@ import {
   TimelineCoverage,
 } from "./utils/computeTimelineCoverage";
 
-const INDIVIDUAL_SEGMENT_THRESHOLD = 24;
+const INDIVIDUAL_SEGMENT_THRESHOLD = 40;
 
 type TimelineCoverageBarProps = {
   coverage: TimelineCoverage;
@@ -60,7 +60,7 @@ export function TimelineCoverageBar(props: TimelineCoverageBarProps): React.JSX.
   const { t } = useTranslation("appSettings");
   const { classes, cx, theme } = useStyles();
 
-  const showIndividual = zoom.isZoomed && filesInZoom.length <= INDIVIDUAL_SEGMENT_THRESHOLD;
+  const showIndividual = filesInZoom.length <= INDIVIDUAL_SEGMENT_THRESHOLD;
 
   const summaryParts = [`${t("sessionTimelineCoverage")} · ${coverage.coveragePercent}%`];
   if (coverage.gapSpans.length > 0) {
@@ -163,91 +163,101 @@ export function TimelineCoverageBar(props: TimelineCoverageBarProps): React.JSX.
       </Stack>
 
       <div
-        ref={zoom.timelineRef}
         className={classes.timelineTrack}
         onPointerDown={zoom.handlePointerDown}
         onPointerMove={zoom.handlePointerMove}
         onPointerUp={zoom.handlePointerUp}
         onDoubleClick={zoom.resetZoom}
       >
-        {coverage.gapSpans.map((span, idx) => {
-          const projected = zoom.projectSpan(span.start, span.end);
-          if (!projected) {
-            return undefined;
-          }
-          return (
-            <Tooltip key={`gap-${idx}`} title={span.label}>
-              <div
-                className={classes.timelineSegmentGap}
-                style={{
-                  left: `${projected.left}%`,
-                  width: `${Math.max(projected.width, 0.8)}%`,
-                }}
-              >
-                {projected.width >= 7 ? t("sessionNoData") : undefined}
-              </div>
-            </Tooltip>
-          );
-        })}
-
-        {showIndividual ? (
-          filesInZoom.map((item) => {
-            const projected = zoom.projectSpan(item.normStart, item.normEnd);
+        <div ref={zoom.timelineRef} className={classes.timelineTrackInner}>
+          {coverage.gapSpans.map((span, idx) => {
+            const projected = zoom.projectSpan(span.start, span.end);
             if (!projected) {
               return undefined;
             }
             return (
-              <Tooltip
-                key={item.file.id}
-                title={`${item.file.name} (${item.startLabel} → ${item.endLabel})`}
-              >
+              <Tooltip key={`gap-${idx}`} title={span.label}>
                 <div
-                  className={cx(classes.timelineSegment, classes.timelineSegmentIndividual, {
-                    [classes.timelineSegmentError]: item.file.status === "error",
-                  })}
+                  className={classes.timelineSegmentGap}
                   style={{
                     left: `${projected.left}%`,
-                    width: `${Math.max(projected.width, 1.5)}%`,
+                    width: `${Math.max(projected.width, 0.8)}%`,
                   }}
-                />
+                >
+                  {projected.width >= 7 ? t("sessionNoData") : undefined}
+                </div>
               </Tooltip>
             );
-          })
-        ) : (
-          <>
-            {renderMergedSpans(
-              coverage.coveredSpans,
-              classes.timelineSegment,
-              0.5,
-              "cov",
-              zoom.projectSpan,
-            )}
-            {renderMergedSpans(
-              coverage.overlapSpans,
-              classes.timelineSegmentOverlap,
-              0.5,
-              "ovl",
-              zoom.projectSpan,
-            )}
-            {renderMergedSpans(
-              coverage.errorSpans,
-              classes.timelineSegmentError,
-              0.6,
-              "err",
-              zoom.projectSpan,
-            )}
-          </>
-        )}
+          })}
 
-        {zoom.brushRange && (
-          <div
-            className={classes.brushSelection}
-            style={{
-              left: `${Math.min(zoom.brushRange[0], zoom.brushRange[1]) * 100}%`,
-              width: `${Math.abs(zoom.brushRange[1] - zoom.brushRange[0]) * 100}%`,
-            }}
-          />
-        )}
+          {showIndividual ? (
+            <>
+              {filesInZoom.map((item) => {
+                const projected = zoom.projectSpan(item.normStart, item.normEnd);
+                if (!projected) {
+                  return undefined;
+                }
+                return (
+                  <Tooltip
+                    key={item.file.id}
+                    title={`${item.file.name} (${item.startLabel} → ${item.endLabel})`}
+                  >
+                    <div
+                      className={cx(classes.timelineSegment, classes.timelineSegmentIndividual, {
+                        [classes.timelineSegmentError]: item.file.status === "error",
+                      })}
+                      style={{
+                        left: `${projected.left}%`,
+                        width: `${Math.max(projected.width, 1.5)}%`,
+                      }}
+                    />
+                  </Tooltip>
+                );
+              })}
+              {renderMergedSpans(
+                coverage.overlapSpans,
+                classes.timelineSegmentOverlap,
+                0.5,
+                "ovl",
+                zoom.projectSpan,
+              )}
+            </>
+          ) : (
+            <>
+              {renderMergedSpans(
+                coverage.coveredSpans,
+                classes.timelineSegment,
+                0.5,
+                "cov",
+                zoom.projectSpan,
+              )}
+              {renderMergedSpans(
+                coverage.overlapSpans,
+                classes.timelineSegmentOverlap,
+                0.5,
+                "ovl",
+                zoom.projectSpan,
+              )}
+              {renderMergedSpans(
+                coverage.errorSpans,
+                classes.timelineSegmentError,
+                0.6,
+                "err",
+                zoom.projectSpan,
+              )}
+            </>
+          )}
+
+          {zoom.brushRange && (
+            <div
+              className={classes.brushSelection}
+              style={{
+                left: `${Math.min(zoom.brushRange[0], zoom.brushRange[1]) * 100}%`,
+                width: `${Math.abs(zoom.brushRange[1] - zoom.brushRange[0]) * 100}%`,
+              }}
+            />
+          )}
+        </div>
       </div>
 
       <Stack
@@ -279,7 +289,7 @@ export function TimelineCoverageBar(props: TimelineCoverageBarProps): React.JSX.
               {t("sessionNoDataGap")}
             </Typography>
           )}
-          {!showIndividual && coverage.overlapSpans.length > 0 && (
+          {coverage.overlapSpans.length > 0 && (
             <Typography variant="caption" color="text.secondary">
               <span
                 className={classes.legendDot}

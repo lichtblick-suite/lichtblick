@@ -13,14 +13,12 @@ import { openLocalFilesInNewTab } from "@lichtblick/suite-base/util/sessionTrans
 
 export type SessionActions = {
   canMutateFiles: boolean;
-  canAddLocalFiles: boolean;
-  acceptedFileTypes: string | undefined;
+  canCopySessionLink: boolean;
   canReload: boolean;
   canClose: boolean;
-  addLocalFiles: (added: FileList | readonly File[]) => void;
   removeFileIds: (ids: ReadonlySet<string>) => void;
   openAsNewSession: (ids: ReadonlySet<string>) => void;
-  copyFileLinks: (ids: ReadonlySet<string>) => void;
+  copySessionLink: (ids: ReadonlySet<string>) => void;
   reloadSession: () => void;
   closeSession: () => void;
   openDataSourceDialog: () => void;
@@ -33,6 +31,19 @@ function parseIndexFromId(id: string): number | undefined {
   }
   const num = Number(id.slice(dash + 1));
   return Number.isInteger(num) && num >= 0 ? num : undefined;
+}
+
+function collectSelectedRemoteUrls(
+  sourceFiles: readonly PlayerSourceFile[],
+  ids: ReadonlySet<string>,
+): string[] {
+  const remoteUrls: string[] = [];
+  for (const file of sourceFiles) {
+    if (ids.has(file.id) && file.location != undefined && /^https?:\/\//i.test(file.location)) {
+      remoteUrls.push(file.location);
+    }
+  }
+  return remoteUrls;
 }
 
 export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): SessionActions {
@@ -52,24 +63,9 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
     selectedSourceArgs.params?.url != undefined;
 
   const canMutateFiles = isLocalFileSession || isRemoteUrlSession;
-  const canAddLocalFiles = isLocalFileSession && selectedSource.supportsMultiFile === true;
-  const acceptedFileTypes = selectedSource?.supportedFileTypes?.join(",");
+  const canCopySessionLink = isRemoteUrlSession;
   const canReload = selectedSource != undefined && selectedSourceArgs != undefined;
   const canClose = clearSource != undefined;
-
-  const addLocalFiles = useCallback(
-    (added: FileList | readonly File[]) => {
-      if (!selectedSource || selectedSourceArgs?.type !== "file" || !selectedSourceArgs.files) {
-        return;
-      }
-      const merged: File[] = [...selectedSourceArgs.files];
-      for (const file of Array.from(added)) {
-        merged.push(file);
-      }
-      selectSource(selectedSource.id, { type: "file", files: merged });
-    },
-    [selectSource, selectedSource, selectedSourceArgs],
-  );
 
   const removeFileIds = useCallback(
     (ids: ReadonlySet<string>) => {
@@ -117,13 +113,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
       if (ids.size === 0) {
         return;
       }
-      // Prefer opening a new browser tab via deep-link URL when selected files have remote URLs.
-      const remoteUrls: string[] = [];
-      for (const file of sourceFiles) {
-        if (ids.has(file.id) && file.location != undefined && /^https?:\/\//i.test(file.location)) {
-          remoteUrls.push(file.location);
-        }
-      }
+      const remoteUrls = collectSelectedRemoteUrls(sourceFiles, ids);
       if (remoteUrls.length > 0) {
         const nextUrl = updateAppURLState(new URL(window.location.href), {
           ds: selectedSource?.id ?? "remote-file",
@@ -157,23 +147,23 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
     [enqueueSnackbar, selectedSource, selectedSourceArgs, sourceFiles, t],
   );
 
-  const copyFileLinks = useCallback(
+  const copySessionLink = useCallback(
     (ids: ReadonlySet<string>) => {
-      const links: string[] = [];
-      for (const file of sourceFiles) {
-        if (ids.has(file.id)) {
-          links.push(file.location ?? file.name);
-        }
-      }
-      if (links.length === 0) {
+      const remoteUrls = collectSelectedRemoteUrls(sourceFiles, ids);
+      if (remoteUrls.length === 0) {
         return;
       }
-      void navigator.clipboard.writeText(links.join("\n")).then(
+      const sessionUrl = updateAppURLState(new URL(window.location.href), {
+        ds: selectedSource?.id ?? "remote-file",
+        dsParamsArray: { urls: remoteUrls },
+        time: undefined,
+      });
+      void navigator.clipboard.writeText(sessionUrl.href).then(
         () => {
           enqueueSnackbar(
-            links.length === 1
-              ? t("sessionCopiedOneLink")
-              : `${t("sessionCopiedLinks")} (${links.length})`,
+            remoteUrls.length === 1
+              ? t("sessionCopiedSessionLink")
+              : `${t("sessionCopiedSessionLink")} (${remoteUrls.length})`,
             { variant: "success" },
           );
         },
@@ -182,7 +172,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
         },
       );
     },
-    [enqueueSnackbar, sourceFiles, t],
+    [enqueueSnackbar, selectedSource, sourceFiles, t],
   );
 
   const reloadSession = useCallback(() => {
@@ -202,14 +192,12 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
 
   return {
     canMutateFiles,
-    canAddLocalFiles,
-    acceptedFileTypes,
+    canCopySessionLink,
     canReload,
     canClose,
-    addLocalFiles,
     removeFileIds,
     openAsNewSession,
-    copyFileLinks,
+    copySessionLink,
     reloadSession,
     closeSession,
     openDataSourceDialog,
