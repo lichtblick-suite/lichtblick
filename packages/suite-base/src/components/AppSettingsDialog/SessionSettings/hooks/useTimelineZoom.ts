@@ -10,7 +10,7 @@ import {
 } from "../utils/computeTimelineCoverage";
 
 export type TimelineZoomState = {
-  timelineRef: React.RefObject<HTMLDivElement | ReactNull>;
+  timelineRef: React.RefObject<HTMLDivElement>;
   zoomStart: number;
   zoomEnd: number;
   isZoomed: boolean;
@@ -36,7 +36,7 @@ export function useTimelineZoom(
   const sessionSpanSec = Math.max(0, sessionEndSec - sessionStartSec);
   const [zoomRange, setZoomRange] = useState<[number, number]>([0, 1]);
   const [brushRange, setBrushRange] = useState<[number, number] | undefined>(undefined);
-  const timelineRef = useRef<HTMLDivElement | ReactNull>(ReactNull);
+  const timelineRef = useRef<HTMLDivElement>(ReactNull);
 
   const [zoomStart, zoomEnd] = zoomRange;
   const isZoomed = zoomStart > 0.0001 || zoomEnd < 0.9999;
