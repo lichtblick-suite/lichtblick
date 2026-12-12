@@ -125,10 +125,12 @@ export const useStyles = makeStyles()((theme) => ({
     position: "absolute",
     top: 0,
     bottom: 0,
-    backgroundColor: theme.palette.primary.main,
-    opacity: 0.28,
-    borderLeft: `1px solid ${theme.palette.primary.main}`,
-    borderRight: `1px solid ${theme.palette.primary.main}`,
+    zIndex: 2,
+    backgroundColor:
+      theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.28)" : "rgba(0, 0, 0, 0.2)",
+    borderLeft: `2px solid ${theme.palette.text.primary}`,
+    borderRight: `2px solid ${theme.palette.text.primary}`,
+    boxSizing: "border-box",
     pointerEvents: "none",
   },
   legendDot: {
