@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createStore } from "zustand";
 
 import MockMessagePipelineProvider, {
   MockMessagePipelineProps,
@@ -11,6 +12,11 @@ import MockMessagePipelineProvider, {
 import MultiProvider from "@lichtblick/suite-base/components/MultiProvider";
 import StudioToastProvider from "@lichtblick/suite-base/components/StudioToastProvider";
 import AppConfigurationContext from "@lichtblick/suite-base/context/AppConfigurationContext";
+import {
+  ExtensionCatalog,
+  ExtensionCatalogContext,
+  RegisteredSessionSection,
+} from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import PlayerSelectionContext, {
   PlayerSelection,
 } from "@lichtblick/suite-base/context/PlayerSelectionContext";
@@ -25,6 +31,7 @@ import { SessionSettings } from "./index";
 function renderSessionSettings(
   props: MockMessagePipelineProps = {},
   playerSelection?: Partial<PlayerSelection>,
+  sessionSections?: RegisteredSessionSection[],
 ) {
   const appConfiguration = makeMockAppConfiguration();
   const selectionValue: PlayerSelection = {
@@ -35,12 +42,21 @@ function renderSessionSettings(
     recentSources: [],
     ...playerSelection,
   };
+  const catalogStore = sessionSections
+    ? createStore<ExtensionCatalog>(
+        () =>
+          ({
+            installedSessionSections: sessionSections,
+          }) as unknown as ExtensionCatalog,
+      )
+    : undefined;
   const providers = [
     /* eslint-disable react/jsx-key */
     <WorkspaceContextProvider />,
     <AppConfigurationContext.Provider value={appConfiguration} />,
     <StudioToastProvider />,
     <PlayerSelectionContext.Provider value={selectionValue} />,
+    ...(catalogStore ? [<ExtensionCatalogContext.Provider value={catalogStore} />] : []),
     <MockMessagePipelineProvider {...props} />,
     <ThemeProvider isDark />,
     /* eslint-enable react/jsx-key */
@@ -336,5 +352,68 @@ describe("<SessionSettings />", () => {
     if (originalClientHeight) {
       Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
     }
+  });
+
+  it("mounts registered .foxe session sections and isolates throwing extensions", () => {
+    // Given
+    const cleanup = jest.fn();
+    const selectSource = jest.fn();
+    const sections: RegisteredSessionSection[] = [
+      {
+        extensionId: "corp.fleet",
+        extensionName: "corp.fleet",
+        registration: {
+          id: "fleet-card",
+          slot: "content",
+          initSection: (ctx) => {
+            const btn = document.createElement("button");
+            btn.textContent = `Fleet (${ctx.sourceFiles.length}, ${ctx.colorScheme})`;
+            btn.onclick = () => {
+              ctx.openSession({ urls: ["https://internal.example/run.mcap"] });
+            };
+            ctx.element.appendChild(btn);
+            return cleanup;
+          },
+        },
+      },
+      {
+        extensionId: "corp.broken",
+        extensionName: "corp.broken",
+        registration: {
+          id: "broken-card",
+          slot: "summary",
+          initSection: () => {
+            throw new Error("boom");
+          },
+        },
+      },
+    ];
+
+    // When
+    const { unmount } = renderSessionSettings(
+      {
+        name: "a.mcap",
+        fileCount: 1,
+        sourceFiles: [{ id: "file-0", name: "a.mcap", format: "MCAP", status: "ready" }],
+        presence: PlayerPresence.PRESENT,
+        seekPlayback: jest.fn(),
+      },
+      { selectSource },
+      sections,
+    );
+
+    // Then: healthy extension mounts & works while throwing extension is isolated by ErrorBoundary
+    const extBtn = screen.getByText("Fleet (1, dark)");
+    fireEvent.click(extBtn);
+    expect(selectSource).toHaveBeenCalledWith("remote-file", {
+      type: "connection",
+      params: { url: "https://internal.example/run.mcap" },
+    });
+    expect(screen.getByTestId("session-settings")).toBeTruthy();
+
+    // Cleanup runs on unmount
+    unmount();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    (console.error as jest.Mock).mockClear();
   });
 });

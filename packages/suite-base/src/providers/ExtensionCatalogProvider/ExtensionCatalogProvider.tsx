@@ -152,6 +152,7 @@ function createExtensionRegistryStore(
         panels,
         topicAliasFunctions,
         cameraModels,
+        sessionSections = [],
       }: ContributionPoints,
     ) => {
       set((state) => ({
@@ -170,6 +171,7 @@ function createExtensionRegistryStore(
           ...state.installedCameraModels,
           ...Array.from(cameraModels.entries()),
         ]),
+        installedSessionSections: [...state.installedSessionSections, ...sessionSections],
       }));
     };
 
@@ -185,8 +187,14 @@ function createExtensionRegistryStore(
       try {
         installedExtensions.push(extension);
 
-        const { messageConverters, panelSettings, panels, topicAliasFunctions, cameraModels } =
-          contributionPoints;
+        const {
+          messageConverters,
+          panelSettings,
+          panels,
+          topicAliasFunctions,
+          cameraModels,
+          sessionSections,
+        } = contributionPoints;
         const unwrappedExtensionSource = await loadSingleExtension(
           extension,
           loader,
@@ -198,6 +206,9 @@ function createExtensionRegistryStore(
         _.merge(panelSettings, newContributionPoints.panelSettings);
         messageConverters.push(...newContributionPoints.messageConverters);
         topicAliasFunctions.push(...newContributionPoints.topicAliasFunctions);
+        if (sessionSections && newContributionPoints.sessionSections) {
+          sessionSections.push(...newContributionPoints.sessionSections);
+        }
 
         for (const [name, builder] of newContributionPoints.cameraModels) {
           if (cameraModels.has(name)) {
@@ -250,6 +261,7 @@ function createExtensionRegistryStore(
         panelSettings: {},
         topicAliasFunctions: [],
         cameraModels: new Map(),
+        sessionSections: [],
       };
 
       const processLoader = async (loader: IExtensionLoader) => {
@@ -281,6 +293,7 @@ function createExtensionRegistryStore(
         installedMessageConverters: contributionPoints.messageConverters,
         installedTopicAliasFunctions: contributionPoints.topicAliasFunctions,
         installedCameraModels: contributionPoints.cameraModels,
+        installedSessionSections: contributionPoints.sessionSections ?? [],
         panelSettings: contributionPoints.panelSettings,
       });
     };
@@ -339,6 +352,7 @@ function createExtensionRegistryStore(
       installedPanels: {},
       installedTopicAliasFunctions: [],
       installedCameraModels: new Map(),
+      installedSessionSections: [],
       loadedExtensions: new Set<string>(),
       panelSettings: _.merge(
         {},

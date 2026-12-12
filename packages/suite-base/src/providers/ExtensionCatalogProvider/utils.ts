@@ -104,6 +104,7 @@ export function removeExtensionData({
     | "installedMessageConverters"
     | "installedTopicAliasFunctions"
     | "installedCameraModels"
+    | "installedSessionSections"
   >;
 }): Pick<
   ExtensionCatalog,
@@ -112,6 +113,7 @@ export function removeExtensionData({
   | "installedMessageConverters"
   | "installedTopicAliasFunctions"
   | "installedCameraModels"
+  | "installedSessionSections"
 > {
   const {
     installedExtensions,
@@ -119,6 +121,7 @@ export function removeExtensionData({
     installedMessageConverters,
     installedTopicAliasFunctions,
     installedCameraModels,
+    installedSessionSections,
   } = state;
 
   const remainingExtensions = installedExtensions?.filter(
@@ -141,6 +144,9 @@ export function removeExtensionData({
     installedCameraModels: stillInstalledElsewhere
       ? installedCameraModels
       : new Map([...installedCameraModels].filter(([, { extensionId }]) => extensionId !== id)),
+    installedSessionSections: stillInstalledElsewhere
+      ? installedSessionSections
+      : installedSessionSections.filter(({ extensionId }) => extensionId !== id),
   };
 }
 // Returns the extension id to use when calling loader.loadExtension after installation.

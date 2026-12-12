@@ -15,6 +15,7 @@ import {
 import Stack from "@lichtblick/suite-base/components/Stack";
 import { PlayerPresence, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 
+import { SessionExtensionSlot } from "./SessionExtensionSlot";
 import { SessionFileList, StatusFilter } from "./SessionFileList";
 import { useStyles } from "./SessionSettings.style";
 import { SessionSummaryCard } from "./SessionSummaryCard";
@@ -159,6 +160,14 @@ export function SessionSettings(): React.JSX.Element {
         >
           {t("sessionOpenFiles")}
         </Button>
+        <SessionExtensionSlot
+          slot="emptyState"
+          sourceFiles={sourceFiles}
+          startTime={startTime}
+          endTime={endTime}
+          profile={playerProfile}
+          presence={playerPresence}
+        />
       </div>
     );
   }
@@ -192,6 +201,15 @@ export function SessionSettings(): React.JSX.Element {
         actions={actions}
       />
 
+      <SessionExtensionSlot
+        slot="summary"
+        sourceFiles={sourceFiles}
+        startTime={startTime}
+        endTime={endTime}
+        profile={playerProfile}
+        presence={playerPresence}
+      />
+
       {sourceFiles.length > 1 && sessionSpanSec > 0 && (
         <TimelineCoverageBar
           coverage={coverage}
@@ -222,6 +240,15 @@ export function SessionSettings(): React.JSX.Element {
           />
         </>
       )}
+
+      <SessionExtensionSlot
+        slot="content"
+        sourceFiles={sourceFiles}
+        startTime={startTime}
+        endTime={endTime}
+        profile={playerProfile}
+        presence={playerPresence}
+      />
     </Stack>
   );
 }
