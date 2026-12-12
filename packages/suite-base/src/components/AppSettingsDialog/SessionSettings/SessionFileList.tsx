@@ -318,67 +318,67 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     <span />
                   )}
 
-                  <Stack
-                    gap={0.25}
+                  <div
                     style={{ minWidth: 0, cursor: "pointer" }}
                     onClick={() => {
                       onInspectFile(item);
                     }}
                   >
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <div className={classes.fileName}>
-                        <TextMiddleTruncate text={file.name} />
-                      </div>
-                      <Chip
-                        label={
-                          file.status === "ready"
-                            ? t("sessionStatusReady")
-                            : file.status === "loading"
-                              ? t("sessionStatusLoading")
-                              : t("sessionError")
-                        }
-                        color={statusChipColor(file.status)}
-                        size="small"
-                        variant="outlined"
-                      />
-                    </Stack>
-
-                    {file.location != undefined && (
-                      <Stack
-                        direction="row"
-                        alignItems="center"
-                        gap={0.5}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                        }}
-                      >
-                        <div className={classes.fileLocation}>
-                          <TextMiddleTruncate text={file.location} />
+                    <Stack gap={0.25} style={{ minWidth: 0 }}>
+                      <Stack direction="row" alignItems="center" gap={1}>
+                        <div className={classes.fileName}>
+                          <TextMiddleTruncate text={file.name} />
                         </div>
-                        <CopyButton size="small" getText={() => copyTarget} />
+                        <Chip
+                          label={
+                            file.status === "ready"
+                              ? t("sessionStatusReady")
+                              : file.status === "loading"
+                                ? t("sessionStatusLoading")
+                                : t("sessionError")
+                          }
+                          color={statusChipColor(file.status)}
+                          size="small"
+                          variant="outlined"
+                        />
                       </Stack>
-                    )}
 
-                    {file.status === "loading" && file.startTime == undefined ? (
-                      <Skeleton variant="text" width={180} height={16} />
-                    ) : (
-                      <Typography className={classes.fileMeta}>
-                        {file.startTime != undefined
-                          ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
-                          : undefined}
-                        {file.sizeBytes != undefined &&
-                          `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
-                        {file.format != undefined &&
-                          `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
-                      </Typography>
-                    )}
+                      {file.location != undefined && (
+                        <div
+                          onClick={(event) => {
+                            event.stopPropagation();
+                          }}
+                        >
+                          <Stack direction="row" alignItems="center" gap={0.5}>
+                            <div className={classes.fileLocation}>
+                              <TextMiddleTruncate text={file.location} />
+                            </div>
+                            <CopyButton size="small" getText={() => copyTarget} />
+                          </Stack>
+                        </div>
+                      )}
 
-                    {file.errorMessage != undefined && (
-                      <Typography variant="caption" color="error">
-                        {file.errorMessage}
-                      </Typography>
-                    )}
-                  </Stack>
+                      {file.status === "loading" && file.startTime == undefined ? (
+                        <Skeleton variant="text" width={180} height={16} />
+                      ) : (
+                        <Typography className={classes.fileMeta}>
+                          {file.startTime != undefined
+                            ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
+                            : undefined}
+                          {file.sizeBytes != undefined &&
+                            `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
+                          {file.format != undefined &&
+                            `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
+                        </Typography>
+                      )}
+
+                      {file.errorMessage != undefined && (
+                        <Typography variant="caption" color="error">
+                          {file.errorMessage}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </div>
 
                   {actions.canMutateFiles ? (
                     <Tooltip title={t("sessionRemoveFile")}>
