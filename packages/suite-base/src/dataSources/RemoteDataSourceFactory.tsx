@@ -19,7 +19,7 @@ import {
   addMultiFileHydrationOverrides,
 } from "@lichtblick/suite-base/players/IterablePlayer/shared/multiFileHydrationOptions";
 import { expandVideoSeekBackfill } from "@lichtblick/suite-base/players/IterablePlayer/videoSeekBackfill";
-import { Player } from "@lichtblick/suite-base/players/types";
+import { Player, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 
 const initWorkers: Record<string, () => Worker> = {
   ".bag": () => {
@@ -117,10 +117,26 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
         : addMultiFileHydrationOverrides({ urls }, this.multiFileHydrationOverrides);
     const source = new WorkerSerializedIterableSource({ initWorker, initArgs });
 
+    const format = extension.slice(1).toUpperCase();
+    const sourceFiles: PlayerSourceFile[] = [];
+    for (let i = 0; i < urls.length; i++) {
+      const url = urls[i]!;
+      const pathname = new URL(url).pathname;
+      const name = path.basename(pathname) || url;
+      sourceFiles.push({
+        id: `url-${i}`,
+        name,
+        location: url,
+        format,
+        status: "loading",
+      });
+    }
+
     return new IterablePlayer({
       source,
       name: urls.join(),
       fileCount: urls.length,
+      sourceFiles,
       metricsCollector: args.metricsCollector,
       urlParams: { urls },
       sourceId: this.id,

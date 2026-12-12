@@ -9,6 +9,7 @@ import { Time } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Metadata } from "@lichtblick/suite";
 import {
   PlayerAlert,
+  PlayerSourceFile,
   Topic,
   TopicSelection,
   TopicStats,
@@ -35,6 +36,9 @@ export type Initialization = {
   publishersByTopic: Map<string, Set<string>>;
 
   alerts: PlayerAlert[];
+
+  /** Per-file metadata collected during multi-file initialization. */
+  sourceFiles?: readonly PlayerSourceFile[];
 };
 
 export type MessageIteratorArgs = {

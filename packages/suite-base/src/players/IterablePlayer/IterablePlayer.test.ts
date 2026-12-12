@@ -1670,4 +1670,147 @@ describe("IterablePlayer", () => {
       });
     });
   });
+
+  describe("sourceFiles", () => {
+    it("should transition single-file sourceFiles from loading to ready with start/end", async () => {
+      // Given
+      const source = new TestSource();
+      const player = new IterablePlayer({
+        source,
+        enablePreload: false,
+        sourceId: "mcap-local-file",
+        fileCount: 1,
+        sourceFiles: [
+          { id: "file-0", name: "drive.mcap", sizeBytes: 1024, format: "MCAP", status: "loading" },
+        ],
+      });
+
+      // When
+      const store = new PlayerStateStore(4);
+      player.setListener(async (state) => {
+        await store.add(state);
+      });
+      const states = await store.done;
+
+      // Then
+      expect(states[0]?.sourceFiles).toEqual([
+        { id: "file-0", name: "drive.mcap", sizeBytes: 1024, format: "MCAP", status: "loading" },
+      ]);
+      const finalFiles = states[states.length - 1]?.sourceFiles;
+      expect(finalFiles).toEqual([
+        {
+          id: "file-0",
+          name: "drive.mcap",
+          sizeBytes: 1024,
+          format: "MCAP",
+          startTime: { sec: 0, nsec: 0 },
+          endTime: { sec: 1, nsec: 0 },
+          status: "ready",
+        },
+      ]);
+      expect(Object.isFrozen(finalFiles)).toBe(true);
+    });
+
+    it("should preserve initial format when merging multi-file initResult.sourceFiles", async () => {
+      // Given
+      const source = new TestSource();
+      source.initialize = async () => ({
+        start: { sec: 0, nsec: 0 },
+        end: { sec: 10, nsec: 0 },
+        topics: [],
+        topicStats: new Map(),
+        datatypes: new Map(),
+        profile: "ros2",
+        alerts: [],
+        publishersByTopic: new Map(),
+        sourceFiles: [
+          {
+            id: "file-0",
+            name: "a.mcap",
+            startTime: { sec: 0, nsec: 0 },
+            endTime: { sec: 5, nsec: 0 },
+            status: "ready",
+          },
+          {
+            id: "file-1",
+            name: "b.mcap",
+            startTime: { sec: 5, nsec: 0 },
+            endTime: { sec: 10, nsec: 0 },
+            status: "ready",
+          },
+        ],
+      });
+      const player = new IterablePlayer({
+        source,
+        enablePreload: false,
+        sourceId: "mcap-local-file",
+        fileCount: 2,
+        sourceFiles: [
+          { id: "file-0", name: "a.mcap", format: "MCAP", status: "loading" },
+          { id: "file-1", name: "b.mcap", format: "MCAP", status: "loading" },
+        ],
+      });
+
+      // When
+      const store = new PlayerStateStore(4);
+      player.setListener(async (state) => {
+        await store.add(state);
+      });
+      const states = await store.done;
+
+      // Then
+      expect(states[states.length - 1]?.sourceFiles).toEqual([
+        {
+          id: "file-0",
+          name: "a.mcap",
+          format: "MCAP",
+          startTime: { sec: 0, nsec: 0 },
+          endTime: { sec: 5, nsec: 0 },
+          status: "ready",
+        },
+        {
+          id: "file-1",
+          name: "b.mcap",
+          format: "MCAP",
+          startTime: { sec: 5, nsec: 0 },
+          endTime: { sec: 10, nsec: 0 },
+          status: "ready",
+        },
+      ]);
+    });
+
+    it("should mark sourceFiles as error when initialization fails", async () => {
+      // Given
+      const source = new TestSource();
+      source.initialize = async () => {
+        throw new Error("corrupt footer");
+      };
+      const player = new IterablePlayer({
+        source,
+        enablePreload: false,
+        sourceId: "mcap-local-file",
+        fileCount: 1,
+        sourceFiles: [{ id: "file-0", name: "bad.mcap", format: "MCAP", status: "loading" }],
+      });
+
+      // When
+      const store = new PlayerStateStore(2);
+      player.setListener(async (state) => {
+        await store.add(state);
+      });
+      const states = await store.done;
+
+      // Then
+      expect(states[states.length - 1]?.sourceFiles).toEqual([
+        {
+          id: "file-0",
+          name: "bad.mcap",
+          format: "MCAP",
+          status: "error",
+          errorMessage: "Error initializing: corrupt footer",
+        },
+      ]);
+      (console.error as jest.Mock).mockClear();
+    });
+  });
 });
