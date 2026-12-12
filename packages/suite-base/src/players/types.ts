@@ -150,7 +150,16 @@ export type PlayerState = {
   urlState?: PlayerURLState;
 };
 
+export type AttachmentInfo = {
+  name: string;
+  mediaType: string;
+  size: number;
+  logTime: Time;
+  createTime: Time;
+};
+
 export type PlayerStateActiveData = {
+  attachments?: readonly (AttachmentInfo & { getData: () => Promise<Blob> })[];
   // An array of (ROS-like) messages that should be rendered. Should be ordered by `receiveTime`,
   // and should be immediately following the previous array of messages that was emitted as part of
   // this state. If there is a discontinuity in messages, `lastSeekTime` should be different than

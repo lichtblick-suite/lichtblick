@@ -31,6 +31,10 @@ import {
   DataSourceDialogItem,
 } from "@lichtblick/suite-base/components/DataSourceDialog";
 import DataSourceSidebar from "@lichtblick/suite-base/components/DataSourceSidebar/DataSourceSidebar";
+import {
+  AttachmentList,
+  MetadataList,
+} from "@lichtblick/suite-base/components/DataSourceSidebar/McapRecords";
 import DocumentDropListener from "@lichtblick/suite-base/components/DocumentDropListener";
 import { EventsList } from "@lichtblick/suite-base/components/EventsList";
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
@@ -123,6 +127,8 @@ const selectPause = (ctx: MessagePipelineContext) => ctx.pausePlayback;
 const selectPlay = (ctx: MessagePipelineContext) => ctx.startPlayback;
 const selectSeek = (ctx: MessagePipelineContext) => ctx.seekPlayback;
 const selectPlayUntil = (ctx: MessagePipelineContext) => ctx.playUntil;
+const selectHasMcapRecords = (ctx: MessagePipelineContext) =>
+  ctx.playerState.activeData?.attachments != undefined;
 const selectPlayerId = (ctx: MessagePipelineContext) => ctx.playerState.playerId;
 const selectEventsSupported = (store: EventsStore) => store.eventsSupported;
 const selectSelectEvent = (store: EventsStore) => store.selectEvent;
@@ -388,6 +394,10 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
   const eventsSupported = useEvents(selectEventsSupported);
   const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
 
+  const hasMcapRecords = useMessagePipeline(selectHasMcapRecords);
+  const { t: tDataSourceInfo } = useTranslation("dataSourceInfo");
+  const metadataTitle = tDataSourceInfo("metadata");
+  const attachmentsTitle = tDataSourceInfo("attachments");
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
       ["panel-settings", { title: "Panel", component: PanelSettingsSidebar }],
@@ -405,8 +415,25 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
       ],
       ["layouts", { title: "Layouts", component: LayoutBrowser }],
     ]);
+    if (hasMcapRecords) {
+      items.set("metadata", { title: metadataTitle, component: MetadataList });
+      items.set("attachments", {
+        title: attachmentsTitle,
+        component: AttachmentList,
+      });
+    }
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity]);
+  }, [
+    PanelSettingsSidebar,
+    alertCount,
+    highestSeverity,
+    hasMcapRecords,
+    metadataTitle,
+    attachmentsTitle,
+  ]);
+
+  const selectedLeftKey =
+    leftSidebarItem && !leftSidebarItems.has(leftSidebarItem) ? "topics" : leftSidebarItem;
 
   const rightSidebarItems = useMemo(() => {
     const items = new Map<RightSidebarItemKey, SidebarItem>([
@@ -724,7 +751,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
           items={sidebarItems}
           leftItems={leftSidebarItems}
           bottomItems={sidebarBottomItems}
-          selectedLeftKey={leftSidebarOpen ? leftSidebarItem : undefined}
+          selectedLeftKey={leftSidebarOpen ? selectedLeftKey : undefined}
           onSelectLeftKey={sidebarActions.left.selectItem}
           leftSidebarSize={leftSidebarSize}
           setLeftSidebarSize={sidebarActions.left.setSize}

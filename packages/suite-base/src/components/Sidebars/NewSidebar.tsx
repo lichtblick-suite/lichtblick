@@ -78,6 +78,7 @@ export function NewSidebar<K extends string>({
         <Tabs
           className={classes.tabs}
           textColor="inherit"
+          variant="scrollable"
           value={activeTab ?? false}
           onChange={handleTabChange}
         >
