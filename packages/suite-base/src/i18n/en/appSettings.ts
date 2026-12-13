@@ -76,6 +76,7 @@ export const appSettings = {
   sessionSelectAll: "Select all visible files",
   sessionSelectFile: "Select {{name}}",
   sessionSelected: "selected",
+  sessionShowingFiles: "Showing {{shown}} of {{total}}",
   sessionStatusError: "Errors",
   sessionStatusLoading: "Loading",
   sessionStatusReady: "Ready",

@@ -92,6 +92,12 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
   });
 
   const showSelect = totalFileCount >= 1;
+  const distinctStatusCount =
+    (statusCounts.ready > 0 ? 1 : 0) +
+    (statusCounts.loading > 0 ? 1 : 0) +
+    (statusCounts.error > 0 ? 1 : 0);
+  const showStatusChips = distinctStatusCount > 1 || statusFilter !== "all";
+  const isNarrowed = filteredFiles.length !== totalFileCount || isZoomed;
 
   return (
     <Stack gap={1.25}>
@@ -117,9 +123,13 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
             </Tooltip>
           )}
           <Typography variant="subtitle2" fontWeight={600}>
-            {isZoomed ? t("sessionFilesInRange") : t("sessionOpenedFiles")} ({filteredFiles.length}
-            {filteredFiles.length !== totalFileCount ? ` / ${totalFileCount}` : ""})
+            {t("sessionFiles")}
           </Typography>
+          {isNarrowed && (
+            <Typography variant="caption" color="text.secondary">
+              {t("sessionShowingFiles", { shown: filteredFiles.length, total: totalFileCount })}
+            </Typography>
+          )}
         </Stack>
 
         {totalFileCount > 3 && (
@@ -143,7 +153,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
         )}
       </Stack>
 
-      {(filesInZoomCount > 3 || statusFilter !== "all") && (
+      {showStatusChips && (
         <Stack direction="row" gap={0.75} flexWrap="wrap">
           <Chip
             label={`${t("sessionFilterAll")} (${filesInZoomCount})`}

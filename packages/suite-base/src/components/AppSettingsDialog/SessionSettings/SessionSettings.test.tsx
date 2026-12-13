@@ -308,16 +308,16 @@ describe("<SessionSettings />", () => {
 
     // When: filter by Errors, Loading, Ready, All, and search query
     fireEvent.click(screen.getByText("Errors (1)"));
-    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+    expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
     fireEvent.click(screen.getByText("Loading (1)"));
-    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+    expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
     fireEvent.click(screen.getByText("Ready (43)"));
-    expect(screen.getByText("Opened files (43 / 45)")).toBeTruthy();
+    expect(screen.getByText("Showing 43 of 45")).toBeTruthy();
     fireEvent.click(screen.getByText("All (45)"));
 
     const searchInput = screen.getByPlaceholderText("Filter files…");
     fireEvent.change(searchInput, { target: { value: "chunk_000" } });
-    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+    expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
 
     // Select & remove via per-row controls and bulk bar
     fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_000.mcap" }));
