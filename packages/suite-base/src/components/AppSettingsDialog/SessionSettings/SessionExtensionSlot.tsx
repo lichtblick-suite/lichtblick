@@ -38,7 +38,7 @@ type SectionHostProps = {
   sessionData: Omit<SessionExtensionContext, "element">;
 };
 
-function SectionHost({ section, sessionData }: SectionHostProps): React.JSX.Element {
+function SectionHost({ section, sessionData }: Readonly<SectionHostProps>): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(ReactNull);
   const [mountError, setMountError] = useState<Error | undefined>(undefined);
 
@@ -92,9 +92,11 @@ function SectionHost({ section, sessionData }: SectionHostProps): React.JSX.Elem
 }
 
 function SessionExtensionSlotInner(
-  props: SessionExtensionSlotProps & {
-    sections: readonly RegisteredSessionSection[];
-  },
+  props: Readonly<
+    SessionExtensionSlotProps & {
+      sections: readonly RegisteredSessionSection[];
+    }
+  >,
 ): React.JSX.Element | ReactNull {
   const { slot, sections, sourceFiles, startTime, endTime, profile, presence } = props;
   const theme = useTheme();
@@ -155,9 +157,11 @@ function SessionExtensionSlotInner(
 }
 
 function ConnectedSessionExtensionSlot(
-  props: SessionExtensionSlotProps & {
-    store: NonNullable<React.ContextType<typeof ExtensionCatalogContext>>;
-  },
+  props: Readonly<
+    SessionExtensionSlotProps & {
+      store: NonNullable<React.ContextType<typeof ExtensionCatalogContext>>;
+    }
+  >,
 ): React.JSX.Element | ReactNull {
   const { store, ...rest } = props;
   const sections = useStore(store, selectSessionSections);
@@ -169,7 +173,7 @@ function ConnectedSessionExtensionSlot(
  * Renders nothing when no ExtensionCatalogContext is present or no sections match `slot`.
  */
 export function SessionExtensionSlot(
-  props: SessionExtensionSlotProps,
+  props: Readonly<SessionExtensionSlotProps>,
 ): React.JSX.Element | ReactNull {
   const store = useContext(ExtensionCatalogContext);
   if (!store) {
