@@ -12,6 +12,22 @@ type TransferMessage =
   | { type: "files"; id: string; sourceId: string; files: File[] };
 
 /**
+ * Returns the top-level app URL when Lichtblick is embedded in a same-origin iframe (so new tabs
+ * and copied session links target the outer host wrapper instead of the internal iframe route),
+ * falling back to `window.location.href` for standalone or cross-origin embeds.
+ */
+export function getBaseAppUrl(): URL {
+  try {
+    if (window.top && window.top !== window && window.top.location.href) {
+      return new URL(window.top.location.href);
+    }
+  } catch {
+    // Cross-origin parent iframe — fall back to current window location.
+  }
+  return new URL(window.location.href);
+}
+
+/**
  * Opens a new browser tab and transfers local `File` handles over same-origin `BroadcastChannel`
  * (structured clone passes file references without copying bytes).
  */
@@ -40,7 +56,7 @@ export function openLocalFilesInNewTab(sourceId: string, files: readonly File[])
     }
   };
 
-  const targetUrl = new URL(window.location.href);
+  const targetUrl = getBaseAppUrl();
   const keysToDelete: string[] = [];
   for (const key of targetUrl.searchParams.keys()) {
     if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {

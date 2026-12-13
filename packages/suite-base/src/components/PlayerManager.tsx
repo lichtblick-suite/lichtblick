@@ -172,19 +172,29 @@ export default function PlayerManager(
     setBasePlayer(undefined);
     setSelectedSource(undefined);
     setSelectedSourceArgs(undefined);
-    // Strip active session query params (including mcap-bundle) so the URL reflects the closed state.
-    const nextUrl = new URL(window.location.href);
-    const keysToDelete: string[] = [];
-    for (const key of nextUrl.searchParams.keys()) {
-      if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {
-        keysToDelete.push(key);
+    // Strip active session query params (including mcap-bundle) from current & same-origin top URL.
+    const stripSessionParams = (win: Window) => {
+      try {
+        const nextUrl = new URL(win.location.href);
+        const keysToDelete: string[] = [];
+        for (const key of nextUrl.searchParams.keys()) {
+          if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {
+            keysToDelete.push(key);
+          }
+        }
+        if (keysToDelete.length > 0) {
+          for (const key of keysToDelete) {
+            nextUrl.searchParams.delete(key);
+          }
+          win.history.replaceState(undefined, "", nextUrl.href);
+        }
+      } catch {
+        // Cross-origin parent iframe — ignore.
       }
-    }
-    if (keysToDelete.length > 0) {
-      for (const key of keysToDelete) {
-        nextUrl.searchParams.delete(key);
-      }
-      window.history.replaceState(undefined, "", nextUrl.href);
+    };
+    stripSessionParams(window);
+    if (window.top && window.top !== window) {
+      stripSessionParams(window.top);
     }
   }, []);
 
