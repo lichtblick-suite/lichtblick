@@ -336,13 +336,8 @@ describe("<SessionSettings />", () => {
     fireEvent.change(searchInput, { target: { value: "chunk_000" } });
     expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
 
-    // Open file details modal via row click and keyboard Enter
+    // Open file details modal via native row button click
     fireEvent.click(screen.getByText("chunk_000.mcap"));
-    expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
-    fireEvent.click(screen.getAllByText("Close").at(-1)!);
-
-    const firstRow = screen.getByText("chunk_000.mcap").closest("[role='button']")!;
-    fireEvent.keyDown(firstRow, { key: "Enter" });
     expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
     fireEvent.click(screen.getAllByText("Close").at(-1)!);
 

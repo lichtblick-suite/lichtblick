@@ -68,6 +68,131 @@ function statusChipColor(status: PlayerSourceFileStatus): "success" | "warning" 
   }
 }
 
+function formatFileMetaLine(item: NormalizedSourceFile): string {
+  const { file } = item;
+  const parts: string[] = [];
+  if (file.startTime != undefined) {
+    parts.push(`${item.startLabel} → ${item.endLabel} (${item.durationLabel})`);
+  }
+  if (file.sizeBytes != undefined) {
+    parts.push(formatBytes(file.sizeBytes));
+  }
+  if (file.format != undefined) {
+    parts.push(file.format);
+  }
+  return parts.join(" · ");
+}
+
+type SessionFileRowProps = {
+  item: NormalizedSourceFile;
+  isSelected: boolean;
+  showSelect: boolean;
+  canMutate: boolean;
+  top: number;
+  height: number;
+  onToggle: (id: string) => void;
+  onInspect: (item: NormalizedSourceFile) => void;
+  onRemove: (id: string) => void;
+};
+
+function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element {
+  const { item, isSelected, showSelect, canMutate, top, height, onToggle, onInspect, onRemove } =
+    props;
+  const { file } = item;
+  const { t } = useTranslation("appSettings");
+  const { classes, cx } = useStyles();
+  const copyTarget = file.location ?? file.name;
+  const statusLabel =
+    file.status === "ready"
+      ? t("sessionStatusReady")
+      : file.status === "loading"
+        ? t("sessionStatusLoading")
+        : t("sessionError");
+
+  return (
+    <div
+      className={cx(classes.fileRow, { [classes.fileRowSelected]: isSelected })}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        transform: `translateY(${top}px)`,
+        height,
+      }}
+    >
+      {showSelect ? (
+        <Checkbox
+          size="small"
+          checked={isSelected}
+          onChange={() => {
+            onToggle(file.id);
+          }}
+          slotProps={{
+            input: { "aria-label": t("sessionSelectFile", { name: file.name }) },
+          }}
+        />
+      ) : (
+        <span />
+      )}
+
+      <button
+        type="button"
+        className={classes.fileRowTrigger}
+        onClick={() => {
+          onInspect(item);
+        }}
+      >
+        <Stack direction="row" alignItems="center" gap={1}>
+          <div className={classes.fileName}>
+            <TextMiddleTruncate text={file.name} />
+          </div>
+          <Chip
+            label={statusLabel}
+            color={statusChipColor(file.status)}
+            size="small"
+            variant="outlined"
+          />
+        </Stack>
+
+        {file.location != undefined && (
+          <div className={classes.fileLocation}>
+            <TextMiddleTruncate text={file.location} />
+          </div>
+        )}
+
+        {file.status === "loading" && file.startTime == undefined ? (
+          <Skeleton variant="text" width={180} height={16} />
+        ) : (
+          <Typography className={classes.fileMeta}>{formatFileMetaLine(item)}</Typography>
+        )}
+
+        {file.errorMessage != undefined && (
+          <Typography variant="caption" color="error">
+            {file.errorMessage}
+          </Typography>
+        )}
+      </button>
+
+      <Stack direction="row" alignItems="center" gap={0.25}>
+        {file.location != undefined && <CopyButton size="small" getText={() => copyTarget} />}
+        {canMutate && (
+          <Tooltip title={t("sessionRemoveFile")}>
+            <IconButton
+              size="small"
+              aria-label={`${t("sessionRemoveFile")} ${file.name}`}
+              onClick={() => {
+                onRemove(file.id);
+              }}
+            >
+              <DeleteOutlineIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Stack>
+    </div>
+  );
+}
+
 export function SessionFileList(props: Readonly<SessionFileListProps>): React.JSX.Element {
   const {
     totalFileCount,
@@ -92,7 +217,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
   } = props;
 
   const { t } = useTranslation("appSettings");
-  const { classes, cx } = useStyles();
+  const { classes } = useStyles();
   const listScrollRef = useRef<HTMLDivElement | ReactNull>(ReactNull);
 
   const virtualizer = useVirtualizer({
@@ -317,120 +442,21 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
           >
             {virtualizer.getVirtualItems().map((virtualRow) => {
               const item = filteredFiles[virtualRow.index]!;
-              const { file } = item;
-              const isSelected = selection.selectedIds.has(file.id);
-              const copyTarget = file.location ?? file.name;
               return (
-                <div
-                  key={file.id}
-                  role="button"
-                  tabIndex={0}
-                  className={cx(classes.fileRow, { [classes.fileRowSelected]: isSelected })}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    transform: `translateY(${virtualRow.start}px)`,
-                    height: virtualRow.size,
-                    cursor: "pointer",
+                <SessionFileRow
+                  key={item.file.id}
+                  item={item}
+                  isSelected={selection.selectedIds.has(item.file.id)}
+                  showSelect={showSelect}
+                  canMutate={actions.canMutateFiles}
+                  top={virtualRow.start}
+                  height={virtualRow.size}
+                  onToggle={selection.toggleFile}
+                  onInspect={onInspectFile}
+                  onRemove={(id) => {
+                    actions.removeFileIds(new Set([id]));
                   }}
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest("button, input")) {
-                      return;
-                    }
-                    onInspectFile(item);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) {
-                      return;
-                    }
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      onInspectFile(item);
-                    }
-                  }}
-                >
-                  {showSelect ? (
-                    <Checkbox
-                      size="small"
-                      checked={isSelected}
-                      onChange={() => {
-                        selection.toggleFile(file.id);
-                      }}
-                      slotProps={{
-                        input: { "aria-label": t("sessionSelectFile", { name: file.name }) },
-                      }}
-                    />
-                  ) : (
-                    <span />
-                  )}
-
-                  <Stack gap={0.25} style={{ minWidth: 0 }}>
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <div className={classes.fileName}>
-                        <TextMiddleTruncate text={file.name} />
-                      </div>
-                      <Chip
-                        label={
-                          file.status === "ready"
-                            ? t("sessionStatusReady")
-                            : file.status === "loading"
-                              ? t("sessionStatusLoading")
-                              : t("sessionError")
-                        }
-                        color={statusChipColor(file.status)}
-                        size="small"
-                        variant="outlined"
-                      />
-                    </Stack>
-
-                    {file.location != undefined && (
-                      <Stack direction="row" alignItems="center" gap={0.5}>
-                        <div className={classes.fileLocation}>
-                          <TextMiddleTruncate text={file.location} />
-                        </div>
-                        <CopyButton size="small" getText={() => copyTarget} />
-                      </Stack>
-                    )}
-
-                    {file.status === "loading" && file.startTime == undefined ? (
-                      <Skeleton variant="text" width={180} height={16} />
-                    ) : (
-                      <Typography className={classes.fileMeta}>
-                        {file.startTime != undefined
-                          ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
-                          : undefined}
-                        {file.sizeBytes != undefined &&
-                          `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
-                        {file.format != undefined &&
-                          `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
-                      </Typography>
-                    )}
-
-                    {file.errorMessage != undefined && (
-                      <Typography variant="caption" color="error">
-                        {file.errorMessage}
-                      </Typography>
-                    )}
-                  </Stack>
-
-                  {actions.canMutateFiles ? (
-                    <Tooltip title={t("sessionRemoveFile")}>
-                      <IconButton
-                        size="small"
-                        aria-label={`${t("sessionRemoveFile")} ${file.name}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          actions.removeFileIds(new Set([file.id]));
-                        }}
-                      >
-                        <DeleteOutlineIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  ) : (
-                    <span />
-                  )}
-                </div>
+                />
               );
             })}
           </div>

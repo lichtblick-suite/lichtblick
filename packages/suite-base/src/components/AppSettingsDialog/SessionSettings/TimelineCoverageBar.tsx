@@ -78,30 +78,29 @@ function renderMergedSpans(
     if (!projected) {
       continue;
     }
+    const style = {
+      left: `${projected.left}%`,
+      width: `${Math.max(projected.width, minWidthPercent)}%`,
+    };
     nodes.push(
       <Tooltip key={`${keyPrefix}-${span.start}-${span.end}`} title={span.label}>
-        <div
-          className={className}
-          style={{
-            left: `${projected.left}%`,
-            width: `${Math.max(projected.width, minWidthPercent)}%`,
-          }}
-          onPointerDown={
-            onSpanClick
-              ? (event) => {
-                  event.stopPropagation();
-                }
-              : undefined
-          }
-          onClick={
-            onSpanClick
-              ? (event) => {
-                  event.stopPropagation();
-                  onSpanClick(span);
-                }
-              : undefined
-          }
-        />
+        {onSpanClick ? (
+          <button
+            type="button"
+            aria-label={span.label}
+            className={className}
+            style={{ ...style, border: "none", padding: 0 }}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSpanClick(span);
+            }}
+          />
+        ) : (
+          <div className={className} style={style} />
+        )}
       </Tooltip>,
     );
   }
@@ -264,37 +263,39 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                   return undefined;
                 }
                 const isSelected = selectedIds.has(item.file.id);
+                const segClassName = cx(
+                  classes.timelineSegment,
+                  classes.timelineSegmentIndividual,
+                  {
+                    [classes.timelineSegmentError]: item.file.status === "error",
+                    [classes.timelineSegmentSelected]: hasSelection && isSelected,
+                    [classes.timelineSegmentDimmed]: hasSelection && !isSelected,
+                  },
+                );
+                const segStyle = {
+                  left: `${projected.left}%`,
+                  width: `${Math.max(projected.width, 1.5)}%`,
+                };
+                const tooltipTitle = `${item.file.name} (${item.startLabel} → ${item.endLabel})`;
                 return (
-                  <Tooltip
-                    key={item.file.id}
-                    title={`${item.file.name} (${item.startLabel} → ${item.endLabel})`}
-                  >
-                    <div
-                      className={cx(classes.timelineSegment, classes.timelineSegmentIndividual, {
-                        [classes.timelineSegmentError]: item.file.status === "error",
-                        [classes.timelineSegmentSelected]: hasSelection && isSelected,
-                        [classes.timelineSegmentDimmed]: hasSelection && !isSelected,
-                      })}
-                      style={{
-                        left: `${projected.left}%`,
-                        width: `${Math.max(projected.width, 1.5)}%`,
-                      }}
-                      onPointerDown={
-                        hasSelection && isSelected
-                          ? (event) => {
-                              event.stopPropagation();
-                            }
-                          : undefined
-                      }
-                      onClick={
-                        hasSelection && isSelected
-                          ? (event) => {
-                              event.stopPropagation();
-                              zoom.zoomToRange(item.normStart, item.normEnd);
-                            }
-                          : undefined
-                      }
-                    />
+                  <Tooltip key={item.file.id} title={tooltipTitle}>
+                    {hasSelection && isSelected ? (
+                      <button
+                        type="button"
+                        aria-label={tooltipTitle}
+                        className={segClassName}
+                        style={{ ...segStyle, padding: 0 }}
+                        onPointerDown={(event) => {
+                          event.stopPropagation();
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          zoom.zoomToRange(item.normStart, item.normEnd);
+                        }}
+                      />
+                    ) : (
+                      <div className={segClassName} style={segStyle} />
+                    )}
                   </Tooltip>
                 );
               })}
