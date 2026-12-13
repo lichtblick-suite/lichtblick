@@ -301,12 +301,19 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     left: 0,
                     transform: `translateY(${virtualRow.start}px)`,
                     height: virtualRow.size,
+                    cursor: "pointer",
+                  }}
+                  onClick={() => {
+                    onInspectFile(item);
                   }}
                 >
                   {showSelect ? (
                     <Checkbox
                       size="small"
                       checked={isSelected}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                      }}
                       onChange={() => {
                         selection.toggleFile(file.id);
                       }}
@@ -318,74 +325,68 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     <span />
                   )}
 
-                  <div
-                    style={{ minWidth: 0, cursor: "pointer" }}
-                    onClick={() => {
-                      onInspectFile(item);
-                    }}
-                  >
-                    <Stack gap={0.25} style={{ minWidth: 0 }}>
-                      <Stack direction="row" alignItems="center" gap={1}>
-                        <div className={classes.fileName}>
-                          <TextMiddleTruncate text={file.name} />
-                        </div>
-                        <Chip
-                          label={
-                            file.status === "ready"
-                              ? t("sessionStatusReady")
-                              : file.status === "loading"
-                                ? t("sessionStatusLoading")
-                                : t("sessionError")
-                          }
-                          color={statusChipColor(file.status)}
-                          size="small"
-                          variant="outlined"
-                        />
-                      </Stack>
+                  <Stack gap={0.25} style={{ minWidth: 0 }}>
+                    <Stack direction="row" alignItems="center" gap={1}>
+                      <div className={classes.fileName}>
+                        <TextMiddleTruncate text={file.name} />
+                      </div>
+                      <Chip
+                        label={
+                          file.status === "ready"
+                            ? t("sessionStatusReady")
+                            : file.status === "loading"
+                              ? t("sessionStatusLoading")
+                              : t("sessionError")
+                        }
+                        color={statusChipColor(file.status)}
+                        size="small"
+                        variant="outlined"
+                      />
+                    </Stack>
 
-                      {file.location != undefined && (
-                        <div
+                    {file.location != undefined && (
+                      <Stack direction="row" alignItems="center" gap={0.5}>
+                        <div className={classes.fileLocation}>
+                          <TextMiddleTruncate text={file.location} />
+                        </div>
+                        <span
                           onClick={(event) => {
                             event.stopPropagation();
                           }}
                         >
-                          <Stack direction="row" alignItems="center" gap={0.5}>
-                            <div className={classes.fileLocation}>
-                              <TextMiddleTruncate text={file.location} />
-                            </div>
-                            <CopyButton size="small" getText={() => copyTarget} />
-                          </Stack>
-                        </div>
-                      )}
+                          <CopyButton size="small" getText={() => copyTarget} />
+                        </span>
+                      </Stack>
+                    )}
 
-                      {file.status === "loading" && file.startTime == undefined ? (
-                        <Skeleton variant="text" width={180} height={16} />
-                      ) : (
-                        <Typography className={classes.fileMeta}>
-                          {file.startTime != undefined
-                            ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
-                            : undefined}
-                          {file.sizeBytes != undefined &&
-                            `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
-                          {file.format != undefined &&
-                            `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
-                        </Typography>
-                      )}
+                    {file.status === "loading" && file.startTime == undefined ? (
+                      <Skeleton variant="text" width={180} height={16} />
+                    ) : (
+                      <Typography className={classes.fileMeta}>
+                        {file.startTime != undefined
+                          ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
+                          : undefined}
+                        {file.sizeBytes != undefined &&
+                          `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
+                        {file.format != undefined &&
+                          `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
+                      </Typography>
+                    )}
 
-                      {file.errorMessage != undefined && (
-                        <Typography variant="caption" color="error">
-                          {file.errorMessage}
-                        </Typography>
-                      )}
-                    </Stack>
-                  </div>
+                    {file.errorMessage != undefined && (
+                      <Typography variant="caption" color="error">
+                        {file.errorMessage}
+                      </Typography>
+                    )}
+                  </Stack>
 
                   {actions.canMutateFiles ? (
                     <Tooltip title={t("sessionRemoveFile")}>
                       <IconButton
                         size="small"
                         aria-label={`${t("sessionRemoveFile")} ${file.name}`}
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.stopPropagation();
                           actions.removeFileIds(new Set([file.id]));
                         }}
                       >
