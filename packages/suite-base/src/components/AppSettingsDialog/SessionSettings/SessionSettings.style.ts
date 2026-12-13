@@ -85,6 +85,14 @@ export const useStyles = makeStyles()((theme) => ({
   timelineSegmentIndividual: {
     border: `1px solid ${theme.palette.background.paper}`,
   },
+  timelineSegmentDimmed: {
+    opacity: 0.28,
+  },
+  timelineSegmentSelected: {
+    opacity: 1,
+    zIndex: 1,
+    boxShadow: `inset 0 0 0 1px ${theme.palette.text.primary}`,
+  },
   timelineSegmentOverlap: {
     position: "absolute",
     top: 0,

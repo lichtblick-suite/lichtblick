@@ -5,6 +5,7 @@ import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import ZoomOutMapIcon from "@mui/icons-material/ZoomOutMap";
 import { alpha, Button, IconButton, TextField, Tooltip, Typography } from "@mui/material";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
@@ -22,9 +23,46 @@ const INDIVIDUAL_SEGMENT_THRESHOLD = 40;
 type TimelineCoverageBarProps = {
   coverage: TimelineCoverage;
   filesInZoom: readonly NormalizedSourceFile[];
+  selectedIds: ReadonlySet<string>;
   errorCountInZoom: number;
   zoom: TimelineZoomState;
 };
+
+function mergeSelectedSpans(
+  filesInZoom: readonly NormalizedSourceFile[],
+  selectedIds: ReadonlySet<string>,
+): CoverageSpan[] {
+  if (selectedIds.size === 0) {
+    return [];
+  }
+  const selected: NormalizedSourceFile[] = [];
+  for (const item of filesInZoom) {
+    if (selectedIds.has(item.file.id)) {
+      selected.push(item);
+    }
+  }
+  selected.sort((a, b) => a.normStart - b.normStart);
+
+  const spans: CoverageSpan[] = [];
+  for (const item of selected) {
+    const prev = spans.at(-1);
+    if (!prev || item.normStart > prev.end + 0.0005) {
+      spans.push({
+        start: item.normStart,
+        end: item.normEnd,
+        fileCount: 1,
+        label: `Selected: ${item.file.name}`,
+      });
+    } else {
+      if (item.normEnd > prev.end) {
+        prev.end = item.normEnd;
+      }
+      prev.fileCount += 1;
+      prev.label = `${prev.fileCount} selected files`;
+    }
+  }
+  return spans;
+}
 
 function renderMergedSpans(
   spans: readonly CoverageSpan[],
@@ -55,11 +93,16 @@ function renderMergedSpans(
 }
 
 export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): React.JSX.Element {
-  const { coverage, filesInZoom, errorCountInZoom, zoom } = props;
+  const { coverage, filesInZoom, selectedIds, errorCountInZoom, zoom } = props;
   const { t } = useTranslation("appSettings");
   const { classes, cx, theme } = useStyles();
 
   const showIndividual = filesInZoom.length <= INDIVIDUAL_SEGMENT_THRESHOLD;
+  const hasSelection = selectedIds.size > 0;
+  const selectedMergedSpans = useMemo(
+    () => (showIndividual ? [] : mergeSelectedSpans(filesInZoom, selectedIds)),
+    [filesInZoom, selectedIds, showIndividual],
+  );
 
   const summaryParts = [`${t("sessionTimelineCoverage")} · ${coverage.coveragePercent}%`];
   if (coverage.gapSpans.length > 0) {
@@ -204,6 +247,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                 if (!projected) {
                   return undefined;
                 }
+                const isSelected = selectedIds.has(item.file.id);
                 return (
                   <Tooltip
                     key={item.file.id}
@@ -212,6 +256,8 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                     <div
                       className={cx(classes.timelineSegment, classes.timelineSegmentIndividual, {
                         [classes.timelineSegmentError]: item.file.status === "error",
+                        [classes.timelineSegmentSelected]: hasSelection && isSelected,
+                        [classes.timelineSegmentDimmed]: hasSelection && !isSelected,
                       })}
                       style={{
                         left: `${projected.left}%`,
@@ -233,11 +279,19 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
             <>
               {renderMergedSpans(
                 coverage.coveredSpans,
-                classes.timelineSegment,
+                cx(classes.timelineSegment, { [classes.timelineSegmentDimmed]: hasSelection }),
                 0.5,
                 "cov",
                 zoom.projectSpan,
               )}
+              {selectedMergedSpans.length > 0 &&
+                renderMergedSpans(
+                  selectedMergedSpans,
+                  cx(classes.timelineSegment, classes.timelineSegmentSelected),
+                  0.6,
+                  "sel",
+                  zoom.projectSpan,
+                )}
               {renderMergedSpans(
                 coverage.overlapSpans,
                 classes.timelineSegmentOverlap,

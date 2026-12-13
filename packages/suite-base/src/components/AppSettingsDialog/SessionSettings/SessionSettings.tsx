@@ -233,6 +233,7 @@ export function SessionSettings(): React.JSX.Element {
         <TimelineCoverageBar
           coverage={coverage}
           filesInZoom={filesInZoom}
+          selectedIds={selection.selectedIds}
           errorCountInZoom={statusCounts.error}
           zoom={zoom}
         />
