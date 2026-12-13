@@ -171,7 +171,12 @@ function createExtensionRegistryStore(
           ...state.installedCameraModels,
           ...Array.from(cameraModels.entries()),
         ]),
-        installedSessionSections: [...state.installedSessionSections, ...sessionSections],
+        installedSessionSections: [
+          ...state.installedSessionSections.filter(
+            (s) => !(s.extensionId === info.id && s.extensionNamespace === info.namespace),
+          ),
+          ...sessionSections,
+        ],
       }));
     };
 

@@ -109,6 +109,7 @@ export function buildContributionPoints(
       sessionSections.push({
         extensionId: extension.id,
         extensionName: extension.qualifiedName,
+        extensionNamespace: extension.namespace,
         registration,
       });
     },

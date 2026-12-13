@@ -148,7 +148,9 @@ function SessionExtensionSlotInner(
   return (
     <Stack gap={1.5} data-testid={`session-extension-slot-${slot}`}>
       {matchingSections.map((section) => (
-        <ErrorBoundary key={`${section.extensionId}:${section.registration.id}`}>
+        <ErrorBoundary
+          key={`${section.extensionNamespace ?? ""}:${section.extensionId}:${section.registration.id}`}
+        >
           <SectionHost section={section} sessionData={sessionData} />
         </ErrorBoundary>
       ))}

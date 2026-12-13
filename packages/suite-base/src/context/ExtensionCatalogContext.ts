@@ -39,6 +39,7 @@ export type RegisteredPanel = {
 export type RegisteredSessionSection = {
   extensionId: string;
   extensionName: string;
+  extensionNamespace?: Namespace;
   registration: SessionSectionRegistration;
 };
 

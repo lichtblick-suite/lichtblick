@@ -180,6 +180,10 @@ export function SessionSettings(): React.JSX.Element {
     playerPresence === PlayerPresence.ERROR ||
     (playerAlerts?.some((alert) => alert.severity === "error") ?? false);
 
+  const isOfflineSession = seek != undefined;
+  const slotStartTime = isOfflineSession ? startTime : undefined;
+  const slotEndTime = isOfflineSession ? endTime : undefined;
+
   return (
     <Stack gap={2} data-testid="session-settings">
       <SessionSummaryCard
@@ -195,7 +199,7 @@ export function SessionSettings(): React.JSX.Element {
         fileCount={sourceFiles.length}
         totalSizeLabel={totalSizeLabel}
         durationLabel={
-          seek != undefined && sessionSpanSec > 0 ? formatCompactDuration(sessionSpanSec) : "—"
+          isOfflineSession && sessionSpanSec > 0 ? formatCompactDuration(sessionSpanSec) : "—"
         }
         topicCount={topicCount}
         actions={actions}
@@ -204,8 +208,8 @@ export function SessionSettings(): React.JSX.Element {
       <SessionExtensionSlot
         slot="summary"
         sourceFiles={sourceFiles}
-        startTime={startTime}
-        endTime={endTime}
+        startTime={slotStartTime}
+        endTime={slotEndTime}
         profile={playerProfile}
         presence={playerPresence}
       />
@@ -244,8 +248,8 @@ export function SessionSettings(): React.JSX.Element {
       <SessionExtensionSlot
         slot="content"
         sourceFiles={sourceFiles}
-        startTime={startTime}
-        endTime={endTime}
+        startTime={slotStartTime}
+        endTime={slotEndTime}
         profile={playerProfile}
         presence={playerPresence}
       />

@@ -144,9 +144,9 @@ export function removeExtensionData({
     installedCameraModels: stillInstalledElsewhere
       ? installedCameraModels
       : new Map([...installedCameraModels].filter(([, { extensionId }]) => extensionId !== id)),
-    installedSessionSections: stillInstalledElsewhere
-      ? installedSessionSections
-      : installedSessionSections.filter(({ extensionId }) => extensionId !== id),
+    installedSessionSections: installedSessionSections.filter(
+      (s) => !(s.extensionId === id && s.extensionNamespace === namespace),
+    ),
   };
 }
 // Returns the extension id to use when calling loader.loadExtension after installation.
