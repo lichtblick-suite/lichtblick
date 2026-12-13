@@ -157,5 +157,16 @@ describe("useTimelineZoom", () => {
       result.current.zoomByFactor(4);
     });
     expect(result.current.zoomEnd).toBe(1);
+
+    // Out-of-bounds range clamps strictly within [0, 1] and syncs input text back
+    act(() => {
+      result.current.setFromInput("01:10:00");
+      result.current.setToInput("01:11:00");
+    });
+    act(() => {
+      result.current.applyTimeInputs();
+    });
+    expect(result.current.zoomEnd).toBe(1);
+    expect(result.current.zoomStart).toBeCloseTo(0.998);
   });
 });

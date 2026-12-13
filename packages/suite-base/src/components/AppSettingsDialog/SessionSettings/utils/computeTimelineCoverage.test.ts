@@ -86,6 +86,7 @@ describe("computeTimelineCoverage", () => {
   it("parses and formats clock timestamps, sizes, durations, and midnight wrap", () => {
     // Given / When / Then
     expect(parseClockSeconds("08:30:15")).toBe(8 * 3600 + 30 * 60 + 15);
+    expect(parseClockSeconds("00:00:10.250")).toBeCloseTo(10.25);
     expect(parseClockSeconds("25:00:00")).toBeUndefined();
     expect(parseClockSeconds("invalid")).toBeUndefined();
     expect(formatClockSeconds(8 * 3600 + 30 * 60 + 15)).toBe("08:30:15");
@@ -150,5 +151,22 @@ describe("computeTimelineCoverage", () => {
     expect(result.overlapSpans[0]?.fileCount).toBe(3);
     expect(result.errorSpans).toHaveLength(1);
     expect(result.errorSpans[0]?.label).toBe("2 failed files");
+
+    // Leading and trailing uncovered edges are also reported as gaps
+    const edgeResult = computeTimelineCoverage(
+      [
+        {
+          id: "mid",
+          name: "mid.mcap",
+          startTime: { sec: 20, nsec: 0 },
+          endTime: { sec: 80, nsec: 0 },
+          status: "ready",
+        },
+      ],
+      { sec: 0, nsec: 0 },
+      { sec: 100, nsec: 0 },
+    );
+    expect(edgeResult.gapSpans).toHaveLength(2);
+    expect(edgeResult.coveragePercent).toBe(60);
   });
 });

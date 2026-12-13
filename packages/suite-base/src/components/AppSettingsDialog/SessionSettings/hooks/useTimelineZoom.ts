@@ -28,6 +28,8 @@ export type TimelineZoomState = {
   handlePointerUp: (event: React.PointerEvent<HTMLDivElement>) => void;
 };
 
+const MIN_ZOOM_WIDTH = 0.002;
+
 export function useTimelineZoom(
   sessionStartSec: number,
   sessionEndSec: number,
@@ -56,11 +58,22 @@ export function useTimelineZoom(
     }
   }, [sessionStartSec, sessionSpanSec, zoomStart, zoomEnd]);
 
-  const applyZoomRange = useCallback((nextStart: number, nextEnd: number) => {
-    const clampedStart = Math.max(0, Math.min(1, nextStart));
-    const clampedEnd = Math.max(clampedStart + 0.002, Math.min(1, nextEnd));
-    setZoomRange([clampedStart, clampedEnd]);
-  }, []);
+  const applyZoomRange = useCallback(
+    (nextStart: number, nextEnd: number) => {
+      let clampedStart = Math.max(0, Math.min(1, nextStart));
+      let clampedEnd = Math.max(clampedStart + MIN_ZOOM_WIDTH, Math.min(1, nextEnd));
+      if (clampedEnd > 1) {
+        clampedEnd = 1;
+        clampedStart = Math.max(0, 1 - MIN_ZOOM_WIDTH);
+      }
+      setZoomRange([clampedStart, clampedEnd]);
+      if (sessionSpanSec > 0) {
+        setFromInput(formatClockSeconds(sessionStartSec + clampedStart * sessionSpanSec));
+        setToInput(formatClockSeconds(sessionStartSec + clampedEnd * sessionSpanSec));
+      }
+    },
+    [sessionSpanSec, sessionStartSec],
+  );
 
   const resetZoom = useCallback(() => {
     setZoomRange([0, 1]);
@@ -102,7 +115,7 @@ export function useTimelineZoom(
   const zoomByFactor = useCallback(
     (factor: number) => {
       const center = (zoomStart + zoomEnd) / 2;
-      const halfSpan = Math.min(0.5, Math.max(0.002, (zoomSpan * factor) / 2));
+      const halfSpan = Math.min(0.5, Math.max(MIN_ZOOM_WIDTH / 2, (zoomSpan * factor) / 2));
       let nextStart = center - halfSpan;
       let nextEnd = center + halfSpan;
       if (nextStart < 0) {

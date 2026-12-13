@@ -73,7 +73,7 @@ export function formatClockSeconds(
   return options?.includeMs === true ? `${base}.${String(ms).padStart(3, "0")}` : base;
 }
 
-/** Parses HH:MM:SS(.mmm) into seconds-of-day (0..86399). Returns undefined if invalid. */
+/** Parses HH:MM:SS(.mmm) into seconds-of-day (0..86399.999). Returns undefined if invalid. */
 export function parseClockSeconds(label: string): number | undefined {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(label.trim());
   if (!match) {
@@ -85,7 +85,8 @@ export function parseClockSeconds(label: string): number | undefined {
   if (hrs > 23 || mins > 59 || secs > 59) {
     return undefined;
   }
-  return hrs * 3600 + mins * 60 + secs;
+  const frac = match[4] != undefined ? Number(`0.${match[4]}`) : 0;
+  return hrs * 3600 + mins * 60 + secs + frac;
 }
 
 /** Maps a time-of-day input (seconds-of-day) onto the session's epoch-second range. */
@@ -211,26 +212,37 @@ function appendCoveredSpan(
   prev.label = `${prev.fileCount} contiguous files`;
 }
 
+function makeGapSpan(start: number, end: number, startSec: number, spanSec: number): CoverageSpan {
+  const gapStartSec = startSec + start * spanSec;
+  const gapEndSec = startSec + end * spanSec;
+  return {
+    start,
+    end,
+    fileCount: 0,
+    label: `No data: ${formatClockSeconds(gapStartSec)} → ${formatClockSeconds(gapEndSec)} (${formatCompactDuration(gapEndSec - gapStartSec)} gap)`,
+  };
+}
+
 function buildGapSpans(
   allMerged: readonly { start: number; end: number }[],
   startSec: number,
   spanSec: number,
 ): CoverageSpan[] {
   const gapSpans: CoverageSpan[] = [];
+  const first = allMerged[0];
+  if (first && first.start > EPS) {
+    gapSpans.push(makeGapSpan(0, first.start, startSec, spanSec));
+  }
   for (let i = 0; i < allMerged.length - 1; i++) {
     const curr = allMerged[i]!;
     const next = allMerged[i + 1]!;
-    if (next.start - curr.end <= EPS) {
-      continue;
+    if (next.start - curr.end > EPS) {
+      gapSpans.push(makeGapSpan(curr.end, next.start, startSec, spanSec));
     }
-    const gapStartSec = startSec + curr.end * spanSec;
-    const gapEndSec = startSec + next.start * spanSec;
-    gapSpans.push({
-      start: curr.end,
-      end: next.start,
-      fileCount: 0,
-      label: `No data: ${formatClockSeconds(gapStartSec)} → ${formatClockSeconds(gapEndSec)} (${formatCompactDuration(gapEndSec - gapStartSec)} gap)`,
-    });
+  }
+  const last = allMerged.at(-1);
+  if (last && 1 - last.end > EPS) {
+    gapSpans.push(makeGapSpan(last.end, 1, startSec, spanSec));
   }
   return gapSpans;
 }
