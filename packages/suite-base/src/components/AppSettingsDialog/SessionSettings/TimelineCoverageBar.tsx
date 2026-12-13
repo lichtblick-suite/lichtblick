@@ -108,16 +108,6 @@ function renderMergedSpans(
   return nodes;
 }
 
-function zoomToPaddedSpan(
-  start: number,
-  end: number,
-  zoomToRange: (s: number, e: number) => void,
-): void {
-  const width = Math.max(end - start, 0.002);
-  const pad = Math.max(width * 0.15, 0.005);
-  zoomToRange(Math.max(0, start - pad), Math.min(1, end + pad));
-}
-
 export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): React.JSX.Element {
   const { coverage, filesInZoom, selectedIds, errorCountInZoom, zoom } = props;
   const { t } = useTranslation("appSettings");
@@ -300,7 +290,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                         hasSelection && isSelected
                           ? (event) => {
                               event.stopPropagation();
-                              zoomToPaddedSpan(item.normStart, item.normEnd, zoom.zoomToRange);
+                              zoom.zoomToRange(item.normStart, item.normEnd);
                             }
                           : undefined
                       }
@@ -333,7 +323,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                   "sel",
                   zoom.projectSpan,
                   (span) => {
-                    zoomToPaddedSpan(span.start, span.end, zoom.zoomToRange);
+                    zoom.zoomToRange(span.start, span.end);
                   },
                 )}
               {renderMergedSpans(

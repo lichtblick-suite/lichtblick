@@ -271,8 +271,7 @@ export function SessionSettings(): React.JSX.Element {
                       }
                     }
                     if (maxEnd > minStart) {
-                      const pad = Math.max((maxEnd - minStart) * 0.05, 0.005);
-                      zoom.zoomToRange(Math.max(0, minStart - pad), Math.min(1, maxEnd + pad));
+                      zoom.zoomToRange(minStart, maxEnd);
                     }
                   }
                 : undefined

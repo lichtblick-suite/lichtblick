@@ -4,9 +4,9 @@
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import FitScreenIcon from "@mui/icons-material/FitScreen";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SearchIcon from "@mui/icons-material/Search";
-import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutMapIcon from "@mui/icons-material/ZoomOutMap";
 import {
   Button,
@@ -229,7 +229,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                   aria-label={t("sessionZoomToSelection")}
                   onClick={onZoomToSelection}
                 >
-                  <ZoomInIcon fontSize="small" />
+                  <FitScreenIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}
