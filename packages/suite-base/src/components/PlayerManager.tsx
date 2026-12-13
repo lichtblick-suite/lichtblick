@@ -172,6 +172,20 @@ export default function PlayerManager(
     setBasePlayer(undefined);
     setSelectedSource(undefined);
     setSelectedSourceArgs(undefined);
+    // Strip active session query params (including mcap-bundle) so the URL reflects the closed state.
+    const nextUrl = new URL(window.location.href);
+    const keysToDelete: string[] = [];
+    for (const key of nextUrl.searchParams.keys()) {
+      if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {
+        keysToDelete.push(key);
+      }
+    }
+    if (keysToDelete.length > 0) {
+      for (const key of keysToDelete) {
+        nextUrl.searchParams.delete(key);
+      }
+      window.history.replaceState(undefined, "", nextUrl.href);
+    }
   }, []);
 
   const selectSource = useCallback(

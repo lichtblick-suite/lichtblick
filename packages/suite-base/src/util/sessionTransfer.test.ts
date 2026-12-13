@@ -33,7 +33,7 @@ describe("sessionTransfer", () => {
   beforeEach(() => {
     MockBroadcastChannel.instances = [];
     (global as unknown as { BroadcastChannel: unknown }).BroadcastChannel = MockBroadcastChannel;
-    window.history.replaceState(undefined, "", "/?ds=remote-file&ds.url=x");
+    window.history.replaceState(undefined, "", "/?ds=remote-file&ds.url=x&mcap-bundle=bundle-123");
   });
 
   afterEach(() => {
@@ -59,6 +59,7 @@ describe("sessionTransfer", () => {
     expect(opened).toBe(true);
     expect(openedUrl).toContain("sessionTransfer=");
     expect(openedUrl).not.toContain("ds.url=");
+    expect(openedUrl).not.toContain("mcap-bundle=");
 
     // When: new tab loads with that URL and receives transferred files
     window.history.replaceState(undefined, "", openedUrl);

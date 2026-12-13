@@ -43,7 +43,7 @@ export function openLocalFilesInNewTab(sourceId: string, files: readonly File[])
   const targetUrl = new URL(window.location.href);
   const keysToDelete: string[] = [];
   for (const key of targetUrl.searchParams.keys()) {
-    if (key === "ds" || key === "time" || key.startsWith("ds.")) {
+    if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {
       keysToDelete.push(key);
     }
   }

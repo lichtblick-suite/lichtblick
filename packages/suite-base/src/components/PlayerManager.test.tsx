@@ -162,7 +162,8 @@ describe("<PlayerManager />", () => {
     });
     expect(getSelection().selectedSourceArgs).toBeUndefined();
 
-    // When: clearSource is called
+    // When: clearSource is called with mcap-bundle in URL
+    window.history.replaceState(undefined, "", "/?mcap-bundle=bundle-xyz&ds=remote-file");
     await act(async () => {
       getSelection().selectSource("mcap-local-file", { type: "file", files: [fileA] });
     });
@@ -171,6 +172,8 @@ describe("<PlayerManager />", () => {
     });
     expect(getSelection().selectedSource).toBeUndefined();
     expect(getSelection().selectedSourceArgs).toBeUndefined();
+    expect(window.location.href).not.toContain("mcap-bundle=");
+    expect(window.location.href).not.toContain("ds=");
   });
 
   it("handles file handles, invalidates stale async handles on clearSource, and accepts transferred files", async () => {
