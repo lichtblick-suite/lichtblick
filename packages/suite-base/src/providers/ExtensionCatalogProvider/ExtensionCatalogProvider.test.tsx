@@ -1392,4 +1392,47 @@ describe("ExtensionCatalogProvider", () => {
       performanceNowSpy.mockRestore();
     });
   });
+
+  describe("registerSessionSection", () => {
+    it("should register session sections on load and remove them on uninstall", async () => {
+      // Given
+      (isDesktopApp as jest.Mock).mockReturnValue(false);
+      const sectionId = BasicBuilder.string();
+      const source = `
+        module.exports = {
+          activate: function(ctx) {
+            ctx.registerSessionSection({
+              id: "${sectionId}",
+              slot: "content",
+              order: 1,
+              initSection: () => {},
+            });
+          }
+        }
+      `;
+      const extension = ExtensionBuilder.extensionInfo({ namespace: "local" });
+      const loader = createLocalLoader(extension, { source });
+
+      // When: provider mounts and loads extension
+      const { result } = await setup({ loadersOverride: [loader] });
+
+      // Then: session section is registered
+      await waitFor(() => {
+        expect(result.current.installedSessionSections).toHaveLength(1);
+      });
+      expect(result.current.installedSessionSections[0]).toMatchObject({
+        extensionId: extension.id,
+        extensionName: extension.qualifiedName,
+        registration: { id: sectionId, slot: "content", order: 1 },
+      });
+
+      // When: extension is uninstalled
+      await act(async () => {
+        await result.current.uninstallExtension("local", extension.id);
+      });
+
+      // Then: session section is removed
+      expect(result.current.installedSessionSections).toHaveLength(0);
+    });
+  });
 });

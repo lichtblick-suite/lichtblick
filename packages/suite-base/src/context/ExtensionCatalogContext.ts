@@ -10,7 +10,12 @@ import { StoreApi, useStore } from "zustand";
 
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { useGuaranteedContext } from "@lichtblick/hooks";
-import { ExtensionPanelRegistration, Immutable, PanelSettings } from "@lichtblick/suite";
+import {
+  ExtensionPanelRegistration,
+  Immutable,
+  PanelSettings,
+  SessionSectionRegistration,
+} from "@lichtblick/suite";
 import { ExtensionSettings } from "@lichtblick/suite-base/components/PanelSettings/types";
 import { TopicAliasFunctions } from "@lichtblick/suite-base/players/TopicAliasingPlayer/TopicAliasingPlayer";
 import { TypeExtensionLoader } from "@lichtblick/suite-base/services/extension/IExtensionLoader";
@@ -29,6 +34,13 @@ export type RegisteredPanel = {
   extensionName: string;
   extensionNamespace?: Namespace;
   registration: ExtensionPanelRegistration;
+};
+
+export type RegisteredSessionSection = {
+  extensionId: string;
+  extensionName: string;
+  extensionNamespace?: Namespace;
+  registration: SessionSectionRegistration;
 };
 
 export type InstallExtensionsResult = {
@@ -84,6 +96,7 @@ export type ExtensionCatalog = Immutable<{
   installedMessageConverters: undefined | InstalledMessageConverter[];
   installedTopicAliasFunctions: undefined | TopicAliasFunctions;
   installedCameraModels: CameraModelsMap;
+  installedSessionSections: RegisteredSessionSection[];
   panelSettings: undefined | ExtensionSettings;
 }>;
 
@@ -93,6 +106,7 @@ export type ContributionPoints = {
   topicAliasFunctions: TopicAliasFunctions;
   panelSettings: ExtensionSettings;
   cameraModels: CameraModelsMap;
+  sessionSections?: RegisteredSessionSection[];
 };
 
 export const ExtensionCatalogContext = createContext<undefined | StoreApi<ExtensionCatalog>>(

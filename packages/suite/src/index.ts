@@ -648,6 +648,38 @@ export type TopicAliasFunction = (
   }>,
 ) => TopicAlias[];
 
+export type SessionSectionSlot = "summary" | "content" | "emptyState";
+
+export type SessionSourceFile = {
+  readonly id: string;
+  readonly name: string;
+  readonly location?: string;
+  readonly sizeBytes?: number;
+  readonly startTime?: Time;
+  readonly endTime?: Time;
+  readonly format?: string;
+  readonly status: "ready" | "loading" | "error";
+  readonly errorMessage?: string;
+};
+
+export type SessionExtensionContext = {
+  readonly element: HTMLElement;
+  readonly colorScheme: "dark" | "light";
+  readonly sourceFiles: readonly SessionSourceFile[];
+  readonly startTime?: Time;
+  readonly endTime?: Time;
+  readonly profile?: string;
+  readonly presence: string;
+  openSession(args: { urls: string[] }): void;
+};
+
+export type SessionSectionRegistration = {
+  id: string;
+  slot: SessionSectionSlot;
+  order?: number;
+  initSection: (context: SessionExtensionContext) => (() => void) | void;
+};
+
 export interface ExtensionContext {
   /** The current _mode_ of the application. */
   readonly mode: "production" | "development" | "test";
@@ -675,6 +707,11 @@ export interface ExtensionContext {
   registerTopicAliases(aliasFunction: TopicAliasFunction): void;
 
   registerCameraModel(args: RegisterCameraModelArgs): void;
+
+  /**
+   * Registers a custom UI section rendered inside Settings -> Session at the specified slot.
+   */
+  registerSessionSection(registration: SessionSectionRegistration): void;
 }
 
 export type ExtensionActivate = (extensionContext: ExtensionContext) => void;

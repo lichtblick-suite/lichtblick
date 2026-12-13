@@ -13,11 +13,13 @@ import {
   ExtensionModule,
   ExtensionPanelRegistration,
   RegisterCameraModelArgs,
+  SessionSectionRegistration,
 } from "@lichtblick/suite";
 import { ExtensionSettings } from "@lichtblick/suite-base/components/PanelSettings/types";
 import {
   ContributionPoints,
   RegisteredPanel,
+  RegisteredSessionSection,
 } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
@@ -35,6 +37,7 @@ export function buildContributionPoints(
   const panelSettings: ExtensionSettings = {};
   const topicAliasFunctions: ContributionPoints["topicAliasFunctions"] = [];
   const cameraModels: CameraModelsMap = new Map();
+  const sessionSections: RegisteredSessionSection[] = [];
 
   log.debug(`Mounting extension ${extension.qualifiedName}`);
 
@@ -97,6 +100,19 @@ export function buildContributionPoints(
 
       cameraModels.set(name, { extensionId: extension.id, modelBuilder });
     },
+
+    registerSessionSection(registration: SessionSectionRegistration) {
+      log.debug(
+        `Extension ${extension.qualifiedName} registering session section: ${registration.id}`,
+      );
+
+      sessionSections.push({
+        extensionId: extension.id,
+        extensionName: extension.qualifiedName,
+        extensionNamespace: extension.namespace,
+        registration,
+      });
+    },
   };
 
   try {
@@ -118,5 +134,6 @@ export function buildContributionPoints(
     topicAliasFunctions,
     panelSettings,
     cameraModels,
+    sessionSections,
   };
 }
