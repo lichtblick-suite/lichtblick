@@ -95,4 +95,67 @@ describe("useTimelineZoom", () => {
     rerender({ key: "session-b" });
     expect(result.current.isZoomed).toBe(false);
   });
+
+  it("supports pointer brush drag zoom and clamps zoomByFactor near edges", () => {
+    // Given
+    const { result } = renderHook(() => useTimelineZoom(START_SEC, END_SEC, "session-1"));
+    const trackEl = document.createElement("div");
+    trackEl.getBoundingClientRect = () =>
+      ({ left: 0, width: 200, right: 200, top: 0, bottom: 20, height: 20 }) as DOMRect;
+    trackEl.setPointerCapture = jest.fn();
+    trackEl.hasPointerCapture = jest.fn().mockReturnValue(true);
+    trackEl.releasePointerCapture = jest.fn();
+    (result.current.timelineRef as { current: HTMLDivElement }).current = trackEl;
+
+    // When: drag from 40px (0.2) to 160px (0.8)
+    act(() => {
+      result.current.handlePointerDown({
+        button: 0,
+        pointerId: 1,
+        clientX: 40,
+        currentTarget: trackEl,
+      } as unknown as React.PointerEvent<HTMLDivElement>);
+    });
+    act(() => {
+      result.current.handlePointerMove({
+        clientX: 160,
+        currentTarget: trackEl,
+      } as unknown as React.PointerEvent<HTMLDivElement>);
+    });
+    act(() => {
+      result.current.handlePointerUp({
+        pointerId: 1,
+        currentTarget: trackEl,
+      } as unknown as React.PointerEvent<HTMLDivElement>);
+    });
+
+    // Then
+    expect(result.current.zoomStart).toBeCloseTo(0.2);
+    expect(result.current.zoomEnd).toBeCloseTo(0.8);
+
+    // When: zoom out near left/right bounds clamps cleanly within [0, 1]
+    act(() => {
+      result.current.setFromInput("01:00:00");
+      result.current.setToInput("01:02:00");
+    });
+    act(() => {
+      result.current.applyTimeInputs();
+    });
+    act(() => {
+      result.current.zoomByFactor(4);
+    });
+    expect(result.current.zoomStart).toBe(0);
+
+    act(() => {
+      result.current.setFromInput("01:08:00");
+      result.current.setToInput("01:10:00");
+    });
+    act(() => {
+      result.current.applyTimeInputs();
+    });
+    act(() => {
+      result.current.zoomByFactor(4);
+    });
+    expect(result.current.zoomEnd).toBe(1);
+  });
 });

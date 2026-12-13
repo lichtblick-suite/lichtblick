@@ -102,6 +102,25 @@ export function resolveInputEpochSeconds(
   return candidate;
 }
 
+function normalizeSingleFile(
+  file: PlayerSourceFile,
+  startSec: number,
+  spanSec: number,
+): NormalizedSourceFile {
+  const fStart = file.startTime ? toSec(file.startTime) : startSec;
+  const fEnd = file.endTime ? toSec(file.endTime) : fStart;
+  const normStart = spanSec > 0 ? Math.max(0, Math.min(1, (fStart - startSec) / spanSec)) : 0;
+  const normEnd = spanSec > 0 ? Math.max(normStart, Math.min(1, (fEnd - startSec) / spanSec)) : 1;
+  return {
+    file,
+    normStart,
+    normEnd,
+    startLabel: file.startTime ? formatClockSeconds(fStart, { includeMs: true }) : "—",
+    endLabel: file.endTime ? formatClockSeconds(fEnd, { includeMs: true }) : "—",
+    durationLabel: file.startTime && file.endTime ? formatCompactDuration(fEnd - fStart) : "—",
+  };
+}
+
 function normalizeSourceFiles(
   files: readonly PlayerSourceFile[],
   startSec: number,
@@ -109,18 +128,7 @@ function normalizeSourceFiles(
 ): NormalizedSourceFile[] {
   const normalized: NormalizedSourceFile[] = [];
   for (const file of files) {
-    const fStart = file.startTime ? toSec(file.startTime) : startSec;
-    const fEnd = file.endTime ? toSec(file.endTime) : fStart;
-    const normStart = spanSec > 0 ? Math.max(0, Math.min(1, (fStart - startSec) / spanSec)) : 0;
-    const normEnd = spanSec > 0 ? Math.max(normStart, Math.min(1, (fEnd - startSec) / spanSec)) : 1;
-    normalized.push({
-      file,
-      normStart,
-      normEnd,
-      startLabel: file.startTime ? formatClockSeconds(fStart, { includeMs: true }) : "—",
-      endLabel: file.endTime ? formatClockSeconds(fEnd, { includeMs: true }) : "—",
-      durationLabel: file.startTime && file.endTime ? formatCompactDuration(fEnd - fStart) : "—",
-    });
+    normalized.push(normalizeSingleFile(file, startSec, spanSec));
   }
   return normalized;
 }
@@ -130,7 +138,7 @@ function appendUnionSpan(
   start: number,
   end: number,
 ): void {
-  const prev = spans[spans.length - 1];
+  const prev = spans.at(-1);
   if (!prev || start > prev.end + EPS) {
     spans.push({ start, end });
   } else if (end > prev.end) {
@@ -139,7 +147,7 @@ function appendUnionSpan(
 }
 
 function appendErrorSpan(errorSpans: CoverageSpan[], item: NormalizedSourceFile): void {
-  const prev = errorSpans[errorSpans.length - 1];
+  const prev = errorSpans.at(-1);
   if (!prev || item.normStart > prev.end + EPS) {
     errorSpans.push({
       start: item.normStart,
@@ -162,7 +170,7 @@ function appendOverlapSpan(
   end: number,
   fileName: string,
 ): void {
-  const prev = overlapSpans[overlapSpans.length - 1];
+  const prev = overlapSpans.at(-1);
   if (prev && start <= prev.end + EPS) {
     if (end > prev.end) {
       prev.end = end;
@@ -178,7 +186,7 @@ function appendCoveredSpan(
   overlapSpans: CoverageSpan[],
   item: NormalizedSourceFile,
 ): void {
-  const prev = coveredSpans[coveredSpans.length - 1];
+  const prev = coveredSpans.at(-1);
   if (!prev || item.normStart > prev.end + EPS) {
     coveredSpans.push({
       start: item.normStart,
