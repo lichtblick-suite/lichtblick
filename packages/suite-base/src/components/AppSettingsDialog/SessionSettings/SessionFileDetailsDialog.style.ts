@@ -7,12 +7,14 @@ import { customTypography } from "@lichtblick/theme";
 
 export const useStyles = makeStyles()((theme) => ({
   dialogTitle: {
-    display: "flex",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: theme.spacing(1.5),
-    padding: theme.spacing(2, 2.5, 1.5),
-    borderBottom: `1px solid ${theme.palette.divider}`,
+    "&&": {
+      display: "flex",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: theme.spacing(1.5),
+      padding: theme.spacing(2, 2.5, 1.5),
+      borderBottom: `1px solid ${theme.palette.divider}`,
+    },
   },
   titleText: {
     fontWeight: 600,
@@ -20,14 +22,18 @@ export const useStyles = makeStyles()((theme) => ({
     minWidth: 0,
   },
   dialogContent: {
-    padding: theme.spacing(2, 2.5),
+    "&&": {
+      padding: theme.spacing(2, 2.5),
+    },
   },
   dialogActions: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: theme.spacing(1.25, 2.5),
-    borderTop: `1px solid ${theme.palette.divider}`,
+    "&&": {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: theme.spacing(1.5, 2.5),
+      borderTop: `1px solid ${theme.palette.divider}`,
+    },
   },
   locationRow: {
     display: "flex",
