@@ -240,12 +240,12 @@ export class McapIterableSource implements ISerializedIterableSource {
     this.#start = init.start;
     this.#end = init.end;
 
-    const sizeBytes =
-      opened.readable != undefined
-        ? Number(await opened.readable.size())
-        : this.#source.type === "file"
-          ? this.#source.file.size
-          : undefined;
+    let sizeBytes: number | undefined;
+    if (opened.readable != undefined) {
+      sizeBytes = Number(await opened.readable.size());
+    } else if (this.#source.type === "file") {
+      sizeBytes = this.#source.file.size;
+    }
 
     const pool = this.#source.pool;
     if (pool && opened.indexed) {
