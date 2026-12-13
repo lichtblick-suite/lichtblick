@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import { v4 as uuidv4 } from "uuid";
+
 const CHANNEL_NAME = "lichtblick-session-transfer";
 const QUERY_PARAM = "sessionTransfer";
 const HANDOFF_TIMEOUT_MS = 30_000;
@@ -8,13 +10,6 @@ const HANDOFF_TIMEOUT_MS = 30_000;
 type TransferMessage =
   | { type: "ready"; id: string }
   | { type: "files"; id: string; sourceId: string; files: File[] };
-
-function generateTransferId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
 
 /**
  * Opens a new browser tab and transfers local `File` handles over same-origin `BroadcastChannel`
@@ -25,7 +20,7 @@ export function openLocalFilesInNewTab(sourceId: string, files: readonly File[])
     return false;
   }
 
-  const id = generateTransferId();
+  const id = uuidv4();
   const channel = new BroadcastChannel(CHANNEL_NAME);
   const timeout = setTimeout(() => {
     channel.close();
@@ -46,10 +41,14 @@ export function openLocalFilesInNewTab(sourceId: string, files: readonly File[])
   };
 
   const targetUrl = new URL(window.location.href);
-  for (const key of [...targetUrl.searchParams.keys()]) {
+  const keysToDelete: string[] = [];
+  for (const key of targetUrl.searchParams.keys()) {
     if (key === "ds" || key === "time" || key.startsWith("ds.")) {
-      targetUrl.searchParams.delete(key);
+      keysToDelete.push(key);
     }
+  }
+  for (const key of keysToDelete) {
+    targetUrl.searchParams.delete(key);
   }
   targetUrl.searchParams.set(QUERY_PARAM, id);
 

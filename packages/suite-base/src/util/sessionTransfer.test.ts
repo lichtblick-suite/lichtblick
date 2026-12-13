@@ -95,4 +95,36 @@ describe("sessionTransfer", () => {
     expect(onReceive).not.toHaveBeenCalled();
     expect(MockBroadcastChannel.instances).toHaveLength(0);
   });
+
+  it("handles missing BroadcastChannel, timeout expiry, and manual cleanup", () => {
+    // Given: BroadcastChannel unavailable
+    (global as unknown as { BroadcastChannel: unknown }).BroadcastChannel = undefined;
+    expect(openLocalFilesInNewTab("mcap-local-file", [new File(["a"], "a.mcap")])).toBe(false);
+    expect(receiveTransferredSessionFiles(jest.fn())).toBeUndefined();
+
+    // Given: BroadcastChannel available with fake timers
+    jest.useFakeTimers();
+    (global as unknown as { BroadcastChannel: unknown }).BroadcastChannel = MockBroadcastChannel;
+    jest.spyOn(window, "open").mockReturnValue({} as Window);
+
+    // When: opener times out without receiver
+    openLocalFilesInNewTab("mcap-local-file", [new File(["a"], "a.mcap")]);
+    jest.advanceTimersByTime(31_000);
+    expect(MockBroadcastChannel.instances[0]?.closed).toBe(true);
+
+    // When: receiver mounts and is cleaned up before files arrive
+    window.history.replaceState(undefined, "", "/?sessionTransfer=abc-123");
+    const cleanup = receiveTransferredSessionFiles(jest.fn());
+    expect(cleanup).toBeDefined();
+    cleanup?.();
+    expect(MockBroadcastChannel.instances[1]?.closed).toBe(true);
+
+    // When: receiver times out
+    window.history.replaceState(undefined, "", "/?sessionTransfer=def-456");
+    receiveTransferredSessionFiles(jest.fn());
+    jest.advanceTimersByTime(31_000);
+    expect(MockBroadcastChannel.instances[2]?.closed).toBe(true);
+
+    jest.useRealTimers();
+  });
 });
