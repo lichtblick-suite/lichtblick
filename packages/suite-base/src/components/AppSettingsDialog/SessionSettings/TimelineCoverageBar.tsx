@@ -34,14 +34,13 @@ function renderMergedSpans(
   projectSpan: TimelineZoomState["projectSpan"],
 ): React.JSX.Element[] {
   const nodes: React.JSX.Element[] = [];
-  for (let i = 0; i < spans.length; i++) {
-    const span = spans[i]!;
+  for (const span of spans) {
     const projected = projectSpan(span.start, span.end);
     if (!projected) {
       continue;
     }
     nodes.push(
-      <Tooltip key={`${keyPrefix}-${i}`} title={span.label}>
+      <Tooltip key={`${keyPrefix}-${span.start}-${span.end}`} title={span.label}>
         <div
           className={className}
           style={{
@@ -55,7 +54,7 @@ function renderMergedSpans(
   return nodes;
 }
 
-export function TimelineCoverageBar(props: TimelineCoverageBarProps): React.JSX.Element {
+export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): React.JSX.Element {
   const { coverage, filesInZoom, errorCountInZoom, zoom } = props;
   const { t } = useTranslation("appSettings");
   const { classes, cx, theme } = useStyles();
@@ -170,13 +169,13 @@ export function TimelineCoverageBar(props: TimelineCoverageBarProps): React.JSX.
         onDoubleClick={zoom.resetZoom}
       >
         <div ref={zoom.timelineRef} className={classes.timelineTrackInner}>
-          {coverage.gapSpans.map((span, idx) => {
+          {coverage.gapSpans.map((span) => {
             const projected = zoom.projectSpan(span.start, span.end);
             if (!projected) {
               return undefined;
             }
             return (
-              <Tooltip key={`gap-${idx}`} title={span.label}>
+              <Tooltip key={`gap-${span.start}-${span.end}`} title={span.label}>
                 <div
                   className={classes.timelineSegmentGap}
                   style={{

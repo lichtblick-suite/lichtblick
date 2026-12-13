@@ -46,6 +46,39 @@ function collectSelectedRemoteUrls(
   return remoteUrls;
 }
 
+function filterRemainingFiles(files: readonly File[], ids: ReadonlySet<string>): File[] {
+  const remaining: File[] = [];
+  for (let i = 0; i < files.length; i++) {
+    if (!ids.has(`file-${i}`)) {
+      remaining.push(files[i]!);
+    }
+  }
+  return remaining;
+}
+
+function filterRemainingUrls(urlParam: string, ids: ReadonlySet<string>): string[] {
+  const urls = urlParam.split(",");
+  const remaining: string[] = [];
+  for (let i = 0; i < urls.length; i++) {
+    if (!ids.has(`url-${i}`)) {
+      remaining.push(urls[i]!);
+    }
+  }
+  return remaining;
+}
+
+function collectSelectedLocalFiles(files: readonly File[], ids: ReadonlySet<string>): File[] {
+  const subset: File[] = [];
+  for (const id of ids) {
+    const idx = parseIndexFromId(id);
+    const file = idx != undefined ? files[idx] : undefined;
+    if (file) {
+      subset.push(file);
+    }
+  }
+  return subset;
+}
+
 export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): SessionActions {
   const { selectSource, clearSource, selectedSource, selectedSourceArgs } = usePlayerSelection();
   const { dialogActions } = useWorkspaceActions();
@@ -73,12 +106,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
         return;
       }
       if (selectedSourceArgs.type === "file" && selectedSourceArgs.files) {
-        const remaining: File[] = [];
-        for (let i = 0; i < selectedSourceArgs.files.length; i++) {
-          if (!ids.has(`file-${i}`)) {
-            remaining.push(selectedSourceArgs.files[i]!);
-          }
-        }
+        const remaining = filterRemainingFiles(selectedSourceArgs.files, ids);
         if (remaining.length === 0) {
           clearSource?.();
         } else {
@@ -87,13 +115,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
         return;
       }
       if (selectedSourceArgs.type === "connection" && selectedSourceArgs.params?.url != undefined) {
-        const urls = selectedSourceArgs.params.url.split(",");
-        const remaining: string[] = [];
-        for (let i = 0; i < urls.length; i++) {
-          if (!ids.has(`url-${i}`)) {
-            remaining.push(urls[i]!);
-          }
-        }
+        const remaining = filterRemainingUrls(selectedSourceArgs.params.url, ids);
         if (remaining.length === 0) {
           clearSource?.();
         } else {
@@ -120,27 +142,16 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
           dsParamsArray: { urls: remoteUrls },
           time: undefined,
         });
-        const opened = window.open(nextUrl.href, "_blank", "noopener");
-        if (!opened) {
+        if (!window.open(nextUrl.href, "_blank", "noopener")) {
           enqueueSnackbar(t("sessionPopupBlocked"), { variant: "warning" });
         }
         return;
       }
 
       if (selectedSource && selectedSourceArgs?.type === "file" && selectedSourceArgs.files) {
-        const subset: File[] = [];
-        for (const id of ids) {
-          const idx = parseIndexFromId(id);
-          const file = idx != undefined ? selectedSourceArgs.files[idx] : undefined;
-          if (file) {
-            subset.push(file);
-          }
-        }
-        if (subset.length > 0) {
-          const opened = openLocalFilesInNewTab(selectedSource.id, subset);
-          if (!opened) {
-            enqueueSnackbar(t("sessionPopupBlocked"), { variant: "warning" });
-          }
+        const subset = collectSelectedLocalFiles(selectedSourceArgs.files, ids);
+        if (subset.length > 0 && !openLocalFilesInNewTab(selectedSource.id, subset)) {
+          enqueueSnackbar(t("sessionPopupBlocked"), { variant: "warning" });
         }
       }
     },

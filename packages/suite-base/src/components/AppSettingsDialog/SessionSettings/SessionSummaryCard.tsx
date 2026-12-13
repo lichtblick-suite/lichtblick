@@ -24,7 +24,7 @@ type SessionSummaryCardProps = {
   actions: SessionActions;
 };
 
-export function SessionSummaryCard(props: SessionSummaryCardProps): React.JSX.Element {
+export function SessionSummaryCard(props: Readonly<SessionSummaryCardProps>): React.JSX.Element {
   const {
     title,
     profile,

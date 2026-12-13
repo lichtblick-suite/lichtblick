@@ -61,7 +61,7 @@ function statusChipColor(status: PlayerSourceFileStatus): "success" | "warning" 
   }
 }
 
-export function SessionFileList(props: SessionFileListProps): React.JSX.Element {
+export function SessionFileList(props: Readonly<SessionFileListProps>): React.JSX.Element {
   const {
     totalFileCount,
     filesInZoomCount,

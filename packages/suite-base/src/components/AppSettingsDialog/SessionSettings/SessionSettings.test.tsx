@@ -20,7 +20,7 @@ import WorkspaceContextProvider from "@lichtblick/suite-base/providers/Workspace
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 import { makeMockAppConfiguration } from "@lichtblick/suite-base/util/makeMockAppConfiguration";
 
-import { SessionSettings } from "./SessionSettings";
+import { SessionSettings } from "./index";
 
 function renderSessionSettings(
   props: MockMessagePipelineProps = {},
@@ -221,5 +221,117 @@ describe("<SessionSettings />", () => {
     expect(clearSource).toHaveBeenCalledTimes(1);
 
     openSpy.mockRestore();
+  });
+
+  it("renders merged timeline, virtualized rows, search, status chips, and zoom buttons for >40 files", () => {
+    // Given: jsdom scroll container height so @tanstack/react-virtual renders visible rows
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetHeight",
+    );
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      value: 300,
+    });
+    const rectSpy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 500,
+      height: 300,
+      top: 0,
+      left: 0,
+      bottom: 300,
+      right: 500,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const sourceFiles: PlayerSourceFile[] = [];
+    for (let i = 0; i < 45; i++) {
+      const status = i === 0 ? "error" : i === 1 ? "loading" : "ready";
+      // Create an overlap on i===2 and a gap before i===20
+      const startSec = i === 2 ? 15 : i >= 20 ? i * 10 + 40 : i * 10;
+      sourceFiles.push({
+        id: `url-${i}`,
+        name: `chunk_${String(i).padStart(3, "0")}.mcap`,
+        location: `https://example.com/chunk_${String(i).padStart(3, "0")}.mcap`,
+        sizeBytes: 1_000_000,
+        startTime: { sec: startSec, nsec: 0 },
+        endTime: { sec: startSec + 10, nsec: 0 },
+        format: "MCAP",
+        status,
+        errorMessage: status === "error" ? "HTTP 503" : undefined,
+      });
+    }
+    const selectSource = jest.fn();
+    renderSessionSettings(
+      {
+        name: "45 files",
+        fileCount: 45,
+        sourceFiles,
+        presence: PlayerPresence.PRESENT,
+        startTime: { sec: 0, nsec: 0 },
+        endTime: { sec: 500, nsec: 0 },
+        seekPlayback: jest.fn(),
+        alerts: [{ severity: "error", message: "HTTP 503" }],
+      },
+      {
+        selectSource,
+        selectedSource: {
+          id: "remote-file",
+          type: "connection",
+          displayName: "Remote file",
+          initialize: jest.fn(),
+        },
+        selectedSourceArgs: {
+          type: "connection",
+          params: { url: sourceFiles.map((f) => f.location).join(",") },
+        },
+      },
+    );
+
+    // Then: virtualized rows, search input, status chips, and merged timeline render
+    expect(screen.getByText("HTTP 503")).toBeTruthy();
+    expect(screen.getByText("Errors (1)")).toBeTruthy();
+    expect(screen.getByText("Loading (1)")).toBeTruthy();
+    expect(screen.getByText("Ready (43)")).toBeTruthy();
+
+    // When: filter by Errors, Loading, Ready, All, and search query
+    fireEvent.click(screen.getByText("Errors (1)"));
+    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+    fireEvent.click(screen.getByText("Loading (1)"));
+    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+    fireEvent.click(screen.getByText("Ready (43)"));
+    expect(screen.getByText("Opened files (43 / 45)")).toBeTruthy();
+    fireEvent.click(screen.getByText("All (45)"));
+
+    const searchInput = screen.getByPlaceholderText("Filter files…");
+    fireEvent.change(searchInput, { target: { value: "chunk_000" } });
+    expect(screen.getByText("Opened files (1 / 45)")).toBeTruthy();
+
+    // Select & remove via per-row controls and bulk bar
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_000.mcap" }));
+    fireEvent.click(screen.getByText("Remove"));
+    expect(selectSource).toHaveBeenCalled();
+
+    // Zoom in and zoom out buttons
+    fireEvent.change(searchInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+
+    rectSpy.mockRestore();
+    if (originalOffsetHeight) {
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalOffsetHeight);
+    }
+    if (originalClientHeight) {
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
+    }
   });
 });
