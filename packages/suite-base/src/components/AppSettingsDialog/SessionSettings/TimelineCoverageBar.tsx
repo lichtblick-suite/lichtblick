@@ -119,6 +119,34 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
     [filesInZoom, selectedIds, showIndividual],
   );
 
+  const visibleCoveredSpans = useMemo(() => {
+    if (!zoom.isZoomed) {
+      return coverage.coveredSpans;
+    }
+    const result: CoverageSpan[] = [];
+    for (const span of coverage.coveredSpans) {
+      if (span.end < zoom.zoomStart || span.start > zoom.zoomEnd) {
+        continue;
+      }
+      let count = 0;
+      for (const item of filesInZoom) {
+        if (
+          item.file.status !== "error" &&
+          item.normEnd >= span.start &&
+          item.normStart <= span.end
+        ) {
+          count += 1;
+        }
+      }
+      result.push({
+        ...span,
+        fileCount: count,
+        label: count === 1 ? "1 file in view" : `${count} contiguous files in view`,
+      });
+    }
+    return result;
+  }, [coverage.coveredSpans, filesInZoom, zoom.isZoomed, zoom.zoomEnd, zoom.zoomStart]);
+
   const summaryParts = [`${t("sessionTimelineCoverage")} · ${coverage.coveragePercent}%`];
   if (coverage.gapSpans.length > 0) {
     summaryParts.push(
@@ -310,7 +338,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
           ) : (
             <>
               {renderMergedSpans(
-                coverage.coveredSpans,
+                visibleCoveredSpans,
                 cx(classes.timelineSegment, { [classes.timelineSegmentDimmed]: hasSelection }),
                 0.5,
                 "cov",
@@ -371,7 +399,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
             />
             {showIndividual
               ? `${t("sessionIndividualFiles")} (${filesInZoom.length})`
-              : `${t("sessionCovered")} (${coverage.coveredSpans.length})`}
+              : `${t("sessionCovered")} (${filesInZoom.length})`}
           </Typography>
           {coverage.gapSpans.length > 0 && (
             <Typography variant="caption" color="text.secondary">
