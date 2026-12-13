@@ -59,6 +59,7 @@ export const appSettings = {
   sessionFilterFiles: "Filter files…",
   sessionGapMany: "{{count}} gaps",
   sessionGapOne: "{{count}} gap",
+  sessionInTimelineRange: "In timeline range",
   sessionIndividualFiles: "Individual files",
   sessionMessages: "Messages",
   sessionMetadataCount: "{{count}} metadata records",

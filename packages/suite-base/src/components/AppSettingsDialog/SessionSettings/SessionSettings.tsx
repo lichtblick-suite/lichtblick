@@ -60,11 +60,13 @@ export function SessionSettings(): React.JSX.Element {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [filterByZoom, setFilterByZoom] = useState(false);
   const [inspectedFileId, setInspectedFileId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     setSearch("");
     setStatusFilter("all");
+    setFilterByZoom(false);
     setInspectedFileId(undefined);
   }, [sourceFiles]);
 
@@ -74,6 +76,12 @@ export function SessionSettings(): React.JSX.Element {
 
   const zoom = useTimelineZoom(sessionStartSec, sessionEndSec, sourceFiles);
   const actions = useSessionActions(sourceFiles);
+
+  useEffect(() => {
+    if (!zoom.isZoomed) {
+      setFilterByZoom(false);
+    }
+  }, [zoom.isZoomed]);
 
   const coverage = useMemo(
     () => computeTimelineCoverage(sourceFiles, startTime, endTime),
@@ -105,11 +113,13 @@ export function SessionSettings(): React.JSX.Element {
     return result;
   }, [coverage.normalizedFiles, zoom.isZoomed, zoom.zoomStart, zoom.zoomEnd]);
 
+  const listBaseFiles = zoom.isZoomed && filterByZoom ? filesInZoom : coverage.normalizedFiles;
+
   const statusCounts = useMemo(() => {
     let ready = 0;
     let loading = 0;
     let error = 0;
-    for (const item of filesInZoom) {
+    for (const item of listBaseFiles) {
       if (item.file.status === "ready") {
         ready += 1;
       } else if (item.file.status === "loading") {
@@ -119,15 +129,15 @@ export function SessionSettings(): React.JSX.Element {
       }
     }
     return { ready, loading, error };
-  }, [filesInZoom]);
+  }, [listBaseFiles]);
 
   const filteredFiles = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (statusFilter === "all" && query.length === 0) {
-      return filesInZoom;
+      return listBaseFiles;
     }
     const result: NormalizedSourceFile[] = [];
-    for (const item of filesInZoom) {
+    for (const item of listBaseFiles) {
       if (statusFilter !== "all" && item.file.status !== statusFilter) {
         continue;
       }
@@ -141,7 +151,7 @@ export function SessionSettings(): React.JSX.Element {
       result.push(item);
     }
     return result;
-  }, [filesInZoom, search, statusFilter]);
+  }, [listBaseFiles, search, statusFilter]);
 
   const selection = useSessionFileSelection(filteredFiles, sourceFiles);
 
@@ -245,6 +255,7 @@ export function SessionSettings(): React.JSX.Element {
           <SessionFileList
             totalFileCount={sourceFiles.length}
             filesInZoomCount={filesInZoom.length}
+            listBaseCount={listBaseFiles.length}
             filteredFiles={filteredFiles}
             statusCounts={statusCounts}
             search={search}
@@ -252,6 +263,10 @@ export function SessionSettings(): React.JSX.Element {
             statusFilter={statusFilter}
             onStatusFilterChange={setStatusFilter}
             isZoomed={zoom.isZoomed}
+            filterByZoom={filterByZoom}
+            onToggleFilterByZoom={() => {
+              setFilterByZoom((prev) => !prev);
+            }}
             fromInput={zoom.fromInput}
             toInput={zoom.toInput}
             onResetZoom={zoom.resetZoom}

@@ -38,6 +38,7 @@ export type StatusFilter = "all" | PlayerSourceFileStatus;
 type SessionFileListProps = {
   totalFileCount: number;
   filesInZoomCount: number;
+  listBaseCount: number;
   filteredFiles: readonly NormalizedSourceFile[];
   statusCounts: { ready: number; loading: number; error: number };
   search: string;
@@ -45,6 +46,8 @@ type SessionFileListProps = {
   statusFilter: StatusFilter;
   onStatusFilterChange: (value: StatusFilter) => void;
   isZoomed: boolean;
+  filterByZoom: boolean;
+  onToggleFilterByZoom: () => void;
   fromInput: string;
   toInput: string;
   onResetZoom: () => void;
@@ -69,6 +72,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
   const {
     totalFileCount,
     filesInZoomCount,
+    listBaseCount,
     filteredFiles,
     statusCounts,
     search,
@@ -76,6 +80,8 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
     statusFilter,
     onStatusFilterChange,
     isZoomed,
+    filterByZoom,
+    onToggleFilterByZoom,
     fromInput,
     toInput,
     onResetZoom,
@@ -102,7 +108,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
     (statusCounts.loading > 0 ? 1 : 0) +
     (statusCounts.error > 0 ? 1 : 0);
   const showStatusChips = distinctStatusCount > 1 || statusFilter !== "all";
-  const isNarrowed = filteredFiles.length !== totalFileCount || isZoomed;
+  const isNarrowed = filteredFiles.length !== totalFileCount || (isZoomed && filterByZoom);
 
   return (
     <Stack gap={1.25}>
@@ -135,6 +141,15 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
               {t("sessionShowingFiles", { shown: filteredFiles.length, total: totalFileCount })}
             </Typography>
           )}
+          {isZoomed && (
+            <Chip
+              label={`${t("sessionInTimelineRange")} (${filesInZoomCount})`}
+              size="small"
+              color={filterByZoom ? "primary" : "default"}
+              variant={filterByZoom ? "filled" : "outlined"}
+              onClick={onToggleFilterByZoom}
+            />
+          )}
         </Stack>
 
         {totalFileCount > 3 && (
@@ -161,7 +176,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
       {showStatusChips && (
         <Stack direction="row" gap={0.75} flexWrap="wrap">
           <Chip
-            label={`${t("sessionFilterAll")} (${filesInZoomCount})`}
+            label={`${t("sessionFilterAll")} (${listBaseCount})`}
             size="small"
             color={statusFilter === "all" ? "primary" : "default"}
             variant={statusFilter === "all" ? "filled" : "outlined"}
@@ -277,11 +292,11 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
         {filteredFiles.length === 0 ? (
           <div className={classes.emptyRangeState} data-testid="session-empty-range">
             <Typography variant="body2" fontWeight={600}>
-              {isZoomed
+              {isZoomed && filterByZoom
                 ? `${t("sessionNoDataInRange")} ${fromInput} → ${toInput}`
                 : t("sessionNoMatchingFiles")}
             </Typography>
-            {isZoomed && (
+            {isZoomed && filterByZoom && (
               <Button
                 size="small"
                 variant="outlined"

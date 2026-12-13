@@ -144,7 +144,8 @@ describe("<SessionSettings />", () => {
     fireEvent.change(endInput, { target: { value: "01:02:30" } });
     fireEvent.keyDown(endInput, { key: "Enter" });
 
-    // Then: explicit no-data range message appears
+    // Then: list stays unlocked by default, and toggling "In timeline range (0)" shows empty range message
+    fireEvent.click(screen.getByText("In timeline range (0)"));
     expect(screen.getByTestId("session-empty-range").textContent).toContain(
       "No data in range 01:01:30 → 01:02:30",
     );
