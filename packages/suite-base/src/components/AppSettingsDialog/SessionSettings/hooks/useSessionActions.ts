@@ -33,6 +33,17 @@ function parseIndexFromId(id: string): number | undefined {
   return Number.isInteger(num) && num >= 0 ? num : undefined;
 }
 
+function buildRemoteSessionUrl(remoteUrls: string[], sourceId: string): URL {
+  const baseUrl = new URL(window.location.href);
+  // Strip mcap-bundle so the new tab / shared link opens only the selected files instead of the full bundle.
+  baseUrl.searchParams.delete("mcap-bundle");
+  return updateAppURLState(baseUrl, {
+    ds: sourceId,
+    dsParamsArray: { urls: remoteUrls },
+    time: undefined,
+  });
+}
+
 function collectSelectedRemoteUrls(
   sourceFiles: readonly PlayerSourceFile[],
   ids: ReadonlySet<string>,
@@ -137,11 +148,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
       }
       const remoteUrls = collectSelectedRemoteUrls(sourceFiles, ids);
       if (remoteUrls.length > 0) {
-        const nextUrl = updateAppURLState(new URL(window.location.href), {
-          ds: selectedSource?.id ?? "remote-file",
-          dsParamsArray: { urls: remoteUrls },
-          time: undefined,
-        });
+        const nextUrl = buildRemoteSessionUrl(remoteUrls, selectedSource?.id ?? "remote-file");
         window.open(nextUrl.href, "_blank", "noopener");
         return;
       }
@@ -162,11 +169,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
       if (remoteUrls.length === 0) {
         return;
       }
-      const sessionUrl = updateAppURLState(new URL(window.location.href), {
-        ds: selectedSource?.id ?? "remote-file",
-        dsParamsArray: { urls: remoteUrls },
-        time: undefined,
-      });
+      const sessionUrl = buildRemoteSessionUrl(remoteUrls, selectedSource?.id ?? "remote-file");
       void navigator.clipboard.writeText(sessionUrl.href).then(
         () => {
           enqueueSnackbar(

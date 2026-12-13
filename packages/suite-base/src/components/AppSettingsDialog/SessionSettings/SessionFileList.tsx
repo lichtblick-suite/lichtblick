@@ -13,6 +13,7 @@ import {
   Chip,
   IconButton,
   InputAdornment,
+  Skeleton,
   TextField,
   Tooltip,
   Typography,
@@ -333,11 +334,19 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                       </Stack>
                     )}
 
-                    <Typography className={classes.fileMeta}>
-                      {item.startLabel} → {item.endLabel} ({item.durationLabel})
-                      {file.sizeBytes != undefined && ` · ${formatBytes(file.sizeBytes)}`}
-                      {file.format != undefined && ` · ${file.format}`}
-                    </Typography>
+                    {file.status === "loading" && file.startTime == undefined ? (
+                      <Skeleton variant="text" width={180} height={16} />
+                    ) : (
+                      <Typography className={classes.fileMeta}>
+                        {file.startTime != undefined
+                          ? `${item.startLabel} → ${item.endLabel} (${item.durationLabel})`
+                          : undefined}
+                        {file.sizeBytes != undefined &&
+                          `${file.startTime != undefined ? " · " : ""}${formatBytes(file.sizeBytes)}`}
+                        {file.format != undefined &&
+                          `${file.startTime != undefined || file.sizeBytes != undefined ? " · " : ""}${file.format}`}
+                      </Typography>
+                    )}
 
                     {file.errorMessage != undefined && (
                       <Typography variant="caption" color="error">

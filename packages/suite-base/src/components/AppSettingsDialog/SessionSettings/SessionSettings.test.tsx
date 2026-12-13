@@ -187,12 +187,13 @@ describe("<SessionSettings />", () => {
       },
     );
 
-    // When: user selects all visible files and clicks "Open as new session"
+    // When: user selects all visible files and clicks "Open as new session" while mcap-bundle is in URL
+    window.history.replaceState(undefined, "", "/?mcap-bundle=bundle-999");
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible files" }));
     expect(screen.getByTestId("session-selection-bar").textContent).toContain("2 selected");
     fireEvent.click(screen.getByText("Open as new session"));
 
-    // Then: opens deep-link URL in new tab
+    // Then: opens deep-link URL in new tab without stale mcap-bundle param
     expect(openSpy).toHaveBeenCalledWith(
       expect.stringContaining("ds=remote-file"),
       "_blank",
@@ -200,6 +201,7 @@ describe("<SessionSettings />", () => {
     );
     expect(openSpy.mock.calls[0]?.[0]).toContain("a.mcap");
     expect(openSpy.mock.calls[0]?.[0]).toContain("b.mcap");
+    expect(openSpy.mock.calls[0]?.[0]).not.toContain("mcap-bundle=");
 
     // When: user clicks "Copy session link"
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -211,6 +213,7 @@ describe("<SessionSettings />", () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("ds=remote-file"));
     expect(writeText.mock.calls[0]?.[0]).toContain("a.mcap");
     expect(writeText.mock.calls[0]?.[0]).toContain("b.mcap");
+    expect(writeText.mock.calls[0]?.[0]).not.toContain("mcap-bundle=");
     expect(await screen.findByText("Copied session link to clipboard (2)")).toBeTruthy();
 
     // When: user clicks Reload and Close
