@@ -9,7 +9,7 @@ import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelecti
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import { PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 import { updateAppURLState } from "@lichtblick/suite-base/util/appURLState";
-import { openLocalFilesInNewTab } from "@lichtblick/suite-base/util/sessionTransfer";
+import { getBaseAppUrl, openLocalFilesInNewTab } from "@lichtblick/suite-base/util/sessionTransfer";
 
 export type SessionActions = {
   canMutateFiles: boolean;
@@ -34,7 +34,7 @@ function parseIndexFromId(id: string): number | undefined {
 }
 
 function buildRemoteSessionUrl(remoteUrls: string[], sourceId: string): URL {
-  const baseUrl = new URL(window.location.href);
+  const baseUrl = getBaseAppUrl();
   // Strip mcap-bundle so the new tab / shared link opens only the selected files instead of the full bundle.
   baseUrl.searchParams.delete("mcap-bundle");
   return updateAppURLState(baseUrl, {
