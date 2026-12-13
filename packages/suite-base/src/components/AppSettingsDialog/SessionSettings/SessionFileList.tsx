@@ -98,7 +98,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
   const virtualizer = useVirtualizer({
     count: filteredFiles.length,
     getScrollElement: () => listScrollRef.current,
-    estimateSize: () => 82,
+    estimateSize: () => 92,
     overscan: 6,
   });
 
