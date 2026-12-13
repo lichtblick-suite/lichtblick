@@ -70,6 +70,7 @@ function renderMergedSpans(
   minWidthPercent: number,
   keyPrefix: string,
   projectSpan: TimelineZoomState["projectSpan"],
+  onSpanClick?: (span: CoverageSpan) => void,
 ): React.JSX.Element[] {
   const nodes: React.JSX.Element[] = [];
   for (const span of spans) {
@@ -85,11 +86,36 @@ function renderMergedSpans(
             left: `${projected.left}%`,
             width: `${Math.max(projected.width, minWidthPercent)}%`,
           }}
+          onPointerDown={
+            onSpanClick
+              ? (event) => {
+                  event.stopPropagation();
+                }
+              : undefined
+          }
+          onClick={
+            onSpanClick
+              ? (event) => {
+                  event.stopPropagation();
+                  onSpanClick(span);
+                }
+              : undefined
+          }
         />
       </Tooltip>,
     );
   }
   return nodes;
+}
+
+function zoomToPaddedSpan(
+  start: number,
+  end: number,
+  zoomToRange: (s: number, e: number) => void,
+): void {
+  const width = Math.max(end - start, 0.002);
+  const pad = Math.max(width * 0.15, 0.005);
+  zoomToRange(Math.max(0, start - pad), Math.min(1, end + pad));
 }
 
 export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): React.JSX.Element {
@@ -263,6 +289,21 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                         left: `${projected.left}%`,
                         width: `${Math.max(projected.width, 1.5)}%`,
                       }}
+                      onPointerDown={
+                        hasSelection && isSelected
+                          ? (event) => {
+                              event.stopPropagation();
+                            }
+                          : undefined
+                      }
+                      onClick={
+                        hasSelection && isSelected
+                          ? (event) => {
+                              event.stopPropagation();
+                              zoomToPaddedSpan(item.normStart, item.normEnd, zoom.zoomToRange);
+                            }
+                          : undefined
+                      }
                     />
                   </Tooltip>
                 );
@@ -291,6 +332,9 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                   0.6,
                   "sel",
                   zoom.projectSpan,
+                  (span) => {
+                    zoomToPaddedSpan(span.start, span.end, zoom.zoomToRange);
+                  },
                 )}
               {renderMergedSpans(
                 coverage.overlapSpans,

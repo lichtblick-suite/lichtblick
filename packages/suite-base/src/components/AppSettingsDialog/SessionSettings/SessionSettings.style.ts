@@ -87,10 +87,14 @@ export const useStyles = makeStyles()((theme) => ({
   },
   timelineSegmentDimmed: {
     opacity: 0.28,
+    "&:hover": {
+      opacity: 0.35,
+    },
   },
   timelineSegmentSelected: {
     opacity: 1,
     zIndex: 1,
+    cursor: "pointer",
     boxShadow: `inset 0 0 0 1px ${theme.palette.text.primary}`,
   },
   timelineSegmentOverlap: {

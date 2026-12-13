@@ -345,10 +345,11 @@ describe("<SessionSettings />", () => {
     expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
     fireEvent.click(screen.getAllByText("Close").at(-1)!);
 
-    // Select multiple contiguous files in >40-file merged mode, then remove
+    // Select multiple contiguous files in >40-file merged mode, zoom to selection, then remove
     fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_000.mcap" }));
     fireEvent.change(searchInput, { target: { value: "chunk_001" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_001.mcap" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom to selection" }));
     fireEvent.click(screen.getByText("Remove"));
     expect(selectSource).toHaveBeenCalled();
 

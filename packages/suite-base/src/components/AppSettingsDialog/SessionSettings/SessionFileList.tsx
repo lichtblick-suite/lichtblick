@@ -6,6 +6,7 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SearchIcon from "@mui/icons-material/Search";
+import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutMapIcon from "@mui/icons-material/ZoomOutMap";
 import {
   Button,
@@ -47,6 +48,7 @@ type SessionFileListProps = {
   fromInput: string;
   toInput: string;
   onResetZoom: () => void;
+  onZoomToSelection?: () => void;
   onInspectFile: (item: NormalizedSourceFile) => void;
   selection: SessionFileSelection;
   actions: SessionActions;
@@ -77,6 +79,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
     fromInput,
     toInput,
     onResetZoom,
+    onZoomToSelection,
     onInspectFile,
     selection,
     actions,
@@ -219,6 +222,17 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
             </Typography>
           </Stack>
           <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap">
+            {onZoomToSelection != undefined && (
+              <Tooltip title={t("sessionZoomToSelection")}>
+                <IconButton
+                  size="small"
+                  aria-label={t("sessionZoomToSelection")}
+                  onClick={onZoomToSelection}
+                >
+                  <ZoomInIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             <Button
               size="small"
               variant="contained"

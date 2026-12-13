@@ -255,6 +255,28 @@ export function SessionSettings(): React.JSX.Element {
             fromInput={zoom.fromInput}
             toInput={zoom.toInput}
             onResetZoom={zoom.resetZoom}
+            onZoomToSelection={
+              sourceFiles.length > 1 && sessionSpanSec > 0
+                ? () => {
+                    let minStart = 1;
+                    let maxEnd = 0;
+                    for (const item of coverage.normalizedFiles) {
+                      if (selection.selectedIds.has(item.file.id)) {
+                        if (item.normStart < minStart) {
+                          minStart = item.normStart;
+                        }
+                        if (item.normEnd > maxEnd) {
+                          maxEnd = item.normEnd;
+                        }
+                      }
+                    }
+                    if (maxEnd > minStart) {
+                      const pad = Math.max((maxEnd - minStart) * 0.05, 0.005);
+                      zoom.zoomToRange(Math.max(0, minStart - pad), Math.min(1, maxEnd + pad));
+                    }
+                  }
+                : undefined
+            }
             onInspectFile={(item) => {
               setInspectedFileId(item.file.id);
             }}

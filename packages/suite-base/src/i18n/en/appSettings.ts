@@ -103,6 +103,7 @@ export const appSettings = {
   sessionZoomIn: "Zoom in",
   sessionZoomOut: "Zoom out",
   sessionZoomStart: "Zoom start time",
+  sessionZoomToSelection: "Zoom to selection",
   settings: "Settings",
   timestampFormat: "Timestamp format",
   webApp: "Web app",
