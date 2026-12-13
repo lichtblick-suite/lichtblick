@@ -90,7 +90,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
     overscan: 6,
   });
 
-  const showSelect = totalFileCount > 1;
+  const showSelect = totalFileCount >= 1;
 
   return (
     <Stack gap={1.25}>
@@ -142,7 +142,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
         )}
       </Stack>
 
-      {filesInZoomCount > 3 && (
+      {(filesInZoomCount > 3 || statusFilter !== "all") && (
         <Stack direction="row" gap={0.75} flexWrap="wrap">
           <Chip
             label={`${t("sessionFilterAll")} (${filesInZoomCount})`}
@@ -297,7 +297,9 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                       onChange={() => {
                         selection.toggleFile(file.id);
                       }}
-                      slotProps={{ input: { "aria-label": `Select ${file.name}` } }}
+                      slotProps={{
+                        input: { "aria-label": t("sessionSelectFile", { name: file.name }) },
+                      }}
                     />
                   ) : (
                     <span />
@@ -309,7 +311,13 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                         <TextMiddleTruncate text={file.name} />
                       </div>
                       <Chip
-                        label={file.status}
+                        label={
+                          file.status === "ready"
+                            ? t("sessionStatusReady")
+                            : file.status === "loading"
+                              ? t("sessionStatusLoading")
+                              : t("sessionError")
+                        }
                         color={statusChipColor(file.status)}
                         size="small"
                         variant="outlined"

@@ -4,7 +4,7 @@
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import ZoomOutMapIcon from "@mui/icons-material/ZoomOutMap";
-import { Button, IconButton, TextField, Tooltip, Typography } from "@mui/material";
+import { alpha, Button, IconButton, TextField, Tooltip, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
@@ -64,16 +64,24 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
   const summaryParts = [`${t("sessionTimelineCoverage")} · ${coverage.coveragePercent}%`];
   if (coverage.gapSpans.length > 0) {
     summaryParts.push(
-      `${coverage.gapSpans.length} gap${coverage.gapSpans.length === 1 ? "" : "s"}`,
+      t(coverage.gapSpans.length === 1 ? "sessionGapOne" : "sessionGapMany", {
+        count: coverage.gapSpans.length,
+      }),
     );
   }
   if (coverage.overlapSpans.length > 0) {
     summaryParts.push(
-      `${coverage.overlapSpans.length} overlap${coverage.overlapSpans.length === 1 ? "" : "s"}`,
+      t(coverage.overlapSpans.length === 1 ? "sessionOverlapOne" : "sessionOverlapMany", {
+        count: coverage.overlapSpans.length,
+      }),
     );
   }
   if (errorCountInZoom > 0) {
-    summaryParts.push(`${errorCountInZoom} error${errorCountInZoom === 1 ? "" : "s"}`);
+    summaryParts.push(
+      t(errorCountInZoom === 1 ? "sessionErrorOne" : "sessionErrorMany", {
+        count: errorCountInZoom,
+      }),
+    );
   }
 
   return (
@@ -282,7 +290,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                 className={classes.legendDot}
                 style={{
                   border: `1px dashed ${theme.palette.text.disabled}`,
-                  backgroundImage: `repeating-linear-gradient(-45deg, transparent, transparent 2px, ${theme.palette.text.disabled}55 2px, ${theme.palette.text.disabled}55 4px)`,
+                  backgroundImage: `repeating-linear-gradient(-45deg, transparent, transparent 2px, ${alpha(theme.palette.text.disabled, 0.35)} 2px, ${alpha(theme.palette.text.disabled, 0.35)} 4px)`,
                 }}
               />
               {t("sessionNoDataGap")}

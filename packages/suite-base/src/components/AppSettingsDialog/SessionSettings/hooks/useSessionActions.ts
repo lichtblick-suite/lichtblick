@@ -142,9 +142,7 @@ export function useSessionActions(sourceFiles: readonly PlayerSourceFile[]): Ses
           dsParamsArray: { urls: remoteUrls },
           time: undefined,
         });
-        if (!window.open(nextUrl.href, "_blank", "noopener")) {
-          enqueueSnackbar(t("sessionPopupBlocked"), { variant: "warning" });
-        }
+        window.open(nextUrl.href, "_blank", "noopener");
         return;
       }
 
