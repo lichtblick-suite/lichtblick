@@ -164,15 +164,21 @@ export function SessionFileDetailsDialog(
                   <span className={classes.kvVal}>{mcapInfo.library ?? "—"}</span>
                   <span className={classes.kvKey}>{t("sessionChunksCompression")}</span>
                   <span className={classes.kvVal}>
-                    {mcapInfo.chunkCount.toLocaleString()} chunks ·{" "}
+                    {t("sessionChunksCount", { count: mcapInfo.chunkCount.toLocaleString() })} ·{" "}
                     {mcapInfo.compressions.length > 0
                       ? mcapInfo.compressions.join(", ")
                       : t("sessionUncompressed")}
                   </span>
                   <span className={classes.kvKey}>{t("sessionSchemasAttachments")}</span>
                   <span className={classes.kvVal}>
-                    {mcapInfo.schemaCount} schemas · {mcapInfo.attachmentCount ?? 0} attachments ·{" "}
-                    {mcapInfo.metadataCount ?? 0} metadata records
+                    {t("sessionSchemasCount", { count: mcapInfo.schemaCount })} ·{" "}
+                    {t("sessionAttachmentsCount", {
+                      count: mcapInfo.attachmentCount ?? "—",
+                    })}{" "}
+                    ·{" "}
+                    {t("sessionMetadataCount", {
+                      count: mcapInfo.metadataCount ?? "—",
+                    })}
                   </span>
                 </>
               )}
