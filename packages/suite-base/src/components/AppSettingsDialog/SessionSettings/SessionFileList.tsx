@@ -122,6 +122,7 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
     >
       {showSelect ? (
         <Checkbox
+          className={classes.fileRowControl}
           size="small"
           checked={isSelected}
           onChange={() => {
@@ -173,22 +174,24 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
         )}
       </button>
 
-      <Stack direction="row" alignItems="center" gap={0.25}>
-        {file.location != undefined && <CopyButton size="small" getText={() => copyTarget} />}
-        {canMutate && (
-          <Tooltip title={t("sessionRemoveFile")}>
-            <IconButton
-              size="small"
-              aria-label={`${t("sessionRemoveFile")} ${file.name}`}
-              onClick={() => {
-                onRemove(file.id);
-              }}
-            >
-              <DeleteOutlineIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        )}
-      </Stack>
+      <div className={classes.fileRowControl}>
+        <Stack direction="row" alignItems="center" gap={0.25}>
+          {file.location != undefined && <CopyButton size="small" getText={() => copyTarget} />}
+          {canMutate && (
+            <Tooltip title={t("sessionRemoveFile")}>
+              <IconButton
+                size="small"
+                aria-label={`${t("sessionRemoveFile")} ${file.name}`}
+                onClick={() => {
+                  onRemove(file.id);
+                }}
+              >
+                <DeleteOutlineIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </Stack>
+      </div>
     </div>
   );
 }
