@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { ErrorCircle16Filled } from "@fluentui/react-icons";
-import { CircularProgress, IconButton } from "@mui/material";
+import { CircularProgress, IconButton, Tooltip } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import tinycolor from "tinycolor2";
 import { makeStyles } from "tss-react/mui";
@@ -64,13 +64,24 @@ const useStyles = makeStyles<void, "adornmentError">()((theme, _params, _classes
   },
   fileCount: {
     flex: "none",
+    font: "inherit",
     fontSize: theme.typography.caption.fontSize,
     lineHeight: 1.4,
     padding: theme.spacing(0.125, 0.75),
     borderRadius: 10,
+    border: "none",
+    outline: "none",
+    cursor: "pointer",
     backgroundColor: tinycolor(theme.palette.appBar.text).setAlpha(0.14).toRgbString(),
     color: theme.palette.appBar.text,
     fontVariantNumeric: "tabular-nums",
+    "&:hover": {
+      backgroundColor: tinycolor(theme.palette.appBar.text).setAlpha(0.24).toRgbString(),
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${theme.palette.primary.main}`,
+      outlineOffset: 1,
+    },
   },
   iconButton: {
     padding: 0,
@@ -100,7 +111,7 @@ export function DataSource(): React.JSX.Element {
   const playerAlerts = useMessagePipeline(selectPlayerAlerts) ?? [];
   const seek = useMessagePipeline(selectSeek);
 
-  const { sidebarActions } = useWorkspaceActions();
+  const { dialogActions, sidebarActions } = useWorkspaceActions();
 
   // A crude but correct proxy (for our current architecture) for whether a connection is live
   const isLiveConnection = seek == undefined;
@@ -127,9 +138,19 @@ export function DataSource(): React.JSX.Element {
             <TextMiddleTruncate text={playerDisplayName ?? `<${t("unknown")}>`} />
           </div>
           {playerFileCount != undefined && playerFileCount > 1 && (
-            <span className={classes.fileCount} data-testid="app-bar-file-count">
-              {t("fileCount", { count: playerFileCount })}
-            </span>
+            <Tooltip title={t("manageSession")}>
+              <button
+                type="button"
+                className={classes.fileCount}
+                data-testid="app-bar-file-count"
+                onClick={(event) => {
+                  event.currentTarget.blur();
+                  dialogActions.preferences.open("session");
+                }}
+              >
+                {t("fileCount", { count: playerFileCount })}
+              </button>
+            </Tooltip>
           )}
           {isLiveConnection && (
             <>

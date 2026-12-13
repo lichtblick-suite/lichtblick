@@ -3,13 +3,17 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import MockMessagePipelineProvider, {
   MockMessagePipelineProps,
 } from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
 import MultiProvider from "@lichtblick/suite-base/components/MultiProvider";
 import AppConfigurationContext from "@lichtblick/suite-base/context/AppConfigurationContext";
+import {
+  useWorkspaceStore,
+  WorkspaceContextStore,
+} from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
 import { initI18n } from "@lichtblick/suite-base/i18n";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 import WorkspaceContextProvider from "@lichtblick/suite-base/providers/WorkspaceContextProvider";
@@ -17,6 +21,17 @@ import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 import { makeMockAppConfiguration } from "@lichtblick/suite-base/util/makeMockAppConfiguration";
 
 import { DataSource } from "./DataSource";
+
+const selectPreferences = (store: WorkspaceContextStore) => store.dialogs.preferences;
+
+function PreferencesObserver(): React.JSX.Element {
+  const preferences = useWorkspaceStore(selectPreferences);
+  return (
+    <div data-testid="preferences-state">
+      {`${String(preferences.open)}:${preferences.initialTab ?? ""}`}
+    </div>
+  );
+}
 
 function renderDataSource(props: MockMessagePipelineProps = {}) {
   const appConfiguration = makeMockAppConfiguration();
@@ -31,6 +46,7 @@ function renderDataSource(props: MockMessagePipelineProps = {}) {
   return render(
     <MultiProvider providers={providers}>
       <DataSource />
+      <PreferencesObserver />
     </MultiProvider>,
   );
 }
@@ -54,6 +70,21 @@ describe("<DataSource />", () => {
     // Then
     const badge = screen.getByTestId("app-bar-file-count");
     expect(badge.textContent).toBe("3 files");
+  });
+
+  it("opens Settings to the session tab when clicking the file count badge", () => {
+    // Given
+    renderDataSource({
+      name: "a.mcap, b.mcap",
+      fileCount: 2,
+      presence: PlayerPresence.PRESENT,
+    });
+
+    // When
+    fireEvent.click(screen.getByTestId("app-bar-file-count"));
+
+    // Then
+    expect(screen.getByTestId("preferences-state").textContent).toBe("true:session");
   });
 
   it("does not render a file count badge when only one file is opened", () => {

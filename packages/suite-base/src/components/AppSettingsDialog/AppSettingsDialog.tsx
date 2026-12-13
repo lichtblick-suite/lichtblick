@@ -44,6 +44,7 @@ import {
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks/useAppConfigurationValue";
 import isDesktopApp from "@lichtblick/suite-base/util/isDesktopApp";
 
+import { SessionSettings } from "./SessionSettings";
 import {
   AutoUpdate,
   ColorSchemeSettings,
@@ -107,6 +108,7 @@ export function AppSettingsDialog(
           onChange={handleTabChange}
         >
           <Tab className={classes.tab} label={t("general")} value="general" />
+          <Tab className={classes.tab} label={t("session")} value="session" />
           <Tab className={classes.tab} label={t("extensions")} value="extensions" />
           <Tab
             className={classes.tab}
@@ -148,6 +150,14 @@ export function AppSettingsDialog(
                 />
               </Stack>
             </Stack>
+          </section>
+
+          <section
+            className={cx(classes.tabPanel, {
+              [classes.tabPanelActive]: activeTab === "session",
+            })}
+          >
+            {activeTab === "session" && <SessionSettings />}
           </section>
 
           <section
