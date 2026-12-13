@@ -66,7 +66,7 @@ function formatUtcTimestamp(time: Time | undefined): string {
 }
 
 export function SessionFileDetailsDialog(
-  props: SessionFileDetailsDialogProps,
+  props: Readonly<SessionFileDetailsDialogProps>,
 ): React.JSX.Element | ReactNull {
   const { item, sourceFiles, startTime, endTime, profile, presence, onClose, onOpenInNewTab } =
     props;

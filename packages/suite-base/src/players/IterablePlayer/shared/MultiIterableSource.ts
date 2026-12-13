@@ -285,6 +285,49 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
     }
   }
 
+  private buildSourceFileEntry(init: Initialization, index: number): PlayerSourceFile {
+    const perFileExtras = {
+      ...(init.mcapInfo != undefined && { mcapInfo: init.mcapInfo }),
+      ...(init.metadata != undefined && init.metadata.length > 0 && { metadata: init.metadata }),
+    };
+
+    if (this.dataSource.type === "files") {
+      const file = this.dataSource.files[index];
+      const name = file instanceof File ? file.name : (init.name ?? `file-${index + 1}`);
+      return {
+        id: `file-${index}`,
+        name,
+        sizeBytes: file?.size,
+        startTime: init.start,
+        endTime: init.end,
+        status: "ready",
+        ...perFileExtras,
+      };
+    }
+
+    const url = this.dataSource.urls[index] ?? "";
+    let name = url;
+    try {
+      const pathname = new URL(url).pathname;
+      const lastSlash = pathname.lastIndexOf("/");
+      if (lastSlash >= 0 && lastSlash < pathname.length - 1) {
+        name = pathname.slice(lastSlash + 1);
+      }
+    } catch {
+      // Keep raw URL as name if unparseable.
+    }
+    return {
+      id: `url-${index}`,
+      name,
+      location: url,
+      ...(init.sizeBytes != undefined && { sizeBytes: init.sizeBytes }),
+      startTime: init.start,
+      endTime: init.end,
+      status: "ready",
+      ...perFileExtras,
+    };
+  }
+
   private mergeInitializations(initializations: Initialization[]): Initialization {
     const sourceFiles: PlayerSourceFile[] = [];
     const resultInit: Initialization = {
@@ -315,47 +358,7 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
       resultInit.alerts.push(...init.alerts);
       validateAndAddNewDatatypes(resultInit, init);
       validateAndAddNewTopics(resultInit, init);
-
-      const perFileExtras = {
-        ...(init.mcapInfo != undefined && { mcapInfo: init.mcapInfo }),
-        ...(init.metadata != undefined && init.metadata.length > 0 && { metadata: init.metadata }),
-      };
-
-      if (this.dataSource.type === "files") {
-        const file = this.dataSource.files[i];
-        const name = file instanceof File ? file.name : (init.name ?? `file-${i + 1}`);
-        sourceFiles.push({
-          id: `file-${i}`,
-          name,
-          sizeBytes: file?.size,
-          startTime: init.start,
-          endTime: init.end,
-          status: "ready",
-          ...perFileExtras,
-        });
-      } else {
-        const url = this.dataSource.urls[i] ?? "";
-        let name = url;
-        try {
-          const pathname = new URL(url).pathname;
-          const lastSlash = pathname.lastIndexOf("/");
-          if (lastSlash >= 0 && lastSlash < pathname.length - 1) {
-            name = pathname.slice(lastSlash + 1);
-          }
-        } catch {
-          // Keep raw URL as name if unparseable.
-        }
-        sourceFiles.push({
-          id: `url-${i}`,
-          name,
-          location: url,
-          ...(init.sizeBytes != undefined && { sizeBytes: init.sizeBytes }),
-          startTime: init.start,
-          endTime: init.end,
-          status: "ready",
-          ...perFileExtras,
-        });
-      }
+      sourceFiles.push(this.buildSourceFileEntry(init, i));
     }
     return resultInit;
   }

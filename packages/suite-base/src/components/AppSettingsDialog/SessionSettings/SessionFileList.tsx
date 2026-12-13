@@ -294,6 +294,8 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
               return (
                 <div
                   key={file.id}
+                  role="button"
+                  tabIndex={0}
                   className={cx(classes.fileRow, { [classes.fileRowSelected]: isSelected })}
                   style={{
                     position: "absolute",
@@ -303,17 +305,26 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                     height: virtualRow.size,
                     cursor: "pointer",
                   }}
-                  onClick={() => {
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("button, input")) {
+                      return;
+                    }
                     onInspectFile(item);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) {
+                      return;
+                    }
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onInspectFile(item);
+                    }
                   }}
                 >
                   {showSelect ? (
                     <Checkbox
                       size="small"
                       checked={isSelected}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                      }}
                       onChange={() => {
                         selection.toggleFile(file.id);
                       }}
@@ -349,13 +360,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                         <div className={classes.fileLocation}>
                           <TextMiddleTruncate text={file.location} />
                         </div>
-                        <span
-                          onClick={(event) => {
-                            event.stopPropagation();
-                          }}
-                        >
-                          <CopyButton size="small" getText={() => copyTarget} />
-                        </span>
+                        <CopyButton size="small" getText={() => copyTarget} />
                       </Stack>
                     )}
 

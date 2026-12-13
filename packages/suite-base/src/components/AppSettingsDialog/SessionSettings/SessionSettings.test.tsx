@@ -335,6 +335,16 @@ describe("<SessionSettings />", () => {
     fireEvent.change(searchInput, { target: { value: "chunk_000" } });
     expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
 
+    // Open file details modal via row click and keyboard Enter
+    fireEvent.click(screen.getByText("chunk_000.mcap"));
+    expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
+    fireEvent.click(screen.getAllByText("Close").at(-1)!);
+
+    const firstRow = screen.getByText("chunk_000.mcap").closest("[role='button']")!;
+    fireEvent.keyDown(firstRow, { key: "Enter" });
+    expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
+    fireEvent.click(screen.getAllByText("Close").at(-1)!);
+
     // Select & remove via per-row controls and bulk bar
     fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_000.mcap" }));
     fireEvent.click(screen.getByText("Remove"));

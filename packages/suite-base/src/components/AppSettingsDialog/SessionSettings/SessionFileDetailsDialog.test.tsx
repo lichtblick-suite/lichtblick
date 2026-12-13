@@ -116,4 +116,42 @@ describe("<SessionFileDetailsDialog />", () => {
     fireEvent.click(screen.getByText("Open file in new tab"));
     expect(onOpenInNewTab).toHaveBeenCalledWith("url-0");
   });
+
+  it("renders error alert and fallback placeholders when optional MCAP fields are absent", () => {
+    // Given
+    const file: PlayerSourceFile = {
+      id: "file-0",
+      name: "broken.mcap",
+      status: "error",
+      errorMessage: "Corrupt footer",
+    };
+    const item: NormalizedSourceFile = {
+      file,
+      normStart: 0,
+      normEnd: 1,
+      startLabel: "—",
+      endLabel: "—",
+      durationLabel: "—",
+    };
+
+    // When
+    render(
+      <ThemeProvider isDark>
+        <SessionFileDetailsDialog
+          item={item}
+          sourceFiles={[file]}
+          startTime={undefined}
+          endTime={undefined}
+          profile={undefined}
+          presence={PlayerPresence.ERROR}
+          onClose={jest.fn()}
+          onOpenInNewTab={jest.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    // Then
+    expect(screen.getByText("Corrupt footer")).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(4);
+  });
 });
