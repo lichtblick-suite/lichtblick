@@ -297,7 +297,7 @@ export function computeTimelineCoverage(
     gapSpans: buildGapSpans(allMerged, startSec, spanSec),
     overlapSpans,
     errorSpans,
-    normalizedFiles,
+    normalizedFiles: sortedAll,
     coveragePercent: Math.min(100, Math.round(coveredTotal * 1000) / 10),
   };
 }
