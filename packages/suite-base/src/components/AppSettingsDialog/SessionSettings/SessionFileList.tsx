@@ -86,6 +86,7 @@ function formatFileMetaLine(item: NormalizedSourceFile): string {
 type SessionFileRowProps = {
   item: NormalizedSourceFile;
   isSelected: boolean;
+  isScrolling: boolean;
   showSelect: boolean;
   canMutate: boolean;
   top: number;
@@ -96,8 +97,18 @@ type SessionFileRowProps = {
 };
 
 function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element {
-  const { item, isSelected, showSelect, canMutate, top, height, onToggle, onInspect, onRemove } =
-    props;
+  const {
+    item,
+    isSelected,
+    isScrolling,
+    showSelect,
+    canMutate,
+    top,
+    height,
+    onToggle,
+    onInspect,
+    onRemove,
+  } = props;
   const { file } = item;
   const { t } = useTranslation("appSettings");
   const { classes, cx } = useStyles();
@@ -178,7 +189,13 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
         <Stack direction="row" alignItems="center" gap={0.25}>
           {file.location != undefined && <CopyButton size="small" getText={() => copyTarget} />}
           {canMutate && (
-            <Tooltip title={t("sessionRemoveFile")}>
+            <Tooltip
+              disableInteractive
+              disableFocusListener
+              leaveDelay={0}
+              open={isScrolling ? false : undefined}
+              title={t("sessionRemoveFile")}
+            >
               <IconButton
                 size="small"
                 aria-label={`${t("sessionRemoveFile")} ${file.name}`}
@@ -416,7 +433,16 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
         </div>
       )}
 
-      <div ref={listScrollRef} className={classes.fileListScroll}>
+      <div
+        ref={listScrollRef}
+        className={classes.fileListScroll}
+        onScroll={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && listScrollRef.current?.contains(active) === true) {
+            active.blur();
+          }
+        }}
+      >
         {filteredFiles.length === 0 ? (
           <div className={classes.emptyRangeState} data-testid="session-empty-range">
             <Typography variant="body2" fontWeight={600}>
@@ -450,6 +476,7 @@ export function SessionFileList(props: Readonly<SessionFileListProps>): React.JS
                   key={item.file.id}
                   item={item}
                   isSelected={selection.selectedIds.has(item.file.id)}
+                  isScrolling={virtualizer.isScrolling}
                   showSelect={showSelect}
                   canMutate={actions.canMutateFiles}
                   top={virtualRow.start}
