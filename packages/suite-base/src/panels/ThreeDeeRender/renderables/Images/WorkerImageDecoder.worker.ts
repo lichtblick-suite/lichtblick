@@ -10,6 +10,7 @@ import type { RawImage } from "@foxglove/schemas";
 import * as Comlink from "@lichtblick/comlink";
 
 import { decodeRawImage, RawImageOptions } from "./decodeImage";
+import type { DecodedPixels } from "./types";
 import type { Image as RosImage } from "../../ros";
 
 function decode(image: RosImage | RawImage, options: Partial<RawImageOptions>): ImageData {
@@ -17,8 +18,6 @@ function decode(image: RosImage | RawImage, options: Partial<RawImageOptions>): 
   decodeRawImage(image, options, result.data);
   return Comlink.transfer(result, [result.data.buffer]);
 }
-
-export type DecodedPixels = { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> };
 
 let canvas: OffscreenCanvas | undefined;
 let context: OffscreenCanvasRenderingContext2D | undefined;
