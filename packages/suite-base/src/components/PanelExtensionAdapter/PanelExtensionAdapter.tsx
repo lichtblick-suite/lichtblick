@@ -415,6 +415,13 @@ function PanelExtensionAdapter(
       );
     };
 
+    const callService = async (service: string, request: unknown): Promise<unknown> => {
+      if (!isMounted()) {
+        throw new Error("Service call after panel was unmounted");
+      }
+      return await getMessagePipelineContext().callService(service, request);
+    };
+
     return {
       initialState: initialState.current,
 
@@ -607,12 +614,7 @@ function PanelExtensionAdapter(
         : undefined,
 
       callService: capabilities.includes(PLAYER_CAPABILITIES.callServices)
-        ? async (service, request): Promise<unknown> => {
-            if (!isMounted()) {
-              throw new Error("Service call after panel was unmounted");
-            }
-            return await getMessagePipelineContext().callService(service, request);
-          }
+        ? callService
         : undefined,
 
       unstable_fetchAsset: async (uri, options) => {
