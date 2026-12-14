@@ -16,15 +16,21 @@ describe("LivePlaybackControls", () => {
   const pause = jest.fn();
 
   const renderControls = ({
-    isPlaying,
+    isPlaying = true,
     presence = PlayerPresence.PRESENT,
+    noActiveData = false,
   }: {
-    isPlaying: boolean;
+    isPlaying?: boolean;
     presence?: PlayerPresence;
+    noActiveData?: boolean;
   }) =>
     render(
-      <MockMessagePipelineProvider presence={presence}>
-        <LivePlaybackControls play={play} pause={pause} isPlaying={isPlaying} />
+      <MockMessagePipelineProvider
+        presence={presence}
+        isPlaying={isPlaying}
+        noActiveData={noActiveData}
+      >
+        <LivePlaybackControls play={play} pause={pause} />
       </MockMessagePipelineProvider>,
     );
 
@@ -74,6 +80,28 @@ describe("LivePlaybackControls", () => {
 
     // Then
     expect(status).toBeInTheDocument();
+  });
+
+  it("should not show the paused status before the first data is received", () => {
+    // Given
+    renderControls({ noActiveData: true });
+
+    // When
+    const status = screen.queryByText("Paused");
+
+    // Then
+    expect(status).not.toBeInTheDocument();
+  });
+
+  it("should disable the button before the first data is received", () => {
+    // Given
+    renderControls({ noActiveData: true });
+
+    // When
+    const button = screen.getByTestId("live-play-button");
+
+    // Then
+    expect(button).toBeDisabled();
   });
 
   it("should disable the button when the player is in an error state", () => {

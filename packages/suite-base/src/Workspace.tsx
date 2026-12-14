@@ -756,7 +756,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
         )}
         {play && pause && !seek && (
           <div style={{ flexShrink: 0 }} data-testid="live-playback-controls">
-            <LivePlaybackControls play={play} pause={pause} isPlaying={isPlaying} />
+            <LivePlaybackControls play={play} pause={pause} />
           </div>
         )}
       </div>
