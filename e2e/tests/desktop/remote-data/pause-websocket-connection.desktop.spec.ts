@@ -8,8 +8,8 @@ import { launchWebsocket, WebsocketTest } from "../../../fixtures/launch-websock
 import { DataSourceDialog, Panels, PlayerControls } from "../../../page-objects";
 
 const TOPIC = "/websocket_test";
-// The test WebSocket server publishes one message every 500 ms.
-const MESSAGE_INTERVAL_MS = 500;
+// Publications observed while paused to verify that the panel stops showing new messages.
+const OBSERVED_PUBLICATIONS = 3;
 // The connection and the first message take several seconds in the headless desktop app.
 const FIRST_DATA_TIMEOUT_MS = 15_000;
 
@@ -59,10 +59,13 @@ test("should stop showing new messages when pausing a live WebSocket connection"
 
   // Then
   await expect(player.getLivePlayButton()).toHaveAttribute("title", "Resume live data");
-  await mainWindow.waitForTimeout(MESSAGE_INTERVAL_MS);
+  // Lets the messages received before the pause finish rendering.
+  await websocketServer.waitForPublications(1);
   const headerWhenPaused = await latestMessageHeader.innerText();
-  await mainWindow.waitForTimeout(MESSAGE_INTERVAL_MS * 3);
-  await expect(latestMessageHeader).toHaveText(headerWhenPaused);
+  for (let observed = 0; observed < OBSERVED_PUBLICATIONS; observed++) {
+    await websocketServer.waitForPublications(1);
+    await expect(latestMessageHeader).toHaveText(headerWhenPaused);
+  }
 });
 
 /**
@@ -81,7 +84,7 @@ test("should show new messages again when resuming a paused WebSocket connection
   const latestMessageHeader = await showLatestMessageHeader(mainWindow);
   await player.getLivePlayButton().click();
   await expect(player.getLivePlayButton()).toHaveAttribute("title", "Resume live data");
-  await mainWindow.waitForTimeout(MESSAGE_INTERVAL_MS);
+  await websocketServer.waitForPublications(1);
   const headerWhenPaused = await latestMessageHeader.innerText();
 
   // When

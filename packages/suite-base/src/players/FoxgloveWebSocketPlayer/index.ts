@@ -1273,10 +1273,15 @@ export default class FoxgloveWebSocketPlayer implements Player {
   }
 
   // While paused, the time is frozen at the first known clock time emitted after pausing, so it is
-  // never earlier than the receive time of the messages queued before the pause.
+  // never earlier than the receive time of the messages queued before the pause. Without a known
+  // clock (before the first one, or after a session reset) ZERO_TIME is never frozen, but an
+  // already frozen time is kept.
   #getEmittedTime(): Time {
     const currentTime = this.#getCurrentTime();
-    return this.#clockTime != undefined ? this.#livePause.currentTime(currentTime) : currentTime;
+    if (this.#clockTime == undefined) {
+      return this.#livePause.frozenTime() ?? currentTime;
+    }
+    return this.#livePause.currentTime(currentTime);
   }
 
   #setupPublishers(): void {

@@ -159,11 +159,13 @@ export default class VelodynePlayer implements Player {
 
     this.#totalBytesReceived += data.byteLength;
     this.#presence = PlayerPresence.PRESENT;
-    this.#clearAlert(PROBLEM_SOCKET_ERROR, { skipEmit: true });
 
     if (this.#livePause.isPaused()) {
+      // Discarded packets only emit when they clear a socket error.
+      this.#clearAlert(PROBLEM_SOCKET_ERROR);
       return;
     }
+    this.#clearAlert(PROBLEM_SOCKET_ERROR, { skipEmit: true });
 
     if (this.#seq === 0) {
       // this.#metricsCollector.recordTimeToFirstMsgs();

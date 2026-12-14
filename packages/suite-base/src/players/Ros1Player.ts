@@ -453,7 +453,7 @@ export default class Ros1Player implements Player {
     // eslint-disable-next-line @lichtblick/no-boolean-parameters
     external: boolean,
   ): void => {
-    if (this.#providerTopics == undefined || this.#livePause.isPaused()) {
+    if (this.#providerTopics == undefined) {
       return;
     }
 
@@ -471,8 +471,12 @@ export default class Ros1Player implements Player {
       sizeInBytes,
       schemaName,
     };
-    this.#parsedMessages.push(msg);
     this.#handleInternalMessage(msg);
+    // Messages received while paused are discarded; /clock above still keeps the clock current.
+    if (this.#livePause.isPaused()) {
+      return;
+    }
+    this.#parsedMessages.push(msg);
 
     // Update the message count for this topic
     let stats = this.#providerTopicsStats.get(topic);

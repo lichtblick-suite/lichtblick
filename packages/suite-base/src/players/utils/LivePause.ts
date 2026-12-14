@@ -34,6 +34,11 @@ export class LivePause {
     return true;
   }
 
+  /** Returns the time frozen by `currentTime` since pausing, if any. */
+  public frozenTime(): Time | undefined {
+    return this.#pausedTime;
+  }
+
   /** Returns the live time, or while paused, the live time passed in the first call after pausing. */
   public currentTime(liveTime: Time): Time {
     if (!this.#isPaused) {

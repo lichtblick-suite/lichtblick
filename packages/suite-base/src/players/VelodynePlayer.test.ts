@@ -105,6 +105,34 @@ describe("VelodynePlayer", () => {
       // Then
       expect(emittedMessagesSince(resumedStateIndex)).toEqual([]);
     });
+
+    it("should emit the cleared socket error when packets arrive while paused", async () => {
+      // Given
+      player.pausePlayback();
+      socketHandlers.get("error")?.(new Error("socket error"));
+      await flushEmits();
+
+      // When
+      sendPackets(1);
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.alerts).toEqual([]);
+    });
+
+    it("should not emit for packets discarded while paused without a socket error", async () => {
+      // Given
+      player.pausePlayback();
+      await flushEmits();
+      const pausedStateCount = states.length;
+
+      // When
+      sendPackets(1);
+      await flushEmits();
+
+      // Then
+      expect(states).toHaveLength(pausedStateCount);
+    });
   });
 
   describe("startPlayback", () => {

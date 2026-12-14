@@ -4,9 +4,11 @@
 import { signal } from "@lichtblick/den/async";
 import { Sockets } from "@lichtblick/electron-socket/renderer";
 import { RosNode } from "@lichtblick/ros1";
+import { Time } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import Ros1Player from "@lichtblick/suite-base/players/Ros1Player";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
+import RosTimeBuilder from "@lichtblick/suite-base/testing/builders/RosTimeBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 jest.mock("@lichtblick/electron-socket/renderer", () => ({
@@ -35,6 +37,7 @@ class MockSubscription {
 }
 
 const TOPIC = "/chatter";
+const CLOCK_TOPIC = "/clock";
 
 function makeMockRosNode() {
   const subscriptions = new Map<string, MockSubscription>();
@@ -43,7 +46,10 @@ function makeMockRosNode() {
     publications: new Map(),
     on: jest.fn(),
     start: jest.fn().mockResolvedValue(undefined),
-    getPublishedTopics: jest.fn().mockResolvedValue([[TOPIC, "std_msgs/String"]]),
+    getPublishedTopics: jest.fn().mockResolvedValue([
+      [TOPIC, "std_msgs/String"],
+      [CLOCK_TOPIC, "rosgraph_msgs/Clock"],
+    ]),
     subscribeAllParams: jest.fn().mockResolvedValue(new Map()),
     getSystemState: jest.fn().mockResolvedValue({
       publishers: new Map(),
@@ -70,6 +76,12 @@ describe("Ros1Player", () => {
     rosNode.subscriptions
       .get(TOPIC)
       ?.emit("message", { data: BasicBuilder.string() }, new Uint8Array(8), undefined);
+  };
+
+  const receiveClock = (clock: Time) => {
+    rosNode.subscriptions
+      .get(CLOCK_TOPIC)
+      ?.emit("message", { clock }, new Uint8Array(8), undefined);
   };
 
   const emittedMessagesSince = (index: number) =>
@@ -134,6 +146,21 @@ describe("Ros1Player", () => {
 
       // Then
       expect(emittedMessagesSince(pausedStateIndex)).toEqual([]);
+    });
+
+    it("should keep tracking the /clock time while paused", async () => {
+      // Given
+      const clock = RosTimeBuilder.time();
+      player.pausePlayback();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // When
+      receiveClock(clock);
+      player.startPlayback();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Then
+      expect(states.at(-1)?.activeData?.currentTime).toEqual(clock);
     });
   });
 

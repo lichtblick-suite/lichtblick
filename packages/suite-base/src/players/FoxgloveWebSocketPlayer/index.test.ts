@@ -192,6 +192,31 @@ describe("FoxgloveWebSocketPlayer", () => {
       // Then
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause);
     });
+
+    it("should keep the frozen time when the session is reset while paused", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      client.emit("serverInfo", {
+        ...buildServerInfo([ServerCapability.time]),
+        sessionId: BasicBuilder.string(),
+      });
+      client.emit("status", {
+        op: "status",
+        level: StatusLevel.INFO,
+        message: BasicBuilder.string(),
+      });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.currentTime).toEqual(fromMillis(10_000));
+    });
   });
 
   describe("startPlayback", () => {

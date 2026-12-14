@@ -71,6 +71,17 @@ describe("LivePlaybackControls", () => {
     expect(pause).toHaveBeenCalledTimes(1);
   });
 
+  it("should not toggle playback when pressing the space key on a focused control", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.keyDown(screen.getByTestId("live-play-button"), { key: " " });
+
+    // Then
+    expect(pause).not.toHaveBeenCalled();
+  });
+
   it("should show the paused status when not playing", () => {
     // Given
     renderControls({ isPlaying: false });

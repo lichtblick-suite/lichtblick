@@ -45,6 +45,13 @@ const textMessage = ({ text }: { text: string }) => {
   return { bytes };
 };
 
+const clockMessage = ({ clock }: { clock: Time }) => {
+  const bytes = Buffer.alloc(8);
+  bytes.writeUInt32LE(clock.sec, 0);
+  bytes.writeUInt32LE(clock.nsec, 4);
+  return { bytes };
+};
+
 let workerInstance: MockRosClient;
 class MockRosClient {
   public constructor() {
@@ -112,6 +119,8 @@ class MockRosClient {
   }
 }
 
+const topicSubscribers = new Map<string, (message: unknown) => void>();
+
 class MockRosTopic {
   #name: string = "";
 
@@ -120,6 +129,7 @@ class MockRosTopic {
   }
 
   public subscribe(callback: (arg: unknown) => void) {
+    topicSubscribers.set(this.#name, callback);
     workerInstance.getMessagesByTopicName(this.#name).forEach(({ message }) => {
       callback(message);
     });
@@ -267,11 +277,13 @@ describe("RosbridgePlayer", () => {
   });
 
   describe("pause", () => {
+    const clock: Time = { sec: 1234, nsec: 5678 };
+
     beforeEach(() => {
       workerInstance.setup({
-        topics: ["/topic/B"],
-        types: ["text", "rosgraph_msgs/Log"],
-        typedefs: [`string text`],
+        topics: ["/topic/B", "/clock"],
+        types: ["text", "rosgraph_msgs/Clock", "rosgraph_msgs/Log"],
+        typedefs: [`string text`, `time clock`],
         messages: [
           {
             topic: "/topic/B",
@@ -326,6 +338,20 @@ describe("RosbridgePlayer", () => {
       expect(
         states.slice(pausedStateIndex).flatMap((state) => state.activeData?.messages ?? []),
       ).toEqual([]);
+    });
+
+    it("should keep tracking the /clock time while paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+      player.pausePlayback();
+
+      // When
+      topicSubscribers.get("/clock")?.(clockMessage({ clock }));
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.currentTime).toEqual(clock);
     });
   });
 });

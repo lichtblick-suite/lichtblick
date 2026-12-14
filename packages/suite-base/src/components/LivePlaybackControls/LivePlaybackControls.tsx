@@ -24,6 +24,14 @@ const selectHasActiveData = (ctx: MessagePipelineContext) =>
 const selectIsPaused = (ctx: MessagePipelineContext) =>
   ctx.playerState.activeData?.isPlaying === false;
 
+const INTERACTIVE_CONTROL_SELECTOR =
+  "button, a[href], select, summary, [role='button'], [role='checkbox'], [role='switch'], [role='radio'], [role='menuitem'], [role='option'], [role='tab'], [role='slider']";
+
+function isFromInteractiveControl(event: KeyboardEvent): boolean {
+  const { target } = event;
+  return target instanceof Element && target.closest(INTERACTIVE_CONTROL_SELECTOR) != undefined;
+}
+
 export function LivePlaybackControls({
   play,
   pause,
@@ -46,7 +54,19 @@ export function LivePlaybackControls({
     }
   }, [disabled, isPaused, pause, play]);
 
-  const keyDownHandlers = useMemo(() => ({ " ": togglePlayPause }), [togglePlayPause]);
+  const keyDownHandlers = useMemo(
+    () => ({
+      " ": (event: KeyboardEvent) => {
+        // Let Space activate the focused control instead of toggling the live data.
+        if (isFromInteractiveControl(event)) {
+          return false;
+        }
+        togglePlayPause();
+        return true;
+      },
+    }),
+    [togglePlayPause],
+  );
 
   return (
     <div className={classes.root}>

@@ -484,7 +484,9 @@ export default class RosbridgePlayer implements Player {
 
       const alertId = `message:${topicName}`;
       topic.subscribe((message) => {
-        if (!this.#providerTopics || this.#livePause.isPaused()) {
+        const isPaused = this.#livePause.isPaused();
+        // Messages received while paused are discarded, but /clock still keeps the clock current.
+        if (!this.#providerTopics || (isPaused && topicName !== "/clock")) {
           return;
         }
         try {
@@ -503,6 +505,9 @@ export default class RosbridgePlayer implements Player {
 
               this.#clockTime = time;
             }
+          }
+          if (isPaused) {
+            return;
           }
           const receiveTime = this.#getCurrentTime();
 
