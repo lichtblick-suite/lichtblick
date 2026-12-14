@@ -5,9 +5,14 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { MessageConverterAlert, PanelExtensionContext } from "@lichtblick/suite";
+import {
+  Immutable,
+  MessageConverterAlert,
+  MessageEvent,
+  PanelExtensionContext,
+} from "@lichtblick/suite";
 import { IteratorResult } from "@lichtblick/suite-base/players/IterablePlayer/IIterableSource";
-import { Topic } from "@lichtblick/suite-base/players/types";
+import { PlayerAlert, Topic } from "@lichtblick/suite-base/players/types";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
 /**
@@ -87,6 +92,14 @@ export type BuiltinPanelExtensionContext = {
    * indicates that the panel does not accept any dragged message paths.
    */
   unstable_setMessagePathDropConfig: (config: MessagePathDropConfig | undefined) => void;
+
+  /**
+   * Set or clear an app-level alert on behalf of this panel. The alert is surfaced in the app
+   * notifications UI. `alertId` scopes the alert within this panel; alerts are namespaced per
+   * panel and automatically cleared when the panel unmounts. Passing `undefined` for `alert`
+   * clears the alert with the given `alertId`.
+   */
+  unstable_setAlert?: (alertId: string, alert: Immutable<PlayerAlert> | undefined) => void;
 } & PanelExtensionContext;
 
 export type MessageConverterAlertHandler = (
@@ -102,4 +115,20 @@ export type CreateMessageRangeIteratorParams = {
   sortedTopics: readonly Topic[];
   messageConverters: readonly InstalledMessageConverter[];
   emitAlert?: MessageConverterAlertHandler;
+  /**
+   * Called with each batch right before it is yielded (the batch array is reused afterwards, so
+   * it must not be retained). Used for telemetry; omit it to leave the iterator untouched.
+   */
+  onBatch?: (batch: readonly MessageEvent[]) => void;
+  /**
+   * Controller whose signal was also passed to `getBatchIterator`, so `cancel()` aborts the whole
+   * chain (no new worker reads start; one already in flight completes first). A private controller
+   * is created when omitted.
+   */
+  abortController?: AbortController;
+  /**
+   * Called once after `cancel()` when the upstream iterator chain has fully closed, with the time
+   * elapsed since `cancel()` (time to quiescence).
+   */
+  onQuiescent?: (durationMs: number) => void;
 };

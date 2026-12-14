@@ -2,24 +2,30 @@
   "name": "benchmark",
   "private": true,
   "dependencies": {
-    "@lichtblick/suite-base": "workspace:*"
+    "@lichtblick/suite-base": "workspace:*",
+    "react-mosaic-component": "6.2.0"
   },
   "devDependencies": {
-    "@foxglove/schemas": "1.9.0",
+    "@foxglove/schemas": "1.13.0",
     "@lichtblick/den": "workspace:*",
     "@lichtblick/log": "workspace:*",
     "@lichtblick/rostime": "1.0.0",
     "@lichtblick/suite": "workspace:*",
     "@lichtblick/tsconfig": "1.1.2",
-    "@pmmmwh/react-refresh-webpack-plugin": "0.6.2",
+    "@mcap/core": "2.4.0",
+    "@playwright/test": "1.65.2",
+    "@pmmmwh/react-refresh-webpack-plugin": "0.6.3",
+    "@testing-library/react": "16.3.3",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.0",
+    "chart.js": "4.4.8",
     "clean-webpack-plugin": "4.0.0",
-    "html-webpack-plugin": "5.6.0",
+    "electron": "45.6.1",
+    "html-webpack-plugin": "5.6.8",
     "mathjs": "15.2.0",
     "react": "18.3.1",
-    "react-dom": "18.2.0",
+    "react-dom": "18.3.1",
     "webpack": "5.108.3",
-    "webpack-dev-server": "5.2.5"
+    "webpack-dev-server": "5.2.6"
   }
 }

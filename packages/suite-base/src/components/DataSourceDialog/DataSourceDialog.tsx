@@ -33,6 +33,7 @@ type DataSourceDialogProps = {
 
 const useStyles = makeStyles()((theme) => ({
   paper: {
+    position: "relative",
     maxWidth: `calc(min(${theme.breakpoints.values.md}px, 100% - ${theme.spacing(4)}))`,
   },
   closeButton: {
@@ -61,7 +62,7 @@ export function DataSourceDialog(props: DataSourceDialogProps): React.JSX.Elemen
   const analytics = useAnalytics();
 
   const onModalClose = useCallback(() => {
-    void analytics.logEvent(AppEvent.DIALOG_CLOSE, { activeDataSource });
+    analytics.logEvent(AppEvent.DIALOG_CLOSE, { activeDataSource });
     dialogActions.dataSource.close();
   }, [analytics, activeDataSource, dialogActions.dataSource]);
 

@@ -6,7 +6,9 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { FrameTransform, FrameTransforms } from "@foxglove/schemas";
 import { setupJestCanvasMock } from "jest-canvas-mock";
+import * as THREE from "three";
 
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { fromNanoSec, toNanoSec } from "@lichtblick/rostime";
@@ -18,7 +20,8 @@ import { DEFAULT_CAMERA_STATE } from "@lichtblick/suite-base/panels/ThreeDeeRend
 import { HOVER_PICK_THROTTLE_MS } from "@lichtblick/suite-base/panels/ThreeDeeRender/constants";
 import { CameraStateSettings } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/CameraStateSettings";
 import { DEFAULT_PUBLISH_SETTINGS } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/PublishSettings";
-import { TFMessage } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
+import { TFMessage, TransformStamped } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
+import { makePose } from "@lichtblick/suite-base/panels/ThreeDeeRender/transforms";
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
@@ -44,9 +47,9 @@ jest.mock("three/examples/jsm/libs/draco/draco_decoder.wasm", () => "");
 // We need to mock the WebGLRenderer because it's not available in jsdom
 // only mocking what we currently use
 jest.mock("three", () => {
-  const THREE = jest.requireActual("three");
+  const actualThree = jest.requireActual("three");
   return {
-    ...THREE,
+    ...actualThree,
     WebGLRenderer: function WebGLRenderer() {
       return {
         capabilities: {
@@ -128,6 +131,73 @@ function createTFMessageEvent(
     schemaName: "tf2_msgs/TFMessage",
     message: {
       transforms: stampedTfs,
+    },
+    sizeInBytes: 0,
+  };
+}
+
+function createFrameTransformEvent(
+  parentId: string,
+  childId: string,
+  receiveTime: bigint,
+  stamp: bigint,
+  topic: string = "/tf",
+): MessageEvent<FrameTransform> {
+  return {
+    topic,
+    receiveTime: fromNanoSec(receiveTime),
+    schemaName: "foxglove.FrameTransform",
+    message: {
+      timestamp: fromNanoSec(stamp),
+      parent_frame_id: parentId,
+      child_frame_id: childId,
+      translation: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    },
+    sizeInBytes: 0,
+  };
+}
+
+function createFrameTransformsEvent(
+  transforms: { parentId: string; childId: string; stamp: bigint }[],
+  receiveTime: bigint,
+  topic: string = "/tf",
+): MessageEvent<FrameTransforms> {
+  return {
+    topic,
+    receiveTime: fromNanoSec(receiveTime),
+    schemaName: "foxglove.FrameTransforms",
+    message: {
+      transforms: transforms.map(({ parentId, childId, stamp }) => ({
+        timestamp: fromNanoSec(stamp),
+        parent_frame_id: parentId,
+        child_frame_id: childId,
+        translation: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+      })),
+    },
+    sizeInBytes: 0,
+  };
+}
+
+function createTransformStampedEvent(
+  parentId: string,
+  childId: string,
+  receiveTime: bigint,
+  stamp: bigint,
+  topic: string = "/tf",
+): MessageEvent<TransformStamped> {
+  return {
+    topic,
+    receiveTime: fromNanoSec(receiveTime),
+    schemaName: "geometry_msgs/TransformStamped",
+    message: {
+      header: {
+        stamp: fromNanoSec(stamp),
+        frame_id: parentId,
+      },
+      child_frame_id: childId,
+      transform: makeTf(),
     },
     sizeInBytes: 0,
   };
@@ -770,6 +840,198 @@ describe("3D Renderer", () => {
     expect(renderer.schemaSubscriptions.size).toBeGreaterThan(0);
 
     renderer.dispose();
+  });
+
+  describe("image-only mode topic settings validator", () => {
+    it("adds an IMAGE_ONLY_TOPIC error to visible topics while in image-only mode", () => {
+      // Given: A renderer in image mode with image-only subscription mode enabled
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        interfaceMode: "image" as const,
+        canvas,
+      });
+      renderer.enableImageOnlySubscriptionMode();
+
+      // When: A visible topic node is validated
+      renderer.settings.setNodesForKey("test-key", [
+        { path: ["topics", "/camera"], node: { visible: true } },
+      ]);
+
+      // Then: An error should be added to that topic
+      expect(renderer.settings.errors.errors.errorAtPath(["topics", "/camera"])).toBe(
+        "Camera calibration information is required to display 3D topics",
+      );
+
+      renderer.dispose();
+    });
+
+    it("removes the IMAGE_ONLY_TOPIC error when a topic is not visible", () => {
+      // Given: A renderer in image mode with image-only subscription mode enabled
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        interfaceMode: "image" as const,
+        canvas,
+      });
+      renderer.enableImageOnlySubscriptionMode();
+      renderer.settings.setNodesForKey("test-key", [
+        { path: ["topics", "/camera"], node: { visible: true } },
+      ]);
+      expect(renderer.settings.errors.errors.errorAtPath(["topics", "/camera"])).toBeDefined();
+
+      // When: The topic becomes not visible
+      renderer.settings.setNodesForKey("test-key", [
+        { path: ["topics", "/camera"], node: { visible: false } },
+      ]);
+
+      // Then: The error should be removed
+      expect(renderer.settings.errors.errors.errorAtPath(["topics", "/camera"])).toBeUndefined();
+
+      renderer.dispose();
+    });
+
+    it("ignores non-topic paths and topic paths without a topic name", () => {
+      // Given: A renderer in image mode with image-only subscription mode enabled
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        interfaceMode: "image" as const,
+        canvas,
+      });
+      renderer.enableImageOnlySubscriptionMode();
+
+      // When/Then: Validating unrelated or incomplete paths should not throw or add errors
+      expect(() => {
+        renderer.settings.setNodesForKey("test-key", [
+          { path: ["layers"], node: { visible: true } },
+          { path: ["topics"], node: { visible: true } },
+        ]);
+      }).not.toThrow();
+      expect(renderer.settings.errors.errors.errorAtPath(["topics"])).toBeUndefined();
+
+      renderer.dispose();
+    });
+  });
+
+  describe("scene lighting", () => {
+    it("switches the main light to a headlight attached to the active camera", () => {
+      // Given: A renderer with headlight mode configured
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: {
+          ...defaultRendererConfig,
+          scene: { mainLightMode: "headlight", directionalLightIntensity: 2 },
+        },
+      });
+
+      // When: Rendering a frame (which syncs the headlight to the active camera)
+      renderer.animationFrame();
+      const camera = renderer.cameraHandler.getActiveCamera();
+
+      // Then: The headlight should be attached to the camera with the configured intensity
+      const attachedLight = camera.children.find(
+        (child: THREE.Object3D): child is THREE.DirectionalLight =>
+          child instanceof THREE.DirectionalLight,
+      );
+      expect(attachedLight).toBeDefined();
+      expect(attachedLight?.intensity).toBe(2);
+
+      renderer.dispose();
+    });
+
+    it("does not attach a headlight to the camera in fixed lighting mode", () => {
+      // Given: A renderer using the default (fixed) lighting mode
+      const renderer = new Renderer({ ...defaultRendererProps, canvas });
+
+      // When: Rendering a frame
+      renderer.animationFrame();
+      const camera = renderer.cameraHandler.getActiveCamera();
+
+      // Then: No directional light should be attached to the camera
+      const attachedLight = camera.children.find(
+        (child: THREE.Object3D) => child instanceof THREE.DirectionalLight,
+      );
+      expect(attachedLight).toBeUndefined();
+
+      renderer.dispose();
+    });
+
+    it("detaches the headlight from the camera when switching back to fixed mode", () => {
+      // Given: A renderer in headlight mode with the headlight synced to the camera
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: {
+          ...defaultRendererConfig,
+          scene: { mainLightMode: "headlight" },
+        },
+      });
+      renderer.animationFrame();
+      const camera = renderer.cameraHandler.getActiveCamera();
+      expect(
+        camera.children.some((child: THREE.Object3D) => child instanceof THREE.DirectionalLight),
+      ).toBe(true);
+
+      // When: Switching back to fixed lighting mode
+      renderer.config = {
+        ...renderer.config,
+        scene: { mainLightMode: "fixed" },
+      };
+      renderer.updateSceneRenderSettings();
+
+      // Then: The headlight should no longer be attached to the camera
+      expect(
+        camera.children.some((child: THREE.Object3D) => child instanceof THREE.DirectionalLight),
+      ).toBe(false);
+
+      renderer.dispose();
+    });
+
+    it("applies configured hemisphere light intensity", () => {
+      // Given: A renderer with a custom hemisphere light intensity
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: {
+          ...defaultRendererConfig,
+          scene: { hemisphereLightIntensity: 3.5 },
+        },
+      });
+      const renderSpy = jest.spyOn(renderer.gl, "render");
+
+      // When: Rendering a frame (updateSceneRenderSettings runs during construction and applies
+      // the configured intensity; rendering lets us capture the private scene via the gl mock)
+      renderer.animationFrame();
+
+      // Then: The hemisphere light in the scene should reflect the configured intensity
+      const [scene] = renderSpy.mock.calls[0] as [THREE.Scene, THREE.Camera];
+      const hemiLight = scene.children.find(
+        (child: THREE.Object3D): child is THREE.HemisphereLight =>
+          child instanceof THREE.HemisphereLight,
+      );
+      expect(hemiLight).toBeDefined();
+      expect(hemiLight?.intensity).toBe(3.5);
+
+      renderer.dispose();
+    });
+
+    it("applies the default hemisphere light intensity when not configured", () => {
+      // Given: A renderer without a custom hemisphere light intensity
+      const renderer = new Renderer({ ...defaultRendererProps, canvas });
+      const renderSpy = jest.spyOn(renderer.gl, "render");
+
+      // When: Rendering a frame
+      renderer.animationFrame();
+
+      // Then: The hemisphere light should use the default intensity (0.5 * PI)
+      const [scene] = renderSpy.mock.calls[0] as [THREE.Scene, THREE.Camera];
+      const hemiLight = scene.children.find(
+        (child: THREE.Object3D): child is THREE.HemisphereLight =>
+          child instanceof THREE.HemisphereLight,
+      );
+      expect(hemiLight?.intensity).toBe(0.5 * Math.PI);
+
+      renderer.dispose();
+    });
   });
 
   it("does not update topics when topics reference is the same", () => {
@@ -1849,33 +2111,30 @@ describe("Renderer.handleAllFramesMessages behavior", () => {
     const reprocessedBatch = addMessageEventBatchMock.mock.calls[0]?.[0];
     expect(reprocessedBatch).toHaveLength(numMessagesBeforeTime - 1);
   });
-  it.failing(
-    "(does not) reset the cursor if number of messages added **and** removed before cursor are equal in a single update",
-    () => {
-      // Given: A renderer with messages starting at index 2
-      const renderer = new Renderer(rendererArgs);
-      const msgs = [];
-      for (let i = 2; i < 10; i++) {
-        msgs.push(createTFMessageEvent("a", "b", BigInt(i), [BigInt(i)]));
-      }
-      const addMessageEventBatchMock = jest.spyOn(renderer, "addMessageEventBatch");
+  it.failing("(does not) reset the cursor if number of messages added **and** removed before cursor are equal in a single update", () => {
+    // Given: A renderer with messages starting at index 2
+    const renderer = new Renderer(rendererArgs);
+    const msgs = [];
+    for (let i = 2; i < 10; i++) {
+      msgs.push(createTFMessageEvent("a", "b", BigInt(i), [BigInt(i)]));
+    }
+    const addMessageEventBatchMock = jest.spyOn(renderer, "addMessageEventBatch");
 
-      // When: Processing initial messages
-      renderer.setCurrentTime(5n);
-      renderer.handleAllFramesMessages(msgs);
-      expect(addMessageEventBatchMock).toHaveBeenCalledTimes(1);
+    // When: Processing initial messages
+    renderer.setCurrentTime(5n);
+    renderer.handleAllFramesMessages(msgs);
+    expect(addMessageEventBatchMock).toHaveBeenCalledTimes(1);
 
-      // When: Removing and adding message at beginning (before cursor)
-      addMessageEventBatchMock.mockClear();
-      msgs.shift();
-      msgs.unshift(createTFMessageEvent("a", "b", 1n, [1n]));
-      const newMessagesHandled = renderer.handleAllFramesMessages(msgs);
+    // When: Removing and adding message at beginning (before cursor)
+    addMessageEventBatchMock.mockClear();
+    msgs.shift();
+    msgs.unshift(createTFMessageEvent("a", "b", 1n, [1n]));
+    const newMessagesHandled = renderer.handleAllFramesMessages(msgs);
 
-      // Then: Should still reprocess because cursor was reset
-      expect(newMessagesHandled).toBeTruthy();
-      expect(addMessageEventBatchMock).toHaveBeenCalledTimes(1);
-    },
-  );
+    // Then: Should still reprocess because cursor was reset
+    expect(newMessagesHandled).toBeTruthy();
+    expect(addMessageEventBatchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Renderer backward seek behavior", () => {
@@ -1897,34 +2156,6 @@ describe("Renderer backward seek behavior", () => {
 
   afterEach(() => {
     (console.warn as jest.Mock).mockClear();
-  });
-
-  it("uses binary search when seeking backward with preload enabled", () => {
-    // Given: A renderer with preload enabled
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const allFrames = [];
-    for (let i = 0; i < 100; i++) {
-      allFrames.push(createTFMessageEvent("parent", "child", BigInt(i * 1000), [BigInt(i * 1000)]));
-    }
-
-    // When: Processing messages up to current time
-    renderer.setCurrentTime(99000n);
-    const hasMessages = renderer.handleAllFramesMessages(allFrames);
-
-    // Then: Messages should be processed
-    expect(hasMessages).toBeTruthy();
-
-    // When: Seeking backward with allFrames
-    renderer.handleSeek(99000n, allFrames);
-
-    // Then: Should not throw and process correctly
-    expect(renderer.currentTime).toBe(99000n);
   });
 
   it("clears transforms correctly when seeking backward without preload", () => {
@@ -1951,6 +2182,379 @@ describe("Renderer backward seek behavior", () => {
     const frame = renderer.transformTree.frame("child");
     // Frame may exist but should have no transforms, or frame doesn't exist (both are valid)
     expect(frame == undefined || frame.transformsSize() === 0).toBe(true);
+  });
+
+  it("preserves static transforms when seeking backward", () => {
+    // Given: A renderer
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: false } },
+      },
+    });
+
+    // When: Adding regular and static transforms
+    renderer.setCurrentTime(100n);
+    const regularMsg = createTFMessageEvent("parent", "child_regular", 50n, [50n]);
+    const staticMsg = createTFMessageEvent("parent", "child_static", 10n, [10n], "/tf_static");
+    renderer.addMessageEvent(regularMsg);
+    renderer.addMessageEvent(staticMsg);
+    renderer.animationFrame();
+
+    // Verify both are present
+    expect(renderer.transformTree.frame("child_regular")?.transformsSize()).toBe(1);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: Regular transform should be cleared, static transform preserved
+    const regularFrame = renderer.transformTree.frame("child_regular");
+    expect(regularFrame == undefined || regularFrame.transformsSize() === 0).toBe(true);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+  });
+
+  it("preserves static transforms when seeking backward with preloading enabled", () => {
+    // Given: A renderer with preload enabled
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: true } },
+      },
+    });
+
+    // When: Adding regular and static transforms
+    renderer.setCurrentTime(100n);
+    const regularMsg = createTFMessageEvent("parent", "child_regular", 50n, [50n]);
+    const staticMsg = createTFMessageEvent("parent", "child_static", 10n, [10n], "/tf_static");
+
+    renderer.addMessageEvent(regularMsg);
+    renderer.addMessageEvent(staticMsg);
+    renderer.animationFrame();
+
+    // Verify both are present
+    expect(renderer.transformTree.frame("child_regular")?.transformsSize()).toBe(1);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: Regular transform (at 50n) should be cleared, static transform preserved
+    const regularFrame = renderer.transformTree.frame("child_regular");
+    expect(regularFrame == undefined || regularFrame.transformsSize() === 0).toBe(true);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+  });
+
+  describe("with preloaded transforms whose header stamps and receive times use different clocks", () => {
+    type ClockScenario = { name: string; receiveBase: bigint; stampBase: bigint };
+
+    const equalClocks: ClockScenario = {
+      name: "stamps equal receive time",
+      receiveBase: 1_000n,
+      stampBase: 1_000n,
+    };
+    const laggingStamps: ClockScenario = {
+      name: "stamps lag receive time",
+      receiveBase: 1_000_000n,
+      stampBase: 500_000n,
+    };
+    const leadingStamps: ClockScenario = {
+      name: "stamps lead receive time",
+      receiveBase: 1_000n,
+      stampBase: 5_000n,
+    };
+    const bootRelativeStamps: ClockScenario = {
+      name: "stamps are boot-relative and receive time is wall-clock",
+      receiveBase: 1_765_000_000_000_000_000n,
+      stampBase: 0n,
+    };
+    const clockScenarios = [equalClocks, laggingStamps, leadingStamps, bootRelativeStamps];
+    // Lookups clamp to the earliest entry when stamps lead the query time, so the pose is ambiguous
+    const poseScenarios = [equalClocks, laggingStamps, bootRelativeStamps];
+
+    const MESSAGE_COUNT = 10;
+    const SPACING_NS = 10n;
+    const SEEK_INDEX = 3;
+
+    const lastReceiveTime = ({ receiveBase }: ClockScenario): bigint =>
+      receiveBase + BigInt(MESSAGE_COUNT - 1) * SPACING_NS;
+    const seekReceiveTime = ({ receiveBase }: ClockScenario): bigint =>
+      receiveBase + BigInt(SEEK_INDEX) * SPACING_NS;
+
+    // Message i moves "ego" to x = i so the pose identifies which message was applied last
+    const createEgoTransformEvents = ({ receiveBase, stampBase }: ClockScenario) =>
+      Array.from({ length: MESSAGE_COUNT }, (_, i) => {
+        const offset = BigInt(i) * SPACING_NS;
+        const event = createTFMessageEvent("root", "ego", receiveBase + offset, [
+          stampBase + offset,
+        ]);
+        event.message.transforms[0]!.transform.translation.x = i;
+        return event;
+      });
+
+    const createPreloadingRenderer = (): Renderer =>
+      new Renderer({
+        ...rendererArgs,
+        config: {
+          ...defaultRendererConfig,
+          scene: { transforms: { enablePreloading: true } },
+        },
+      });
+
+    const playTo = (renderer: Renderer, allFrames: readonly MessageEvent[], timeNs: bigint) => {
+      renderer.setCurrentTime(timeNs);
+      renderer.handleAllFramesMessages(allFrames);
+      renderer.animationFrame();
+    };
+
+    // Mirrors the seek flow in ThreeDeeRender: handleSeek first, then the preloaded frames effect
+    const seekBackTo = (renderer: Renderer, allFrames: readonly MessageEvent[], timeNs: bigint) => {
+      const oldTimeNs = renderer.currentTime;
+      renderer.setCurrentTime(timeNs);
+      renderer.handleSeek(oldTimeNs);
+      renderer.handleAllFramesMessages(allFrames);
+      renderer.animationFrame();
+    };
+
+    const egoPositionX = (renderer: Renderer): number | undefined =>
+      renderer.transformTree.apply(
+        makePose(),
+        makePose(),
+        "root",
+        undefined,
+        "ego",
+        renderer.currentTime,
+        renderer.currentTime,
+      )?.position.x;
+
+    it.each(
+      clockScenarios,
+    )("keeps only the transforms received up to the seek time when $name", (scenario) => {
+      // Given: Preloaded transforms played to the end
+      const allFrames = createEgoTransformEvents(scenario);
+      const renderer = createPreloadingRenderer();
+      playTo(renderer, allFrames, lastReceiveTime(scenario));
+
+      // When: Seeking backward to the receive time of the 4th message
+      seekBackTo(renderer, allFrames, seekReceiveTime(scenario));
+
+      // Then: Exactly the first four messages are in the history
+      expect(renderer.transformTree.frame("ego")?.transformsSize()).toBe(SEEK_INDEX + 1);
+    });
+
+    it.each(
+      poseScenarios,
+    )("places the frame at its pose at the seek time when $name", (scenario) => {
+      // Given: Preloaded transforms played to the end
+      const allFrames = createEgoTransformEvents(scenario);
+      const renderer = createPreloadingRenderer();
+      playTo(renderer, allFrames, lastReceiveTime(scenario));
+
+      // When: Seeking backward to the receive time of the 4th message
+      seekBackTo(renderer, allFrames, seekReceiveTime(scenario));
+
+      // Then: The frame is at the 4th message's pose, not the latest one
+      expect(egoPositionX(renderer)).toBeCloseTo(SEEK_INDEX);
+    });
+
+    it("removes every dynamic transform when seeking before the first message and stamps are boot-relative", () => {
+      // Given: Preloaded transforms played to the end
+      const allFrames = createEgoTransformEvents(bootRelativeStamps);
+      const renderer = createPreloadingRenderer();
+      playTo(renderer, allFrames, lastReceiveTime(bootRelativeStamps));
+
+      // When: Seeking backward to before the first message was received
+      seekBackTo(renderer, allFrames, bootRelativeStamps.receiveBase - 1n);
+
+      // Then: No history from the future is left in the tree
+      expect(renderer.transformTree.frame("ego")).toBeUndefined();
+    });
+  });
+});
+
+describe("Renderer static transform caching across message types", () => {
+  let canvas = document.createElement("canvas");
+  let parent = document.createElement("div");
+  let rendererArgs: ConstructorParameters<typeof Renderer>[0] = {
+    ...defaultRendererProps,
+    canvas,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setupJestCanvasMock();
+    parent = document.createElement("div");
+    canvas = document.createElement("canvas");
+    parent.appendChild(canvas);
+    rendererArgs = { ...defaultRendererProps, canvas };
+  });
+
+  afterEach(() => {
+    (console.warn as jest.Mock).mockClear();
+  });
+
+  it("caches and preserves static transforms received as foxglove.FrameTransform messages", () => {
+    // Given: A renderer that has received a regular and a static foxglove.FrameTransform message
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: false } },
+      },
+    });
+    renderer.setCurrentTime(100n);
+    const regularMsg = createFrameTransformEvent("parent", "child_regular", 50n, 50n, "/tf");
+    const staticMsg = createFrameTransformEvent("parent", "child_static", 10n, 10n, "/tf_static");
+    renderer.addMessageEvent(regularMsg);
+    renderer.addMessageEvent(staticMsg);
+    renderer.animationFrame();
+
+    // Then: Both transforms should be present before seeking
+    expect(renderer.transformTree.frame("child_regular")?.transformsSize()).toBe(1);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: The regular transform should be cleared, but the static transform preserved
+    const regularFrame = renderer.transformTree.frame("child_regular");
+    expect(regularFrame == undefined || regularFrame.transformsSize() === 0).toBe(true);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    renderer.dispose();
+  });
+
+  it("caches and preserves static transforms received as foxglove.FrameTransforms messages", () => {
+    // Given: A renderer that has received a regular and a static foxglove.FrameTransforms message
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: false } },
+      },
+    });
+    renderer.setCurrentTime(100n);
+    const regularMsg = createFrameTransformsEvent(
+      [{ parentId: "parent", childId: "child_regular", stamp: 50n }],
+      50n,
+      "/tf",
+    );
+    const staticMsg = createFrameTransformsEvent(
+      [{ parentId: "parent", childId: "child_static", stamp: 10n }],
+      10n,
+      "/tf_static",
+    );
+    renderer.addMessageEvent(regularMsg);
+    renderer.addMessageEvent(staticMsg);
+    renderer.animationFrame();
+
+    // Then: Both transforms should be present before seeking
+    expect(renderer.transformTree.frame("child_regular")?.transformsSize()).toBe(1);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: The regular transform should be cleared, but the static transform preserved
+    const regularFrame = renderer.transformTree.frame("child_regular");
+    expect(regularFrame == undefined || regularFrame.transformsSize() === 0).toBe(true);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    renderer.dispose();
+  });
+
+  it("caches and preserves static transforms received as geometry_msgs/TransformStamped messages", () => {
+    // Given: A renderer that has received a regular and a static geometry_msgs/TransformStamped message
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: false } },
+      },
+    });
+    renderer.setCurrentTime(100n);
+    const regularMsg = createTransformStampedEvent("parent", "child_regular", 50n, 50n, "/tf");
+    const staticMsg = createTransformStampedEvent("parent", "child_static", 10n, 10n, "/tf_static");
+    renderer.addMessageEvent(regularMsg);
+    renderer.addMessageEvent(staticMsg);
+    renderer.animationFrame();
+
+    // Then: Both transforms should be present before seeking
+    expect(renderer.transformTree.frame("child_regular")?.transformsSize()).toBe(1);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: The regular transform should be cleared, but the static transform preserved
+    const regularFrame = renderer.transformTree.frame("child_regular");
+    expect(regularFrame == undefined || regularFrame.transformsSize() === 0).toBe(true);
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    renderer.dispose();
+  });
+
+  it("does not cache a static transform that is rejected as a cyclic edge", () => {
+    // Given: A renderer with a transform chain grandparent -> parent -> child
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: false } },
+      },
+    });
+    renderer.addMessageEvent(createTFMessageEvent("grandparent", "parent", 1n, [1n], "/tf"));
+    renderer.addMessageEvent(createTFMessageEvent("parent", "child", 2n, [2n], "/tf"));
+    renderer.animationFrame();
+
+    // When: A cyclic *static* transform (child -> grandparent) is received
+    renderer.addMessageEvent(createTFMessageEvent("child", "grandparent", 3n, [3n], "/tf_static"));
+    renderer.animationFrame();
+
+    // And: Seeking backward reapplies whatever was cached from static topics
+    renderer.setCurrentTime(0n);
+    renderer.handleSeek(100n);
+
+    // Then: The cyclic transform must not have been cached, so it is not resurrected
+    const grandparentFrame = renderer.transformTree.frame("grandparent");
+    expect(grandparentFrame == undefined || grandparentFrame.parent()?.id !== "child").toBe(true);
+
+    renderer.dispose();
+  });
+
+  it("preserves static transforms when preloading is enabled and seeking backward", () => {
+    // Given: A renderer with preloading enabled, which subscribes #onResetAllFramesCursor to
+    // the resetAllFramesCursor event, and which has received a static transform
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: true } },
+      },
+    });
+    renderer.setCurrentTime(100n);
+    renderer.addMessageEvent(
+      createTFMessageEvent("parent", "child_static", 10n, [10n], "/tf_static"),
+    );
+    renderer.animationFrame();
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    // When: Seeking backward, which clears the tree and emits resetAllFramesCursor
+    renderer.setCurrentTime(20n);
+    renderer.handleSeek(100n);
+
+    // Then: The static transform is still restored. The resetAllFramesCursor handler must not
+    // wipe the static cache, otherwise #reapplyStaticTransforms has nothing left to reapply.
+    expect(renderer.transformTree.frame("child_static")?.transformsSize()).toBe(1);
+
+    renderer.dispose();
   });
 });
 
@@ -2024,107 +2628,6 @@ describe("Renderer batch message processing", () => {
     expect(renderer.transformTree.frame("child1")).toBeDefined();
     expect(renderer.transformTree.frame("child2")).toBeDefined();
     expect(renderer.transformTree.frame("child3")).toBeDefined();
-  });
-});
-
-describe("Renderer binary search optimization", () => {
-  let canvas = document.createElement("canvas");
-  let parent = document.createElement("div");
-  let rendererArgs: ConstructorParameters<typeof Renderer>[0] = {
-    ...defaultRendererProps,
-    canvas,
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    setupJestCanvasMock();
-    parent = document.createElement("div");
-    canvas = document.createElement("canvas");
-    parent.appendChild(canvas);
-    rendererArgs = { ...defaultRendererProps, canvas };
-  });
-
-  afterEach(() => {
-    (console.warn as jest.Mock).mockClear();
-  });
-
-  it("finds correct cutoff index when seeking backward", () => {
-    // Given: Renderer with preload enabled and sorted messages
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const allFrames = [
-      createTFMessageEvent("parent", "child", 10n, [10n]),
-      createTFMessageEvent("parent", "child", 20n, [20n]),
-      createTFMessageEvent("parent", "child", 30n, [30n]),
-      createTFMessageEvent("parent", "child", 40n, [40n]),
-      createTFMessageEvent("parent", "child", 50n, [50n]),
-    ];
-
-    // When: Seeking backward from 50n to 25n
-    renderer.setCurrentTime(50n);
-    renderer.handleAllFramesMessages(allFrames);
-    renderer.setCurrentTime(25n);
-    renderer.handleSeek(50n, allFrames);
-
-    // Then: Should clear transforms after 25n
-    renderer.animationFrame();
-    expect(renderer.currentTime).toBe(25n);
-  });
-
-  it("handles seek to exact message timestamp", () => {
-    // Given: Renderer with messages at specific timestamps
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const allFrames = [
-      createTFMessageEvent("parent", "child", 10n, [10n]),
-      createTFMessageEvent("parent", "child", 20n, [20n]),
-      createTFMessageEvent("parent", "child", 30n, [30n]),
-    ];
-
-    // When: Seeking to exact timestamp of a message
-    renderer.setCurrentTime(50n);
-    renderer.handleAllFramesMessages(allFrames);
-    renderer.setCurrentTime(20n);
-    renderer.handleSeek(50n, allFrames);
-
-    // Then: Should include message at that timestamp
-    renderer.animationFrame();
-    expect(renderer.currentTime).toBe(20n);
-  });
-
-  it("handles seek to before first message", () => {
-    // Given: Renderer with messages starting from 10n
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const allFrames = [
-      createTFMessageEvent("parent", "child", 10n, [10n]),
-      createTFMessageEvent("parent", "child", 20n, [20n]),
-    ];
-
-    // When: Seeking to before first message
-    renderer.setCurrentTime(50n);
-    renderer.handleAllFramesMessages(allFrames);
-    renderer.setCurrentTime(5n);
-    renderer.handleSeek(50n, allFrames);
-
-    // Then: Should clear all transforms
-    renderer.animationFrame();
-    expect(renderer.currentTime).toBe(5n);
   });
 });
 
@@ -2206,54 +2709,7 @@ describe("Renderer resetAllFramesCursor event handling", () => {
     (console.warn as jest.Mock).mockClear();
   });
 
-  it("emits resetAllFramesCursor when seeking backward without allFrames", () => {
-    // Given: Renderer with preload enabled but no allFrames
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const resetListener = jest.fn();
-    renderer.addListener("resetAllFramesCursor", resetListener);
-
-    // When: Seeking backward without providing allFrames
-    renderer.setCurrentTime(50n);
-    renderer.setCurrentTime(5n);
-    renderer.handleSeek(50n); // No allFrames parameter
-
-    // Then: Event should be emitted (falls back to clear with resetAllFramesCursor=true)
-    expect(resetListener).toHaveBeenCalled();
-  });
-
-  it("does not emit resetAllFramesCursor when seeking backward with allFrames", () => {
-    // Given: Renderer with preload enabled and allFrames
-    const renderer = new Renderer({
-      ...rendererArgs,
-      config: {
-        ...defaultRendererConfig,
-        scene: { transforms: { enablePreloading: true } },
-      },
-    });
-    const resetListener = jest.fn();
-    renderer.addListener("resetAllFramesCursor", resetListener);
-
-    const allFrames = [
-      createTFMessageEvent("parent", "child", 10n, [10n]),
-      createTFMessageEvent("parent", "child", 20n, [20n]),
-    ];
-
-    // When: Seeking backward with allFrames (uses optimized path)
-    renderer.setCurrentTime(50n);
-    renderer.setCurrentTime(5n);
-    renderer.handleSeek(50n, allFrames);
-
-    // Then: Event should not be emitted (optimized path doesn't call clear)
-    expect(resetListener).not.toHaveBeenCalled();
-  });
-
-  it("emits resetAllFramesCursor when seeking forward", () => {
+  it("emits resetAllFramesCursor when seeking backward", () => {
     // Given: Renderer with preload enabled
     const renderer = new Renderer({
       ...rendererArgs,
@@ -2265,15 +2721,31 @@ describe("Renderer resetAllFramesCursor event handling", () => {
     const resetListener = jest.fn();
     renderer.addListener("resetAllFramesCursor", resetListener);
 
-    const allFrames = [
-      createTFMessageEvent("parent", "child", 10n, [10n]),
-      createTFMessageEvent("parent", "child", 20n, [20n]),
-    ];
+    // When: Seeking backward
+    renderer.setCurrentTime(50n);
+    renderer.setCurrentTime(5n);
+    renderer.handleSeek(50n);
+
+    // Then: Event should be emitted so preloaded transforms are re-read from the start
+    expect(resetListener).toHaveBeenCalled();
+  });
+
+  it("does not emit resetAllFramesCursor when seeking forward", () => {
+    // Given: Renderer with preload enabled
+    const renderer = new Renderer({
+      ...rendererArgs,
+      config: {
+        ...defaultRendererConfig,
+        scene: { transforms: { enablePreloading: true } },
+      },
+    });
+    const resetListener = jest.fn();
+    renderer.addListener("resetAllFramesCursor", resetListener);
 
     // When: Seeking forward (calls clear with resetAllFramesCursor=false)
     renderer.setCurrentTime(5n);
     renderer.setCurrentTime(50n);
-    renderer.handleSeek(5n, allFrames);
+    renderer.handleSeek(5n);
 
     // Then: Event should not be emitted for forward seek
     expect(resetListener).not.toHaveBeenCalled();

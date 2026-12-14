@@ -26,9 +26,11 @@ import {
   PlayerStateActiveData,
   Topic,
 } from "@lichtblick/suite-base/players/types";
+import { mockTopicSelection } from "@lichtblick/suite-base/test/mocks/mockTopicSelection";
 import GlobalVariableBuilder from "@lichtblick/suite-base/testing/builders/GlobalVariableBuilder";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
+import RosTimeBuilder from "@lichtblick/suite-base/testing/builders/RosTimeBuilder";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { UserScript } from "@lichtblick/suite-base/types/panels";
 import { basicDatatypes } from "@lichtblick/suite-base/util/basicDatatypes";
@@ -243,6 +245,101 @@ describe("UserScriptPlayer", () => {
       const publishPayload = { topic: "/foo", msg: {} };
       userScriptPlayer.publish(publishPayload);
       expect(fakePlayer.publish).toHaveBeenCalledWith(publishPayload);
+    });
+
+    it("should pass through backfill lookups for real topics when requested", async () => {
+      // GIVEN - a player with an initialized script and a real input topic
+      const fakePlayer = new FakePlayer() as FakePlayer & {
+        getBackfillMessages: jest.Mock;
+      };
+      const backfillMessage = {
+        topic: "/np_input",
+        receiveTime: RosTimeBuilder.time({ sec: 0, nsec: 1 }),
+        message: {
+          payload: "baz",
+        },
+        schemaName: "foo",
+        sizeInBytes: 0,
+      };
+      fakePlayer.getBackfillMessages = jest.fn().mockResolvedValue([backfillMessage]);
+      const userScriptPlayer = new UserScriptPlayer(fakePlayer, defaultUserScriptActions);
+      userScriptPlayer.setListener(async () => {
+        // no-op
+      });
+
+      const activeDataWithInput = {
+        ...basicPlayerState,
+        topics: [{ name: "/np_input", schemaName: "foo" }],
+        datatypes: new Map(Object.entries({ foo: { definitions: [] } })),
+      };
+
+      await fakePlayer.emit({ activeData: activeDataWithInput });
+      await userScriptPlayer.setUserScripts({
+        nodeId: { name: `${DEFAULT_STUDIO_SCRIPT_PREFIX}1`, sourceCode: nodeUserCode },
+      });
+
+      // WHEN - requesting backfill messages for both the real and virtual topics
+      const result = await userScriptPlayer.getBackfillMessages({
+        topics: mockTopicSelection("/np_input", `${DEFAULT_STUDIO_SCRIPT_PREFIX}1`),
+        time: RosTimeBuilder.time({ sec: 0, nsec: 1 }),
+      });
+
+      // THEN - only the real topic is forwarded to the underlying player
+      expect(fakePlayer.getBackfillMessages).toHaveBeenCalledWith({
+        topics: mockTopicSelection("/np_input"),
+        time: RosTimeBuilder.time({ sec: 0, nsec: 1 }),
+      });
+      expect(result).toEqual([backfillMessage]);
+    });
+
+    it("should return no messages when backfill lookups only include virtual topics", async () => {
+      // GIVEN - a player with an initialized script whose output topic is virtual
+      const fakePlayer = new FakePlayer() as FakePlayer & {
+        getBackfillMessages: jest.Mock;
+      };
+      fakePlayer.getBackfillMessages = jest.fn();
+      const userScriptPlayer = new UserScriptPlayer(fakePlayer, defaultUserScriptActions);
+      userScriptPlayer.setListener(async () => {
+        // no-op
+      });
+
+      const activeDataWithInput = {
+        ...basicPlayerState,
+        topics: [{ name: "/np_input", schemaName: "foo" }],
+        datatypes: new Map(Object.entries({ foo: { definitions: [] } })),
+      };
+
+      await fakePlayer.emit({ activeData: activeDataWithInput });
+      await userScriptPlayer.setUserScripts({
+        nodeId: { name: `${DEFAULT_STUDIO_SCRIPT_PREFIX}1`, sourceCode: nodeUserCode },
+      });
+
+      // WHEN - requesting backfill messages only for the script output topic
+      const result = await userScriptPlayer.getBackfillMessages({
+        topics: mockTopicSelection(`${DEFAULT_STUDIO_SCRIPT_PREFIX}1`),
+        time: RosTimeBuilder.time({ sec: 0, nsec: 1 }),
+      });
+
+      // THEN - the request short-circuits without calling the underlying player
+      expect(fakePlayer.getBackfillMessages).not.toHaveBeenCalled();
+      expect(result).toEqual([]);
+    });
+
+    it("should return no messages when the wrapped player does not support lookups", async () => {
+      // GIVEN - a script player backed by a player without the optional API
+      const userScriptPlayer = new UserScriptPlayer(new FakePlayer(), defaultUserScriptActions);
+      userScriptPlayer.setListener(async () => {
+        // no-op
+      });
+
+      // WHEN - requesting a lookup for a real topic
+      const result = await userScriptPlayer.getBackfillMessages({
+        topics: mockTopicSelection("/np_input"),
+        time: RosTimeBuilder.time({ sec: 0, nsec: 1 }),
+      });
+
+      // THEN - the script player reports that no messages are available
+      expect(result).toEqual([]);
     });
   });
 
@@ -1963,6 +2060,22 @@ describe("UserScriptPlayer", () => {
       expect(result).toBe(mockIterator);
     });
 
+    it("forwards range options to underlying player for non-script topics", () => {
+      const fakePlayer = new FakePlayer();
+      const mockIterator = (async function* () {})();
+      const getBatchIteratorSpy = jest
+        .spyOn(fakePlayer, "getBatchIterator")
+        .mockReturnValue(mockIterator);
+      const range = { start: { sec: 1, nsec: 0 }, end: { sec: 2, nsec: 0 } };
+
+      const userScriptPlayer = new UserScriptPlayer(fakePlayer, defaultUserScriptActions);
+      void setListenerHelper(userScriptPlayer);
+
+      const result = userScriptPlayer.getBatchIterator("/np_input", range);
+      expect(getBatchIteratorSpy).toHaveBeenCalledWith("/np_input", range);
+      expect(result).toBe(mockIterator);
+    });
+
     it("returns undefined for unknown topics when underlying player returns undefined", () => {
       const fakePlayer = new FakePlayer();
       const userScriptPlayer = new UserScriptPlayer(fakePlayer, defaultUserScriptActions);
@@ -2093,6 +2206,120 @@ describe("UserScriptPlayer", () => {
         end: { sec: 1, nsec: 0 },
       });
       expect(result).toBeUndefined();
+    });
+
+    it("reuses the shared cache when only an abort signal is passed", async () => {
+      // Given a script player whose input topic counts upstream iterator creations
+      let callCount = 0;
+      const { userScriptPlayer } = await setupScriptPlayer((topic) => {
+        if (topic === "/np_input") {
+          callCount++;
+          return (async function* () {
+            yield { type: "message-event" as const, msgEvent: upstreamFirst };
+          })();
+        }
+        return undefined;
+      });
+
+      // When two full-range subscribers each pass their own abort signal
+      const iter1 = userScriptPlayer.getBatchIterator(outputTopic, {
+        abort: new AbortController().signal,
+      });
+      const iter2 = userScriptPlayer.getBatchIterator(outputTopic, {
+        abort: new AbortController().signal,
+      });
+
+      // Then both share a single upstream consumer
+      expect(iter1).toBeDefined();
+      expect(iter2).toBeDefined();
+      expect(callCount).toBe(1);
+    });
+
+    describe("shared producer lifetime", () => {
+      // Upstream that yields one message, then blocks until its abort signal fires.
+      function blockingUpstream() {
+        const upstream = { calls: 0, signals: [] as (AbortSignal | undefined)[], closed: false };
+        let markClosed = () => {};
+        const closed = new Promise<void>((resolve) => {
+          markClosed = resolve;
+        });
+        const getBatchIterator = (topic: string, options?: { abort?: AbortSignal }) => {
+          if (topic !== "/np_input") {
+            return undefined;
+          }
+          upstream.calls++;
+          upstream.signals.push(options?.abort);
+          return (async function* () {
+            try {
+              yield { type: "message-event" as const, msgEvent: upstreamFirst };
+              await new Promise<void>((resolve) => {
+                options?.abort?.addEventListener("abort", () => {
+                  resolve();
+                });
+              });
+              yield { type: "message-event" as const, msgEvent: upstreamSecond };
+            } finally {
+              upstream.closed = true;
+              markClosed();
+            }
+          })();
+        };
+        return { upstream, closed, getBatchIterator };
+      }
+
+      it("stops the producer and drops its cache when the last subscriber leaves early", async () => {
+        // Given one subscriber that read the first message while the producer is still running
+        const { upstream, getBatchIterator } = blockingUpstream();
+        const { userScriptPlayer } = await setupScriptPlayer(getBatchIterator);
+        const iter = userScriptPlayer.getBatchIterator(outputTopic)!;
+        await iter.next();
+
+        // When that subscriber leaves
+        await iter.return?.(undefined);
+
+        // Then the producer's input reads are aborted and already closed when return() resolves
+        expect(upstream.signals[0]?.aborted).toBe(true);
+        expect(upstream.closed).toBe(true);
+
+        // And a new subscriber starts a fresh producer instead of the unfinished cache
+        userScriptPlayer.getBatchIterator(outputTopic);
+        expect(upstream.calls).toBe(2);
+      });
+
+      it("keeps the producer running while another subscriber remains", async () => {
+        // Given two subscribers of the same shared producer
+        const { upstream, getBatchIterator } = blockingUpstream();
+        const { userScriptPlayer } = await setupScriptPlayer(getBatchIterator);
+        const leaving = userScriptPlayer.getBatchIterator(outputTopic)!;
+        const staying = userScriptPlayer.getBatchIterator(outputTopic)!;
+        await leaving.next();
+        await staying.next();
+
+        // When only one of them leaves
+        await leaving.return?.(undefined);
+
+        // Then the producer is not aborted and the cache is still shared
+        expect(upstream.signals[0]?.aborted).toBe(false);
+        userScriptPlayer.getBatchIterator(outputTopic);
+        expect(upstream.calls).toBe(1);
+      });
+
+      it("stops the producer when an unstarted and a started subscriber both leave", async () => {
+        // Given one unstarted and one started subscriber of the same shared producer
+        const { upstream, closed, getBatchIterator } = blockingUpstream();
+        const { userScriptPlayer } = await setupScriptPlayer(getBatchIterator);
+        const unstarted = userScriptPlayer.getBatchIterator(outputTopic)!;
+        const started = userScriptPlayer.getBatchIterator(outputTopic)!;
+        await started.next();
+
+        // When both are closed
+        await unstarted.return?.(undefined);
+        await started.return?.(undefined);
+
+        // Then the producer's input reads are aborted and closed
+        expect(upstream.signals[0]?.aborted).toBe(true);
+        await closed;
+      });
     });
 
     it("reuses the shared cache when getBatchIterator is called twice without options", async () => {

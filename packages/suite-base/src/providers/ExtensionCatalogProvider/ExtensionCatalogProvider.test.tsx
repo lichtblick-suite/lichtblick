@@ -591,7 +591,7 @@ describe("ExtensionCatalogProvider", () => {
           extensionInfo.namespace!,
           extensionData,
         );
-        expect(response.length).toBe(1);
+        expect(response).toHaveLength(1);
         expect(response[0]?.success).toBe(true);
         expect(response[0]?.info).toEqual(extensionInfo);
       });
@@ -687,40 +687,47 @@ describe("ExtensionCatalogProvider", () => {
         namespace: "org" as Namespace,
         useExternalId: true,
       },
-    ])(
-      "should call uninstallExtension with correct parameter for $description",
-      async ({ isDesktop, loaderType, namespace, useExternalId }) => {
-        (isDesktopApp as jest.Mock).mockReturnValue(isDesktop);
+    ])("should call uninstallExtension with correct parameter for $description", async ({
+      isDesktop,
+      loaderType,
+      namespace,
+      useExternalId,
+    }: {
+      isDesktop: boolean;
+      loaderType: IExtensionLoader["type"];
+      namespace: Namespace;
+      useExternalId: boolean;
+    }) => {
+      (isDesktopApp as jest.Mock).mockReturnValue(isDesktop);
 
-        const externalId = useExternalId ? BasicBuilder.string() : undefined;
-        const extensionInfo = ExtensionBuilder.extensionInfo({
-          namespace,
-          ...(externalId && { externalId }),
-        });
-        const uninstallFn = jest.fn().mockResolvedValue(undefined);
-        const loader: IExtensionLoader = {
-          type: loaderType,
-          namespace,
-          getExtension: jest.fn(),
-          getExtensions: jest.fn().mockResolvedValue([extensionInfo]),
-          installExtension: jest.fn().mockResolvedValue(extensionInfo),
-          loadExtension: jest.fn(),
-          uninstallExtension: uninstallFn,
-        };
+      const externalId = useExternalId ? BasicBuilder.string() : undefined;
+      const extensionInfo = ExtensionBuilder.extensionInfo({
+        namespace,
+        ...(externalId && { externalId }),
+      });
+      const uninstallFn = jest.fn().mockResolvedValue(undefined);
+      const loader: IExtensionLoader = {
+        type: loaderType,
+        namespace,
+        getExtension: jest.fn(),
+        getExtensions: jest.fn().mockResolvedValue([extensionInfo]),
+        installExtension: jest.fn().mockResolvedValue(extensionInfo),
+        loadExtension: jest.fn(),
+        uninstallExtension: uninstallFn,
+      };
 
-        const { result } = await setup({ loadersOverride: [loader] });
+      const { result } = await setup({ loadersOverride: [loader] });
 
-        await waitFor(() => {
-          expect(result.current.installedExtensions).toHaveLength(1);
-        });
+      await waitFor(() => {
+        expect(result.current.installedExtensions).toHaveLength(1);
+      });
 
-        await act(async () => {
-          await result.current.uninstallExtension(namespace, extensionInfo.id);
-        });
+      await act(async () => {
+        await result.current.uninstallExtension(namespace, extensionInfo.id);
+      });
 
-        expect(uninstallFn).toHaveBeenCalledWith(useExternalId ? externalId : extensionInfo.id);
-      },
-    );
+      expect(uninstallFn).toHaveBeenCalledWith(useExternalId ? externalId : extensionInfo.id);
+    });
 
     it("should log a warning and still remove extension data from state when uninstallExtension throws", async () => {
       (isDesktopApp as jest.Mock).mockReturnValue(false);
@@ -1230,7 +1237,7 @@ describe("ExtensionCatalogProvider", () => {
         expect(loadRemoteMock).toHaveBeenCalledWith(externalId);
       });
       await waitFor(() => {
-        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer });
+        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer, externalId });
       });
       expect(loadCachedMock).not.toHaveBeenCalled();
       // When versions differ, use remote version regardless of which is newer
@@ -1262,7 +1269,7 @@ describe("ExtensionCatalogProvider", () => {
         expect(loadRemoteMock).toHaveBeenCalledWith(externalId);
       });
       await waitFor(() => {
-        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer });
+        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer, externalId });
       });
       expect(loadCachedMock).not.toHaveBeenCalled();
       expect(result.current.installedExtensions).toEqual([remoteExtension]);
@@ -1292,8 +1299,53 @@ describe("ExtensionCatalogProvider", () => {
         expect(loadRemoteMock).toHaveBeenCalledWith(externalId);
       });
       await waitFor(() => {
-        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer });
+        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer, externalId });
       });
+      expect(result.current.installedExtensions).toEqual([remoteExtension]);
+    });
+
+    it.each([
+      { scenario: "a different externalId", cachedExternalId: BasicBuilder.string() },
+      { scenario: "no externalId (legacy cache entry)", cachedExternalId: undefined },
+    ])("should load from remote and update cache when cache has same version but $scenario", async ({
+      cachedExternalId,
+    }) => {
+      // Given
+      const version = "1.2.3";
+      const buffer = new Uint8Array([BasicBuilder.number()]);
+      const extensionId = BasicBuilder.string();
+      const cachedExtension = ExtensionBuilder.extensionInfo({
+        namespace: "org",
+        id: extensionId,
+        version,
+        externalId: cachedExternalId,
+      });
+      const {
+        loadCachedMock,
+        cacheInstallMock,
+        remoteExtension,
+        loadRemoteMock,
+        externalId,
+        cacheLoader,
+        serverLoader,
+      } = setupLoaders({
+        extensionId,
+        remoteVersion: version,
+        cachedExtension,
+        buffer,
+      });
+
+      // When
+      const { result } = await setup({ loadersOverride: [cacheLoader, serverLoader] });
+
+      // Then
+      await waitFor(() => {
+        expect(loadRemoteMock).toHaveBeenCalledWith(externalId);
+      });
+      await waitFor(() => {
+        expect(cacheInstallMock).toHaveBeenCalledWith({ foxeFileData: buffer, externalId });
+      });
+      expect(loadCachedMock).not.toHaveBeenCalled();
       expect(result.current.installedExtensions).toEqual([remoteExtension]);
     });
   });

@@ -1,6 +1,6 @@
 {
   "name": "@lichtblick/suite",
-  "version": "1.26.0",
+  "version": "1.32.0",
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
@@ -17,6 +17,9 @@
   ],
   "scripts": {
     "prepack": "tsc -b tsconfig.json"
+  },
+  "dependencies": {
+    "@lichtblick/message-definition": "1.0.0"
   },
   "devDependencies": {
     "@lichtblick/tsconfig": "1.1.2",

@@ -15,6 +15,7 @@ import { useStyles } from "@lichtblick/suite-base/components/DataSourceDialog/in
 import LichtblickLogoText from "@lichtblick/suite-base/components/LichtblickLogoText";
 import Stack from "@lichtblick/suite-base/components/Stack";
 import TextMiddleTruncate from "@lichtblick/suite-base/components/TextMiddleTruncate";
+import { APP_CONFIG } from "@lichtblick/suite-base/constants/config";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
 import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
@@ -40,7 +41,7 @@ export default function Start(): React.JSX.Element {
         ),
         onClick: () => {
           dialogActions.dataSource.open("file");
-          void analytics.logEvent(AppEvent.DIALOG_SELECT_VIEW, { type: "local" });
+          analytics.logEvent(AppEvent.DIALOG_SELECT_VIEW, { type: "local" });
         },
       },
       {
@@ -54,7 +55,7 @@ export default function Start(): React.JSX.Element {
         ),
         onClick: () => {
           dialogActions.dataSource.open("connection");
-          void analytics.logEvent(AppEvent.DIALOG_SELECT_VIEW, { type: "live" });
+          analytics.logEvent(AppEvent.DIALOG_SELECT_VIEW, { type: "live" });
         },
       },
     ];
@@ -113,6 +114,9 @@ export default function Start(): React.JSX.Element {
       <Stack gap={4} className={classes.sidebar}>
         <SidebarItems onSelectView={dialogActions.dataSource.open} />
       </Stack>
+      <Typography variant="caption" className={classes.version}>
+        {t("version", { version: APP_CONFIG.version })}
+      </Typography>
     </Stack>
   );
 }

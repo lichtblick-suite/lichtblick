@@ -25,7 +25,7 @@ primarily with **TypeScript** and **React**, available as a desktop app (Electro
 - **No `console.log`**: Use `console.warn`, `console.error`, `console.debug`, `console.assert` only
 - **License headers**: All source files must include the MPL-2.0 SPDX header
 
-### Formatting (enforced by Prettier + ESLint)
+### Formatting (enforced by Biome; linting by ESLint)
 
 - **Print width**: 100 characters
 - **Quotes**: Double quotes
@@ -124,6 +124,7 @@ Use these agents in Copilot Chat for specialized tasks. For the full catalog see
 | `@lb-panels-general` | PanelExtensionAdapter, renderState, panel lifecycle, pauseFrame |
 | `@lb-frontend-dev` | React/TypeScript components, hooks, state management, styling |
 | `@lb-unit-test` | Unit test creation, mocking patterns, builder usage |
+| `@lb-benchmark-analyst` | Analysis-only (never edits files): interpret benchmark reports, correlate metrics with code, triage perf regressions |
 
 Agents are defined in `.github/agents/`.
 Skills are defined in `.github/skills/`.
@@ -147,12 +148,13 @@ Reusable workflow prompts live in `.github/prompts/`.
 
 | Prompt | Purpose |
 | --- | --- |
-| `sdd-feature-develop.prompt.md` | Specify -> Plan -> Tasks -> Implement workflow for feature work |
-| `sdd-bug-fix.prompt.md` | Reproduce -> Diagnose -> Plan -> Implement workflow for bug fixes |
-| `sdd-lichtblick-upstream-sync.prompt.md` | Structured upstream sync analysis and execution workflow |
-| `sdd-lichtblick-feature-adopt.prompt.md` | Evaluate and adopt a specific upstream feature safely |
-| `open-pr.prompt.md` | Build a complete PR title/body with validation evidence |
-| `review-pr.prompt.md` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
+| `lb-feature-develop.prompt.md` | Specify -> Plan -> Tasks -> Implement workflow for feature work |
+| `lb-bug-fix.prompt.md` | Reproduce -> Diagnose -> Plan -> Implement workflow for bug fixes |
+| `lb-upstream-sync.prompt.md` | Structured upstream sync analysis and execution workflow |
+| `lb-feature-adopt.prompt.md` | Evaluate and adopt a specific upstream feature safely |
+| `lb-open-pr.prompt.md` | Build a complete PR title/body with validation evidence |
+| `lb-review-pr.prompt.md` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
+| `lb-release.prompt.md` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
 
 ---
 

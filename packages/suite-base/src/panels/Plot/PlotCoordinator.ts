@@ -37,10 +37,13 @@ import {
   InteractionEvent,
   PlotCoordinatorEventTypes,
   Scale,
+  SlidingWindow,
   UpdateAction,
+  YScale,
 } from "./types";
 import { isReferenceLinePlotPathType, PlotConfig } from "./utils/config";
 import { pathToSubscribePayload } from "./utils/subscription";
+import { getSlidingWindow, getSlidingWindowBounds } from "./utils/timeWindow";
 
 const replaceUndefinedWithEmptyDataset = (dataset: Dataset | undefined) => dataset ?? { data: [] };
 
@@ -55,7 +58,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private configBounds: ConfigBounds = { x: {}, y: {} };
   private globalBounds?: Immutable<Partial<Bounds1D>>;
   private datasetRange?: Bounds1D;
-  private followRange?: number;
+  private slidingWindow?: SlidingWindow;
   private interactionBounds?: Bounds;
   private lastSeekTime = NaN;
   /** Normalized series from latest config */
@@ -72,6 +75,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     bounds: { x: undefined, y: undefined },
   };
   private latestXScale?: Scale;
+  private latestYScale?: YScale;
   private queueDispatchRender = debouncePromise(this.dispatchRender.bind(this));
   private queueDispatchDownsample = debouncePromise(this.dispatchDownsample.bind(this));
   private queueDatasetsRender = debouncePromise(this.dispatchDatasetsRender.bind(this));
@@ -80,7 +84,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private readonly subscribeMessageRange: UseSubscribeMessageRange;
   private readonly rangeSubscriptionCancels = new Map<
     string,
-    { cancel: () => void; seriesKeys: ReadonlySet<SeriesConfigKey>; active: boolean }
+    {
+      cancel: () => void;
+      seriesKeys: ReadonlySet<SeriesConfigKey>;
+      active: boolean;
+    }
   >();
   private startTime: Immutable<Time> | undefined;
   private seriesKeysByTopic = new Map<string, Set<SeriesConfigKey>>();
@@ -152,10 +160,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
 
     this.subscribeTopicRanges(this.seriesKeysByTopic);
 
-    if (this.isTimeseriesPlot) {
-      const secondsSinceStart = toSec(subtractTime(currentTime, startTime));
-      this.currentSeconds = secondsSinceStart;
-    }
+    // Live sources move the time and the dataset range together; queueing a render for each would
+    // draw the same sliding window twice, so a single render is queued at the end.
+    let shouldRender =
+      this.isTimeseriesPlot &&
+      this.updateCurrentSeconds(toSec(subtractTime(currentTime, startTime)));
 
     if (lastSeekTime !== this.lastSeekTime) {
       this.currentValuesByConfigIndex = [];
@@ -198,6 +207,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     // axis
     if (!_.isEqual(this.datasetRange, newRange)) {
       this.datasetRange = handlePlayerStateResult.range;
+      shouldRender = true;
+    }
+
+    if (shouldRender) {
       this.queueDispatchRender();
     }
 
@@ -218,13 +231,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     if (!this.isTimeseriesPlot) {
       this.currentSeconds = undefined;
     }
-    this.followRange = config.followingViewWidth;
+    this.slidingWindow = getSlidingWindow(config);
 
-    const newConfigBounds = {
-      x: {
-        max: config.maxXValue,
-        min: config.minXValue,
-      },
+    const newConfigBounds: ConfigBounds = {
+      x: this.slidingWindow ? {} : { max: config.maxXValue, min: config.minXValue },
       y: {
         max: config.maxYValue == undefined ? undefined : +config.maxYValue,
         min: config.minYValue == undefined ? undefined : +config.minYValue,
@@ -241,7 +251,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       }
 
       const value = +path.value;
-      if (isNaN(value)) {
+      if (Number.isNaN(value)) {
         return;
       }
 
@@ -399,6 +409,18 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     return await this.datasetsBuilder.getCsvData();
   }
 
+  private updateCurrentSeconds(secondsSinceStart: number): boolean {
+    const moved = secondsSinceStart !== this.currentSeconds;
+    this.currentSeconds = secondsSinceStart;
+    // A sliding window is placed at the current time. A source with a fixed range (file playback)
+    // never changes the dataset range, so nothing else would re-render the axis and it would stay
+    // where the panel was first drawn. A zoomed/panned or synced x-axis does not follow the time,
+    // so there is nothing to re-render then.
+    return (
+      this.slidingWindow != undefined && moved && !this.interactionBounds && !this.globalBounds
+    );
+  }
+
   private canReset(): boolean {
     if (this.interactionBounds) {
       return true;
@@ -413,19 +435,14 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   }
 
   private getXResetBounds(): Partial<Bounds1D> {
-    const currentSecondsIfFollowMode =
-      this.isTimeseriesPlot && this.followRange != undefined && this.currentSeconds != undefined
-        ? this.currentSeconds
-        : undefined;
-    const xMax = currentSecondsIfFollowMode ?? this.configBounds.x.max ?? this.datasetRange?.max;
+    if (this.slidingWindow && this.currentSeconds != undefined) {
+      return getSlidingWindowBounds(this.currentSeconds, this.slidingWindow);
+    }
 
-    const xMinIfFollowMode =
-      this.isTimeseriesPlot && this.followRange != undefined && xMax != undefined
-        ? xMax - this.followRange
-        : undefined;
-    const xMin = xMinIfFollowMode ?? this.configBounds.x.min ?? this.datasetRange?.min;
-
-    return { min: xMin, max: xMax };
+    return {
+      min: this.configBounds.x.min ?? this.datasetRange?.min,
+      max: this.configBounds.x.max ?? this.datasetRange?.max,
+    };
   }
 
   private getXBounds(): Partial<Bounds1D> {
@@ -503,11 +520,14 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return;
     }
 
-    this.latestXScale = await this.renderer.updateDatasets(datasets);
+    const scales = await this.renderer.updateDatasets(datasets);
     if (this.isDestroyed()) {
       return;
     }
+    this.latestXScale = scales.x;
+    this.latestYScale = scales.y;
     this.emit("xScaleChanged", this.latestXScale);
+    this.emit("yScaleChanged", this.latestYScale);
   }
 
   private cancelTopicSubscription(topic: string): void {

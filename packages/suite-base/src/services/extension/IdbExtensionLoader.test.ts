@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import fs from "fs";
-import { openDB } from "idb/with-async-ittr";
+import { openDB } from "idb";
 import JSZip from "jszip";
 
 import { StoredExtension } from "@lichtblick/suite-base/services/IExtensionStorage";
@@ -20,7 +20,7 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { IdbExtensionLoader } from "./IdbExtensionLoader";
 
-jest.mock("idb/with-async-ittr", () => ({
+jest.mock("idb", () => ({
   openDB: jest.fn(),
 }));
 
@@ -91,7 +91,7 @@ describe("IdbExtensionLoader", () => {
       const foxe = fs.readFileSync(EXT_FILE_TURTLESIM);
       const loader = new IdbExtensionLoader("local");
 
-      await loader.installExtension({ foxeFileData: foxe as unknown as Uint8Array });
+      await loader.installExtension({ foxeFileData: foxe });
 
       expect(mockPut).toHaveBeenCalledWith(
         METADATA_STORE_NAME,
@@ -121,7 +121,7 @@ describe("IdbExtensionLoader", () => {
       mockGetAll.mockReturnValue([info]);
       const loader = new IdbExtensionLoader("org");
 
-      await loader.installExtension({ foxeFileData: foxe as unknown as Uint8Array });
+      await loader.installExtension({ foxeFileData: foxe });
 
       expect(mockPut).toHaveBeenCalledWith(
         METADATA_STORE_NAME,
@@ -280,7 +280,7 @@ describe("IdbExtensionLoader", () => {
       });
       const loader = new IdbExtensionLoader("local");
 
-      await loader.installExtension({ foxeFileData: foxe as unknown as Uint8Array });
+      await loader.installExtension({ foxeFileData: foxe });
       const result = await loader.getExtension(expectedInfo.id);
 
       expect(mockGet).toHaveBeenCalledWith(EXTENSION_STORE_NAME, expectedInfo.id);

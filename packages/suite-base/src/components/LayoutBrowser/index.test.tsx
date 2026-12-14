@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 import { LayoutSelectionState } from "@lichtblick/suite-base/components/LayoutBrowser/types";
@@ -15,10 +15,14 @@ import {
 } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { useCurrentUser } from "@lichtblick/suite-base/context/CurrentUserContext";
 import { useLayoutManager } from "@lichtblick/suite-base/context/LayoutManagerContext";
+import { useWorkspaceStore } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
+import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks/useAppConfigurationValue";
 import { useConfirm } from "@lichtblick/suite-base/hooks/useConfirm";
 import { useLayoutNavigation } from "@lichtblick/suite-base/hooks/useLayoutNavigation";
 import { usePrompt } from "@lichtblick/suite-base/hooks/usePrompt";
+import { LayoutFavorites } from "@lichtblick/suite-base/services/ILayoutManager";
+import { Layout } from "@lichtblick/suite-base/services/ILayoutStorage";
 import MockLayoutManager from "@lichtblick/suite-base/services/LayoutManager/MockLayoutManager";
 import LayoutBuilder from "@lichtblick/suite-base/testing/builders/LayoutBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
@@ -60,6 +64,17 @@ jest.mock("@lichtblick/suite-base/hooks/usePrompt", () => ({
 
 jest.mock("@lichtblick/suite-base/hooks/useAppConfigurationValue", () => ({
   useAppConfigurationValue: jest.fn(),
+}));
+
+jest.mock("@lichtblick/suite-base/context/Workspace/WorkspaceContext", () => ({
+  useWorkspaceStore: jest.fn(),
+  WorkspaceStoreSelectors: {
+    selectLayoutSectionExpanded: jest.fn(),
+  },
+}));
+
+jest.mock("@lichtblick/suite-base/context/Workspace/useWorkspaceActions", () => ({
+  useWorkspaceActions: jest.fn(),
 }));
 
 jest.mock("@lichtblick/suite-base/hooks/useLayoutTransfer", () => ({
@@ -115,6 +130,13 @@ describe("LayoutBrowser", () => {
     (useConfirm as jest.Mock).mockReturnValue([jest.fn(), undefined]);
     (usePrompt as jest.Mock).mockReturnValue([jest.fn(), undefined]);
     (useAppConfigurationValue as jest.Mock).mockReturnValue([true, jest.fn()]);
+    (useWorkspaceStore as jest.Mock).mockReturnValue({ personal: true, shared: true });
+    (useWorkspaceActions as jest.Mock).mockReturnValue({
+      layoutBrowserActions: {
+        setPersonalSectionExpanded: jest.fn(),
+        setSharedSectionExpanded: jest.fn(),
+      },
+    });
     (useLayoutNavigation as jest.Mock).mockReturnValue({
       onSelectLayout: jest.fn(),
       state: {
@@ -249,6 +271,324 @@ describe("LayoutBrowser", () => {
         );
       });
       expect(dispatchMock).toHaveBeenCalledWith({ type: "clear-multi-action" });
+    });
+  });
+
+  describe("section collapse persistence", () => {
+    let setPersonalExpandedMock: jest.Mock;
+    let setSharedExpandedMock: jest.Mock;
+    let onSelectLayoutMock: jest.Mock;
+    let logEventMock: jest.Mock;
+
+    const originalLayoutSectionMock = jest.requireMock("./LayoutSection").default;
+
+    beforeEach(() => {
+      setPersonalExpandedMock = jest.fn();
+      setSharedExpandedMock = jest.fn();
+      onSelectLayoutMock = jest.fn().mockResolvedValue(undefined);
+      logEventMock = jest.fn().mockResolvedValue(undefined);
+
+      (useAnalytics as jest.Mock).mockReturnValue({ logEvent: logEventMock });
+      (useWorkspaceStore as jest.Mock).mockReturnValue({ personal: true, shared: true });
+      (useWorkspaceActions as jest.Mock).mockReturnValue({
+        layoutBrowserActions: {
+          setPersonalSectionExpanded: setPersonalExpandedMock,
+          setSharedSectionExpanded: setSharedExpandedMock,
+        },
+      });
+      (useLayoutNavigation as jest.Mock).mockReturnValue({
+        onSelectLayout: onSelectLayoutMock,
+        state: {
+          busy: false,
+          error: undefined,
+          online: true,
+          lastSelectedId: undefined,
+          multiAction: undefined,
+          selectedIds: [],
+        },
+        dispatch: dispatchMock,
+      });
+    });
+
+    afterEach(() => {
+      jest.requireMock("./LayoutSection").default = originalLayoutSectionMock;
+    });
+
+    it("passes expanded state and toggle handlers to LayoutSection", () => {
+      // GIVEN
+      (useWorkspaceStore as jest.Mock).mockReturnValue({ personal: false, shared: true });
+
+      const capturedProps: Record<string, unknown>[] = [];
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: Record<string, unknown>) => {
+          capturedProps.push(props);
+          return <div data-testid="layout-section" />;
+        });
+
+      // WHEN
+      render(<LayoutBrowser />);
+
+      // THEN
+      expect(capturedProps[0]?.expanded).toBe(false);
+      expect(capturedProps[0]?.onToggleExpanded).toBeDefined();
+    });
+
+    it("calls setPersonalSectionExpanded with toggler when togglePersonalExpanded is invoked", () => {
+      // GIVEN
+      let capturedOnToggle: (() => void) | undefined;
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onToggleExpanded?: () => void }) => {
+          if (!capturedOnToggle && props.onToggleExpanded) {
+            capturedOnToggle = props.onToggleExpanded;
+          }
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN
+      capturedOnToggle!();
+
+      // THEN
+      expect(setPersonalExpandedMock).toHaveBeenCalledTimes(1);
+      expect(setPersonalExpandedMock).toHaveBeenCalledWith(expect.any(Function));
+    });
+
+    it("calls setSharedSectionExpanded with toggler when toggleSharedExpanded is invoked", () => {
+      // GIVEN
+      mockLayoutManager.supportsSharing = true;
+
+      const capturedOnToggles: (() => void)[] = [];
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onToggleExpanded?: () => void }) => {
+          if (props.onToggleExpanded) {
+            capturedOnToggles.push(props.onToggleExpanded);
+          }
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN - second LayoutSection is the shared one
+      const sharedToggle = capturedOnToggles[1];
+      sharedToggle!();
+
+      // THEN
+      expect(setSharedExpandedMock).toHaveBeenCalledTimes(1);
+      expect(setSharedExpandedMock).toHaveBeenCalledWith(expect.any(Function));
+    });
+
+    it("expands personal section when creating a new layout", async () => {
+      // GIVEN
+      const newLayout = LayoutBuilder.layout();
+      mockLayoutManager.saveNewLayout = jest.fn().mockResolvedValue(newLayout);
+      render(<LayoutBrowser currentDateForStorybook={new Date("2025-01-01")} />);
+
+      // WHEN - simulate createNewLayout by clicking the button
+      const createBtn = screen.getByTestId("create-new-layout");
+      createBtn.click();
+
+      // THEN
+      await waitFor(() => {
+        expect(setPersonalExpandedMock).toHaveBeenCalledWith(true);
+      });
+    });
+
+    it("expands shared section when sharing a layout", async () => {
+      // GIVEN
+      const layout = LayoutBuilder.layout();
+      const newLayout = LayoutBuilder.layout();
+      const promptMock = jest.fn().mockResolvedValue("Shared Layout");
+      (usePrompt as jest.Mock).mockReturnValue([promptMock, undefined]);
+      mockLayoutManager.saveNewLayout = jest.fn().mockResolvedValue(newLayout);
+
+      let capturedOnShare: ((item: Layout) => void) | undefined;
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onShare: (item: Layout) => void }) => {
+          capturedOnShare = props.onShare;
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN
+      capturedOnShare!(layout);
+
+      // THEN
+      await waitFor(() => {
+        expect(setSharedExpandedMock).toHaveBeenCalledWith(true);
+      });
+    });
+
+    it("expands personal section when making a personal copy", async () => {
+      // GIVEN
+      const layout = LayoutBuilder.layout();
+      const newLayout = LayoutBuilder.layout();
+      mockLayoutManager.makePersonalCopy = jest.fn().mockResolvedValue(newLayout);
+
+      let capturedOnMakePersonalCopy: ((item: Layout) => void) | undefined;
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onMakePersonalCopy: (item: Layout) => void }) => {
+          capturedOnMakePersonalCopy = props.onMakePersonalCopy;
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN
+      capturedOnMakePersonalCopy!(layout);
+
+      // THEN
+      await waitFor(() => {
+        expect(setPersonalExpandedMock).toHaveBeenCalledWith(true);
+      });
+    });
+  });
+
+  describe("favorites", () => {
+    const setFavorites = (favorites: Partial<LayoutFavorites>) => {
+      mockLayoutManager.favorites = { personal: new Set(), shared: new Set(), ...favorites };
+    };
+
+    afterEach(() => {
+      setFavorites({});
+    });
+
+    it("lists favorite layouts first in each section, keeping alphabetical order", async () => {
+      // GIVEN
+      const personalA = LayoutBuilder.layout({ name: "a", permission: "CREATOR_WRITE" });
+      const personalB = LayoutBuilder.layout({ name: "b", permission: "CREATOR_WRITE" });
+      const personalC = LayoutBuilder.layout({ name: "c", permission: "CREATOR_WRITE" });
+      const sharedA = LayoutBuilder.layout({ name: "a", permission: "ORG_WRITE" });
+      const sharedB = LayoutBuilder.layout({ name: "b", permission: "ORG_WRITE" });
+      mockLayoutManager.supportsSharing = true;
+      mockLayoutManager.getLayouts = jest
+        .fn()
+        .mockResolvedValue([personalC, sharedB, personalA, sharedA, personalB]);
+      setFavorites({
+        personal: new Set([personalC.id]),
+        shared: new Set([sharedB.externalId!]),
+      });
+
+      const renderedItems: (readonly Layout[] | undefined)[] = [];
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { items: readonly Layout[] | undefined }) => {
+          renderedItems.push(props.items);
+          return <div data-testid="layout-section" />;
+        });
+
+      // WHEN
+      render(<LayoutBrowser />);
+
+      // THEN
+      await waitFor(() => {
+        const [personal, shared] = renderedItems.slice(-2);
+        expect(personal?.map((layout) => layout.name)).toEqual(["c", "a", "b"]);
+        expect(shared?.map((layout) => layout.name)).toEqual(["b", "a"]);
+      });
+      mockLayoutManager.supportsSharing = false;
+    });
+
+    it("restores alphabetical order when a layout is no longer a favorite", async () => {
+      // GIVEN
+      const layoutA = LayoutBuilder.layout({ name: "a", permission: "CREATOR_WRITE" });
+      const layoutB = LayoutBuilder.layout({ name: "b", permission: "CREATOR_WRITE" });
+      mockLayoutManager.getLayouts = jest.fn().mockResolvedValue([layoutA, layoutB]);
+      setFavorites({ personal: new Set([layoutB.id]) });
+
+      const renderedItems: (readonly Layout[] | undefined)[] = [];
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { items: readonly Layout[] | undefined }) => {
+          renderedItems.push(props.items);
+          return <div data-testid="layout-section" />;
+        });
+      const renderedNames = () => renderedItems.at(-1)?.map((layout) => layout.name);
+
+      render(<LayoutBrowser />);
+      await waitFor(() => {
+        expect(renderedNames()).toEqual(["b", "a"]);
+      });
+      const favoritesListener = mockLayoutManager.on.mock.calls.find(
+        ([event]) => event === "favoriteschange",
+      )?.[1] as () => void;
+
+      // WHEN
+      setFavorites({});
+      act(() => {
+        favoritesListener();
+      });
+
+      // THEN
+      await waitFor(() => {
+        expect(renderedNames()).toEqual(["a", "b"]);
+      });
+    });
+
+    it("keeps a favorite layout as favorite when it is shared", async () => {
+      // GIVEN
+      const layout = LayoutBuilder.layout({ permission: "CREATOR_WRITE" });
+      const newLayout = LayoutBuilder.layout({ permission: "ORG_WRITE" });
+      (usePrompt as jest.Mock).mockReturnValue([
+        jest.fn().mockResolvedValue("Shared Layout"),
+        undefined,
+      ]);
+      mockLayoutManager.saveNewLayout = jest.fn().mockResolvedValue(newLayout);
+      setFavorites({ personal: new Set([layout.id]) });
+
+      let capturedOnShare: ((item: Layout) => void) | undefined;
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onShare: (item: Layout) => void }) => {
+          capturedOnShare = props.onShare;
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN
+      capturedOnShare!(layout);
+
+      // THEN
+      await waitFor(() => {
+        expect(mockLayoutManager.setFavorite).toHaveBeenCalledWith(newLayout, { favorite: true });
+      });
+    });
+
+    it("does not mark the shared copy as favorite when the original is not a favorite", async () => {
+      // GIVEN
+      const layout = LayoutBuilder.layout({ permission: "CREATOR_WRITE" });
+      const newLayout = LayoutBuilder.layout({ permission: "ORG_WRITE" });
+      (usePrompt as jest.Mock).mockReturnValue([
+        jest.fn().mockResolvedValue("Shared Layout"),
+        undefined,
+      ]);
+      mockLayoutManager.saveNewLayout = jest.fn().mockResolvedValue(newLayout);
+
+      let capturedOnShare: ((item: Layout) => void) | undefined;
+      jest.requireMock("./LayoutSection").default = jest
+        .fn()
+        .mockImplementation((props: { onShare: (item: Layout) => void }) => {
+          capturedOnShare = props.onShare;
+          return <div data-testid="layout-section" />;
+        });
+
+      render(<LayoutBrowser />);
+
+      // WHEN
+      capturedOnShare!(layout);
+
+      // THEN
+      await waitFor(() => {
+        expect(mockLayoutManager.saveNewLayout).toHaveBeenCalled();
+      });
+      expect(mockLayoutManager.setFavorite).not.toHaveBeenCalled();
     });
   });
 });

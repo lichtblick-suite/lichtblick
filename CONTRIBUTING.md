@@ -35,12 +35,12 @@ This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDU
 
 Before contributing, ensure you have the following installed:
 
-| Tool                                             | Version                | Notes                                                |
-| ------------------------------------------------ | ---------------------- | ---------------------------------------------------- |
-| [Node.js](https://nodejs.org/)                   | >= 20                  | LTS recommended                                      |
-| [Corepack](https://nodejs.org/api/corepack.html) | (bundled with Node.js) | Must be enabled: `corepack enable`                   |
-| [Yarn](https://yarnpkg.com/)                     | 3.6.3                  | Managed via Corepack — do **not** install separately |
-| [Git](https://git-scm.com/)                      | Latest                 | Required for version control                         |
+| Tool                                             | Version                   | Notes                                                                                          |
+| ------------------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Node.js](https://nodejs.org/)                   | >= 24                     | LTS recommended                                                                                |
+| [Corepack](https://nodejs.org/api/corepack.html) | (bundled with Node.js 24) | Must be enabled: `corepack enable`. On Node.js 25+ install it first: `npm install -g corepack` |
+| [Yarn](https://yarnpkg.com/)                     | 3.6.3                     | Managed via Corepack — do **not** install separately                                           |
+| [Git](https://git-scm.com/)                      | Latest                    | Required for version control                                                                   |
 
 > **Note:** If you encounter issues with Corepack after enabling it, try uninstalling and reinstalling Node.js. Ensure Yarn is installed _via_ Corepack, not from another source.
 
@@ -242,10 +242,13 @@ panels/
 Before pushing, ensure your changes pass all checks:
 
 ```sh
-yarn lint                   # Linting (ESLint + Prettier)
+yarn format                 # Formatting (Biome)
+yarn lint                   # Linting (ESLint)
 yarn test                   # Unit tests (Jest)
 yarn run tsc --noEmit       # TypeScript type checking
 ```
+
+> Formatting and linting also run automatically via Git hooks — see [Git Hooks](#git-hooks).
 
 ### 4. Open a Pull Request
 
@@ -299,13 +302,27 @@ Code quality is enforced through automated tooling. All checks run in CI and mus
 
 ### Formatting
 
-- **Prettier** is used for code formatting with a `printWidth` of **100** characters.
-- Prettier runs automatically as part of linting in CI.
+- **Biome** is used for code formatting with a `lineWidth` of **100** characters (see `biome.json`).
+- Run `yarn format` to auto-format locally; `yarn format:ci` checks formatting in CI.
 
 ### Linting
 
 - **ESLint** with the `@lichtblick` plugin suite enforces consistent code patterns.
-- Run `yarn lint` to auto-fix issues locally (Prettier integration is disabled locally to speed up linting, but enforced in CI).
+- Run `yarn lint` to auto-fix issues locally.
+
+### Git Hooks
+
+Git hooks are managed by [Husky](https://typicode.github.io/husky/) and are **installed automatically** the first time you run `yarn install` (via the `prepare` script). No manual setup is required.
+
+| Hook         | When it runs | What it does                                                                                                                                                                                                                          |
+| ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit` | `git commit` | Runs [lint-staged](https://github.com/lint-staged/lint-staged) on **staged** `*.{js,jsx,mjs,cjs,ts,tsx, json}` files: `eslint --fix` then `biome format --write`. Auto-fixes are re-staged; non-fixable lint errors block the commit. |
+
+Notes:
+
+- Only staged JavaScript/TypeScript files are formatted and linted on commit, so hooks stay fast.
+- Type checking runs on `pre-push` rather than `pre-commit` because TypeScript needs the whole project (it cannot be reliably scoped to individual files).
+- If hooks are not running, re-run `yarn install` (or `yarn prepare`) to reinstall them.
 
 ### TypeScript Conventions
 
@@ -449,14 +466,14 @@ For the full agent catalog see [docs/ai-agents/README.md](docs/ai-agents/README.
 
 Reusable prompts in `.github/prompts/` implement a Specify → Setup → Plan → Tasks → Implement cycle:
 
-| Prompt                                   | Purpose                                                   |
-| ---------------------------------------- | --------------------------------------------------------- |
-| `sdd-feature-develop.prompt.md`          | Feature development end-to-end                            |
-| `sdd-bug-fix.prompt.md`                  | Root-cause-driven bug fixes                               |
-| `sdd-lichtblick-upstream-sync.prompt.md` | Upstream merge with risk analysis                         |
-| `sdd-lichtblick-feature-adopt.prompt.md` | Adopt a specific upstream feature                         |
-| `open-pr.prompt.md`                      | Create a well-structured PR via `github` MCP (fork-aware) |
-| `review-pr.prompt.md`                    | Structured review integrating CodeRabbit                  |
+| Prompt                         | Purpose                                                   |
+| ------------------------------ | --------------------------------------------------------- |
+| `lb-feature-develop.prompt.md` | Feature development end-to-end                            |
+| `lb-bug-fix.prompt.md`         | Root-cause-driven bug fixes                               |
+| `lb-upstream-sync.prompt.md`   | Upstream merge with risk analysis                         |
+| `lb-feature-adopt.prompt.md`   | Adopt a specific upstream feature                         |
+| `lb-open-pr.prompt.md`         | Create a well-structured PR via `github` MCP (fork-aware) |
+| `lb-review-pr.prompt.md`       | Structured review integrating CodeRabbit                  |
 
 > **Fork-aware PR creation:** The `open-pr` and SDD prompts auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` parameter (`owner:branch` for forks, `branch` for direct) is set automatically when calling `github/create_pull_request`.
 

@@ -60,15 +60,16 @@ import {
   useWorkspaceStore,
   WorkspaceStoreSelectors,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
+import { useInteractionCapture } from "@lichtblick/suite-base/hooks/useInteractionCapture";
 import usePanelDrag from "@lichtblick/suite-base/hooks/usePanelDrag";
+import { usePanelLifecycleTelemetry } from "@lichtblick/suite-base/hooks/usePanelLifecycleTelemetry";
+import { AppEvent } from "@lichtblick/suite-base/services/IAnalytics";
 import { useMessagePathDrop } from "@lichtblick/suite-base/services/messagePathDragging";
 import { OpenSiblingPanel, PanelConfig, SaveConfig } from "@lichtblick/suite-base/types/panels";
 import { getPanelTypeFromId } from "@lichtblick/suite-base/util/layout";
 
+import { FALLBACK_PANEL_ID } from "./constants";
 import { TAB_PANEL_TYPE } from "../util/constants";
-
-/** Used in storybook when panels are renered outside of a <PanelLayout/> */
-const FALLBACK_PANEL_ID = "$unknown_id";
 
 // HOC that wraps panel in an error boundary and flex box.
 // Gives panel a `config` and `saveConfig`.
@@ -141,6 +142,9 @@ export default function Panel<
     const parentPanelContext = useContext(PanelContext);
 
     const type = PanelComponent.panelType;
+    // Telemetry: label with the raw layout id (not the storybook fallback, never the title).
+    usePanelLifecycleTelemetry(props.childId, type);
+
     const title = useMemo(
       () => panelCatalog.getPanelByType(type)?.title ?? "",
       [panelCatalog, type],
@@ -289,6 +293,11 @@ export default function Panel<
       },
       [childId, tabId, togglePanelSelected, isSelected, setSelectedPanelIds, panelSettingsOpen],
     );
+
+    const capturePanelInteraction = useInteractionCapture(AppEvent.PANEL_INTERACTION, {
+      attribute: "data-telemetry-id",
+      data: { type },
+    });
 
     const groupPanels = useCallback(() => {
       const layout = getCurrentLayoutState().selectedLayout?.data?.layout;
@@ -604,11 +613,13 @@ export default function Panel<
             {(fullscreenState) => (
               <PanelRoot
                 onClick={onPanelRootClick}
+                onClickCapture={capturePanelInteraction}
                 hasFullscreenDescendant={hasFullscreenDescendant}
                 fullscreenState={fullscreenState}
                 sourceRect={fullscreenSourceRect}
                 selected={isSelected || (isDragging && isValidTarget && isOver)}
                 data-testid={cx("panel-mouseenter-container", childId)}
+                data-telemetry-id="panel"
                 ref={(el) => {
                   panelRootRef.current = el;
                   // disallow dragging the root panel in a layout
