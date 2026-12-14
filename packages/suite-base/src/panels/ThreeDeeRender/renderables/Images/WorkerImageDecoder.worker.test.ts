@@ -32,11 +32,13 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
   let context: ReturnType<typeof makeContext> | undefined;
   let canvases: { width: number; height: number }[];
   let bitmapClose: jest.Mock;
+  let bitmapHeight: number;
 
   beforeEach(() => {
     context = makeContext();
     canvases = [];
     bitmapClose = jest.fn();
+    bitmapHeight = 2;
     globalThis.OffscreenCanvas = jest.fn((width: number, height: number) => {
       const canvas = { width, height, getContext: () => context ?? null };
       canvases.push(canvas);
@@ -44,7 +46,7 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     }) as unknown as typeof OffscreenCanvas;
     globalThis.createImageBitmap = jest.fn(async (_blob: Blob, options?: ImageBitmapOptions) => ({
       width: options?.resizeWidth ?? 4,
-      height: 2,
+      height: bitmapHeight,
       close: bitmapClose,
     })) as unknown as typeof createImageBitmap;
   });
@@ -58,7 +60,7 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     const service = await loadService();
     const data = new Uint8Array([1, 2, 3]);
 
-    const first = await service.decodeCompressed(data, "png");
+    const first = await service.decodeCompressed(data, "png", undefined, 4096);
 
     const [blob, options] = (globalThis.createImageBitmap as jest.Mock).mock.calls[0] as [
       Blob,
@@ -71,7 +73,7 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     expect(first.pixels).toHaveLength(4 * 2 * 4);
     expect(context!.drawImage).toHaveBeenCalledTimes(1);
 
-    const second = await service.decodeCompressed(data, "jpeg", 8);
+    const second = await service.decodeCompressed(data, "jpeg", 8, 4096);
 
     expect(second.width).toBe(8);
     expect(second.pixels).toHaveLength(8 * 2 * 4);
@@ -80,13 +82,29 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     expect(bitmapClose).toHaveBeenCalledTimes(2);
   });
 
+  it("scales images larger than the max texture size down to fit, keeping the aspect ratio", async () => {
+    const service = await loadService();
+
+    const wide = await service.decodeCompressed(new Uint8Array([1]), "jpeg", 8, 4);
+
+    expect(wide).toMatchObject({ width: 4, height: 1 });
+    expect(wide.pixels).toHaveLength(4 * 1 * 4);
+    expect(context!.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 4, 1);
+
+    bitmapHeight = 8;
+    const tall = await service.decodeCompressed(new Uint8Array([1]), "jpeg", 2, 4);
+
+    expect(tall).toMatchObject({ width: 1, height: 4 });
+    expect(context!.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 1, 4);
+  });
+
   it("throws and closes the bitmap when no 2D context is available", async () => {
     context = undefined;
     const service = await loadService();
 
-    await expect(service.decodeCompressed(new Uint8Array([1]), "png")).rejects.toThrow(
-      "OffscreenCanvas 2D context is not available",
-    );
+    await expect(
+      service.decodeCompressed(new Uint8Array([1]), "png", undefined, 4096),
+    ).rejects.toThrow("OffscreenCanvas 2D context is not available");
     expect(bitmapClose).toHaveBeenCalledTimes(1);
   });
 });

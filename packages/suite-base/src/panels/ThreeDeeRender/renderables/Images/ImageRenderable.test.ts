@@ -28,6 +28,7 @@ const mockRemoveFromTopic = jest.fn();
 
 // Mocked dependencies
 const mockRenderer: IRenderer = {
+  gl: { capabilities: { maxTextureSize: 4096 } },
   queueAnimationFrame: jest.fn(),
   normalizeFrameId: jest.fn((id) => id),
   settings: {
@@ -134,7 +135,7 @@ describe("ImageRenderable", () => {
         renderable.setImage(sampleImage, 100, resolve);
       });
 
-      expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100);
+      expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100, 4096);
       expect(renderable.getDecodedImage()).toBe(decoded);
       expect(renderable.userData.texture).toBeInstanceOf(THREE.DataTexture);
       expect((renderable.userData.texture as THREE.DataTexture).image.data).toBe(decoded.data);

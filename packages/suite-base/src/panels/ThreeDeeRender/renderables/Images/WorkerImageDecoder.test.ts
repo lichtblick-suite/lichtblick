@@ -38,9 +38,9 @@ describe("WorkerImageDecoder", () => {
       data: new Uint8Array([1, 2, 3, 4]),
     };
 
-    const result = await new WorkerImageDecoder().decodeCompressed(image, 100);
+    const result = await new WorkerImageDecoder().decodeCompressed(image, 100, 4096);
 
-    expect(remote.decodeCompressed).toHaveBeenCalledWith(expect.any(Uint8Array), "jpeg", 100);
+    expect(remote.decodeCompressed).toHaveBeenCalledWith(expect.any(Uint8Array), "jpeg", 100, 4096);
     const [sent] = remote.decodeCompressed.mock.calls[0] as [Uint8Array];
     expect(sent).toEqual(image.data);
     expect(sent.buffer).not.toBe(image.data.buffer);
