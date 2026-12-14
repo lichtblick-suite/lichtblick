@@ -17,6 +17,9 @@ import {
   ImageUserData,
 } from "./ImageRenderable";
 import { CompressedVideo } from "./ImageTypes";
+import { WorkerImageDecoder } from "./WorkerImageDecoder";
+
+jest.mock("./WorkerImageDecoder");
 
 const mockAdd = jest.fn();
 const mockAddToTopic = jest.fn();
@@ -117,22 +120,27 @@ describe("ImageRenderable", () => {
   });
 
   it("decodes compressed images in the worker when OffscreenCanvas is available", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
-    const decoded = {} as ImageData;
-    const decodeCompressed = jest.fn().mockResolvedValue(decoded);
-    (renderable as unknown as { decoder: unknown }).decoder = {
-      decodeCompressed,
-      terminate: jest.fn(),
-    };
+    const decoded = new ImageData(2, 2);
+    const decodeCompressed = jest
+      .spyOn(WorkerImageDecoder.prototype, "decodeCompressed")
+      .mockResolvedValue(decoded);
     const originalOffscreenCanvas = globalThis.OffscreenCanvas;
     globalThis.OffscreenCanvas = jest.fn();
     try {
-      // @ts-expect-error decodeImage is protected, but ok to use on tests
-      await expect(renderable.decodeImage(sampleImage, 100)).resolves.toBe(decoded);
+      const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, {
+        ...mockUserData,
+      });
+      await new Promise<void>((resolve) => {
+        renderable.setImage(sampleImage, 100, resolve);
+      });
+
+      expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100);
+      expect(renderable.getDecodedImage()).toBe(decoded);
+      expect(renderable.userData.texture).toBeInstanceOf(THREE.DataTexture);
+      expect((renderable.userData.texture as THREE.DataTexture).image.data).toBe(decoded.data);
     } finally {
       globalThis.OffscreenCanvas = originalOffscreenCanvas;
     }
-    expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100);
   });
 
   it("should dispose resources", () => {
