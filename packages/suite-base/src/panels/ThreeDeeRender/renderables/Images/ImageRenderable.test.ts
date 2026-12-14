@@ -116,6 +116,25 @@ describe("ImageRenderable", () => {
     expect(renderable.getDecodedImage()).toBeInstanceOf(ImageBitmap);
   });
 
+  it("decodes compressed images in the worker when OffscreenCanvas is available", async () => {
+    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const decoded = {} as ImageData;
+    const decodeCompressed = jest.fn().mockResolvedValue(decoded);
+    (renderable as unknown as { decoder: unknown }).decoder = {
+      decodeCompressed,
+      terminate: jest.fn(),
+    };
+    const originalOffscreenCanvas = globalThis.OffscreenCanvas;
+    globalThis.OffscreenCanvas = jest.fn();
+    try {
+      // @ts-expect-error decodeImage is protected, but ok to use on tests
+      await expect(renderable.decodeImage(sampleImage, 100)).resolves.toBe(decoded);
+    } finally {
+      globalThis.OffscreenCanvas = originalOffscreenCanvas;
+    }
+    expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100);
+  });
+
   it("should dispose resources", () => {
     const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
     renderable.userData.texture = new THREE.Texture();
