@@ -22,6 +22,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLatest, useMountedState } from "react-use";
@@ -59,6 +60,7 @@ import UserScriptPlayer from "@lichtblick/suite-base/players/UserScriptPlayer";
 import { Player } from "@lichtblick/suite-base/players/types";
 import { UserScripts } from "@lichtblick/suite-base/types/panels";
 import { mergeMultipleFileNames } from "@lichtblick/suite-base/util/mergeMultipleFileName";
+import { receiveTransferredSessionFiles } from "@lichtblick/suite-base/util/sessionTransfer";
 
 const log = Logger.getLogger(__filename);
 
@@ -162,6 +164,39 @@ export default function PlayerManager(
   const { enqueueSnackbar } = useSnackbar();
 
   const [selectedSource, setSelectedSource] = useState<IDataSourceFactory | undefined>();
+  const [selectedSourceArgs, setSelectedSourceArgs] = useState<DataSourceArgs | undefined>();
+  const selectionGenRef = useRef(0);
+
+  const clearSource = useCallback(() => {
+    selectionGenRef.current += 1;
+    setBasePlayer(undefined);
+    setSelectedSource(undefined);
+    setSelectedSourceArgs(undefined);
+    // Strip active session query params (including mcap-bundle) from current & same-origin top URL.
+    const stripSessionParams = (win: Window) => {
+      try {
+        const nextUrl = new URL(win.location.href);
+        const keysToDelete: string[] = [];
+        for (const key of nextUrl.searchParams.keys()) {
+          if (key === "ds" || key === "time" || key === "mcap-bundle" || key.startsWith("ds.")) {
+            keysToDelete.push(key);
+          }
+        }
+        if (keysToDelete.length > 0) {
+          for (const key of keysToDelete) {
+            nextUrl.searchParams.delete(key);
+          }
+          win.history.replaceState(undefined, "", nextUrl.href);
+        }
+      } catch {
+        // Cross-origin parent iframe — ignore.
+      }
+    };
+    stripSessionParams(window);
+    if (window.top && window.top !== window) {
+      stripSessionParams(window.top);
+    }
+  }, []);
 
   const selectSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
@@ -175,6 +210,7 @@ export default function PlayerManager(
         return;
       }
 
+      const selectionGen = ++selectionGenRef.current;
       metricsCollector.setProperty("player", sourceId);
 
       setSelectedSource(foundSource);
@@ -186,12 +222,14 @@ export default function PlayerManager(
         });
 
         setBasePlayer(newPlayer);
+        setSelectedSourceArgs(undefined);
         return;
       }
 
       if (!args) {
         enqueueSnackbar("Unable to initialize player: no args", { variant: "error" });
         setSelectedSource(undefined);
+        setSelectedSourceArgs(undefined);
         return;
       }
 
@@ -204,6 +242,7 @@ export default function PlayerManager(
               sourceMetadata: args.sourceMetadata,
             });
             setBasePlayer(newPlayer);
+            setSelectedSourceArgs(args);
 
             if (args.params?.url) {
               addRecent({
@@ -241,11 +280,12 @@ export default function PlayerManager(
               });
 
               setBasePlayer(newPlayer);
+              setSelectedSourceArgs({ type: "file", files: fileList });
               return;
             } else if (handles) {
               for (const handle of handles) {
                 const permission = await handle.queryPermission({ mode: "read" });
-                if (!isMounted()) {
+                if (!isMounted() || selectionGenRef.current !== selectionGen) {
                   return;
                 }
 
@@ -257,7 +297,7 @@ export default function PlayerManager(
                 }
               }
               const filesHandled = await Promise.all(handles.map(async (f) => await f.getFile()));
-              if (!isMounted()) {
+              if (!isMounted() || selectionGenRef.current !== selectionGen) {
                 return;
               }
 
@@ -267,6 +307,7 @@ export default function PlayerManager(
               });
 
               setBasePlayer(newPlayer);
+              setSelectedSourceArgs({ type: "file", files: filesHandled, handles });
               addRecent({
                 type: "file",
                 title: mergeMultipleFileNames(handles.map((h) => h.name)),
@@ -280,12 +321,25 @@ export default function PlayerManager(
         }
 
         enqueueSnackbar("Unable to initialize player", { variant: "error" });
+        setSelectedSourceArgs(undefined);
       } catch (error) {
         enqueueSnackbar((error as Error).message, { variant: "error" });
+        setSelectedSourceArgs(undefined);
       }
     },
     [playerSources, metricsCollector, enqueueSnackbar, isMounted, addRecent],
   );
+
+  // Keep latest selectSource in a ref so the cross-tab handoff channel stays open while recents load
+  const selectSourceRef = useRef(selectSource);
+  selectSourceRef.current = selectSource;
+
+  // Accept local files transferred from another tab via "Open as new session"
+  useEffect(() => {
+    return receiveTransferredSessionFiles((sourceId, files) => {
+      void selectSourceRef.current(sourceId, { type: "file", files });
+    });
+  }, []);
 
   // Select a recent entry by id
   // necessary to pull out callback creation to avoid capturing the initial player in closure context
@@ -305,7 +359,9 @@ export default function PlayerManager(
   const value: PlayerSelection = {
     selectSource,
     selectRecent,
+    clearSource,
     selectedSource,
+    selectedSourceArgs,
     availableSources: playerSources,
     recentSources,
   };
