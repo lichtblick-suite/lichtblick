@@ -57,6 +57,7 @@ function noop() {}
 
 export type MockMessagePipelineProps = {
   name?: string;
+  fileCount?: number;
   presence?: PlayerPresence;
   topics?: Topic[];
   services?: string[];
@@ -117,6 +118,7 @@ function getPublicState(
   return {
     playerState: {
       name: props.name,
+      fileCount: props.fileCount,
       presence: props.presence ?? PlayerPresence.PRESENT,
       playerId: props.playerId ?? "1",
       progress: props.progress ?? {},

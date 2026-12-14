@@ -13,6 +13,7 @@ export const appBar = {
   exportLayoutToFile: "Export layout to file…",
   extensions: "Extensions",
   file: "File",
+  fileCount: "{{count}} files",
   help: "Help",
   hideLeftSidebar: "Hide left sidebar",
   hideRightSidebar: "Hide right sidebar",
