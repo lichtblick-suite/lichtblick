@@ -554,27 +554,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
           schemaName: chanInfo.channel.schemaName,
         });
         this.#parsedMessagesBytes += sizeInBytes;
-        if (this.#parsedMessagesBytes > CURRENT_FRAME_MAXIMUM_SIZE_BYTES) {
-          this.#alerts.addAlert(`webSocketPlayer:parsedMessageCacheFull`, {
-            severity: "error",
-            message: `WebSocketPlayer maximum frame size (${(
-              CURRENT_FRAME_MAXIMUM_SIZE_BYTES / 1_000_000
-            ).toFixed(
-              2,
-            )}MB) reached. Dropping old messages. This accumulation can occur if the browser tab has been inactive.`,
-          });
-          // Amortize cost of dropping messages by dropping parsedMessages size to
-          // 80% so that it doesn't happen for every message after reaching the limit
-          const evictUntilSize = 0.8 * CURRENT_FRAME_MAXIMUM_SIZE_BYTES;
-          let droppedBytes = 0;
-          let indexToCutBefore = 0;
-          while (this.#parsedMessagesBytes - droppedBytes > evictUntilSize) {
-            droppedBytes += this.#parsedMessages[indexToCutBefore]!.sizeInBytes;
-            indexToCutBefore++;
-          }
-          this.#parsedMessages.splice(0, indexToCutBefore);
-          this.#parsedMessagesBytes -= droppedBytes;
-        }
+        this.#evictParsedMessagesIfFrameFull();
 
         // Update the message count for this topic
         const topicStats = new Map(this.#topicsStats);
@@ -1265,6 +1245,31 @@ export default class FoxgloveWebSocketPlayer implements Player {
     }
 
     return this.#clockTime ?? ZERO_TIME;
+  }
+
+  #evictParsedMessagesIfFrameFull(): void {
+    if (this.#parsedMessagesBytes <= CURRENT_FRAME_MAXIMUM_SIZE_BYTES) {
+      return;
+    }
+    this.#alerts.addAlert(`webSocketPlayer:parsedMessageCacheFull`, {
+      severity: "error",
+      message: `WebSocketPlayer maximum frame size (${(
+        CURRENT_FRAME_MAXIMUM_SIZE_BYTES / 1_000_000
+      ).toFixed(
+        2,
+      )}MB) reached. Dropping old messages. This accumulation can occur if the browser tab has been inactive.`,
+    });
+    // Amortize cost of dropping messages by dropping parsedMessages size to
+    // 80% so that it doesn't happen for every message after reaching the limit
+    const evictUntilSize = 0.8 * CURRENT_FRAME_MAXIMUM_SIZE_BYTES;
+    let droppedBytes = 0;
+    let indexToCutBefore = 0;
+    while (this.#parsedMessagesBytes - droppedBytes > evictUntilSize) {
+      droppedBytes += this.#parsedMessages[indexToCutBefore]!.sizeInBytes;
+      indexToCutBefore++;
+    }
+    this.#parsedMessages.splice(0, indexToCutBefore);
+    this.#parsedMessagesBytes -= droppedBytes;
   }
 
   // While paused, the time is frozen at the first known clock time emitted after pausing, so it is
