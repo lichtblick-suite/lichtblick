@@ -401,6 +401,12 @@ export class RenderObjectHistory<TRenderable extends DisposableObject> {
         hadTfError = true;
       }
     }
+    if (!hadTfError) {
+      this.#renderer.settings.errors.remove(
+        this.#parentRenderable.userData.settingsPath,
+        MISSING_TRANSFORM,
+      );
+    }
   }
 
   public latest(): HistoryEntry<TRenderable> {
