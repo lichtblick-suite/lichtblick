@@ -1,0 +1,89 @@
+/** @jest-environment jsdom */
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import "@testing-library/jest-dom";
+
+import MockMessagePipelineProvider from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
+import { PlayerPresence } from "@lichtblick/suite-base/players/types";
+
+import { LivePlaybackControls } from "./LivePlaybackControls";
+
+describe("LivePlaybackControls", () => {
+  const play = jest.fn();
+  const pause = jest.fn();
+
+  const renderControls = ({
+    isPlaying,
+    presence = PlayerPresence.PRESENT,
+  }: {
+    isPlaying: boolean;
+    presence?: PlayerPresence;
+  }) =>
+    render(
+      <MockMessagePipelineProvider presence={presence}>
+        <LivePlaybackControls play={play} pause={pause} isPlaying={isPlaying} />
+      </MockMessagePipelineProvider>,
+    );
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("should pause when clicking the button while playing", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.click(screen.getByTestId("live-play-button"));
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("should resume when clicking the button while paused", () => {
+    // Given
+    renderControls({ isPlaying: false });
+
+    // When
+    fireEvent.click(screen.getByTestId("live-play-button"));
+
+    // Then
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("should toggle playback when pressing the space key", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.keyDown(document, { key: " " });
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("should show the paused status when not playing", () => {
+    // Given
+    renderControls({ isPlaying: false });
+
+    // When
+    const status = screen.getByText("Paused");
+
+    // Then
+    expect(status).toBeInTheDocument();
+  });
+
+  it("should disable the button when the player is in an error state", () => {
+    // Given
+    renderControls({ isPlaying: true, presence: PlayerPresence.ERROR });
+
+    // When
+    const button = screen.getByTestId("live-play-button");
+
+    // Then
+    expect(button).toBeDisabled();
+  });
+});

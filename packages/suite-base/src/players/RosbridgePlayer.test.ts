@@ -18,6 +18,7 @@ import { signal } from "@lichtblick/den/async";
 import { Time } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import RosbridgePlayer from "@lichtblick/suite-base/players/RosbridgePlayer";
+import { PlayerState } from "@lichtblick/suite-base/players/types";
 
 const headerMessage = ({
   seq,
@@ -262,6 +263,69 @@ describe("RosbridgePlayer", () => {
         sig.resolve();
       });
       await sig;
+    });
+  });
+
+  describe("pause", () => {
+    beforeEach(() => {
+      workerInstance.setup({
+        topics: ["/topic/B"],
+        types: ["text", "rosgraph_msgs/Log"],
+        typedefs: [`string text`],
+        messages: [
+          {
+            topic: "/topic/B",
+            receiveTime: { sec: 100, nsec: 0 },
+            message: textMessage({ text: "some text" }),
+          },
+        ],
+      });
+    });
+
+    const listenUntilActive = async (): Promise<PlayerState[]> => {
+      const states: PlayerState[] = [];
+      const sig = signal();
+      player.setListener(async (state) => {
+        states.push(state);
+        if (state.activeData) {
+          sig.resolve();
+        }
+      });
+      await sig;
+      return states;
+    };
+
+    const flushEmits = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    it("should report that playback is paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+
+      // When
+      player.pausePlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.isPlaying).toBe(false);
+    });
+
+    it("should discard messages received while paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+      player.pausePlayback();
+      const pausedStateIndex = states.length;
+
+      // When
+      player.setSubscriptions([{ topic: "/topic/B" }]);
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(
+        states.slice(pausedStateIndex).flatMap((state) => state.activeData?.messages ?? []),
+      ).toEqual([]);
     });
   });
 });

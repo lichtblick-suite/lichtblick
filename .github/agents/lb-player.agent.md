@@ -55,6 +55,7 @@ Defined in `packages/suite-base/src/players/constants.ts`:
 - `callServices` — RPC service calls
 - `setSpeed` — non-real-time speed control
 - `playbackControl` — play, pause, seek
+- `pauseLive` — pause/resume a live source (no seek); messages received while paused are discarded. Implemented by `FoxgloveWebSocketPlayer`, `RosbridgePlayer`, `Ros1Player` and `VelodynePlayer` with the shared `players/utils/LivePause` helper
 - `getParameters` / `setParameters` — remote parameter access
 
 ### PlayerPresence States
@@ -232,7 +233,7 @@ type IteratorResult =
 
 ### Emit Pattern
 - `#emitState` is `debouncePromise`-wrapped (same pattern as IterablePlayer)
-- Always reports `isPlaying: true`, `speed: 1` (live data)
+- Reports `isPlaying: true`, `speed: 1` (live data), or `isPlaying: false` while paused via `pausePlayback()` (`pauseLive` capability)
 - `#parsedMessages` queue is flushed on each emit, byte counter reset
 - `startTime` and `endTime` expand as new messages arrive
 

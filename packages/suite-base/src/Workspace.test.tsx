@@ -115,6 +115,9 @@ jest.mock("@lichtblick/suite-base/components/PlaybackControls", () => ({
   __esModule: true,
   default: () => undefined,
 }));
+jest.mock("@lichtblick/suite-base/components/LivePlaybackControls", () => ({
+  LivePlaybackControls: () => undefined,
+}));
 jest.mock("@lichtblick/suite-base/components/RemountOnValueChange", () => ({
   __esModule: true,
   default: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -706,5 +709,77 @@ describe("Workspace - fetchLayoutFromUrl", () => {
     await waitFor(() => {
       expect(mockEnqueueSnackbar).toHaveBeenCalledWith("Invalid layout URL", { variant: "error" });
     });
+  });
+});
+
+describe("Workspace - live playback controls", () => {
+  let pipelineContext: Record<string, unknown> = mockPipelineContext;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    pipelineContext = mockPipelineContext;
+
+    (useMessagePipeline as jest.Mock).mockImplementation(
+      (selector: (ctx: Record<string, unknown>) => unknown) => selector(pipelineContext),
+    );
+    (useMessagePipelineGetter as jest.Mock).mockReturnValue(() => pipelineContext);
+    (useWorkspaceStore as jest.Mock).mockImplementation(
+      (selector: (store: typeof mockWorkspaceStore) => unknown) => selector(mockWorkspaceStore),
+    );
+    (useWorkspaceActions as jest.Mock).mockReturnValue(mockWorkspaceActions);
+    (usePlayerSelection as jest.Mock).mockReturnValue({
+      availableSources: [],
+      selectSource: jest.fn(),
+    });
+    (useAlertCount as jest.Mock).mockReturnValue({
+      playerAlerts: [],
+      sessionAlerts: [],
+      alertCount: 0,
+    });
+    (useHandleFiles as jest.Mock).mockReturnValue({ handleFiles: jest.fn() });
+    (useAppConfigurationValue as jest.Mock).mockReturnValue([false]);
+    (useCurrentUser as jest.Mock).mockReturnValue({ currentUser: undefined, signIn: undefined });
+    (useCurrentUserType as jest.Mock).mockReturnValue("unauthenticated");
+    (useEvents as jest.Mock).mockImplementation(
+      (selector: (store: { eventsSupported: boolean; selectEvent: jest.Mock }) => unknown) =>
+        selector({ eventsSupported: false, selectEvent: jest.fn() }),
+    );
+    (useAppContext as jest.Mock).mockReturnValue({
+      PerformanceSidebarComponent: undefined,
+      sidebarItems: [],
+      layoutBrowser: undefined,
+      workspaceStoreCreator: undefined,
+    });
+  });
+
+  it("should render live playback controls when the player can pause but not seek", () => {
+    // Given
+    pipelineContext = {
+      ...mockPipelineContext,
+      startPlayback: jest.fn(),
+      pausePlayback: jest.fn(),
+    };
+
+    // When
+    const { queryByTestId } = render(<Workspace />);
+
+    // Then
+    expect(queryByTestId("live-playback-controls")).toBeInTheDocument();
+  });
+
+  it("should not render live playback controls when the player can seek", () => {
+    // Given
+    pipelineContext = {
+      ...mockPipelineContext,
+      startPlayback: jest.fn(),
+      pausePlayback: jest.fn(),
+      seekPlayback: jest.fn(),
+    };
+
+    // When
+    const { queryByTestId } = render(<Workspace />);
+
+    // Then
+    expect(queryByTestId("live-playback-controls")).not.toBeInTheDocument();
   });
 });

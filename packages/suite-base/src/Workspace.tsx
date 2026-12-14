@@ -36,6 +36,7 @@ import { EventsList } from "@lichtblick/suite-base/components/EventsList";
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
+import { LivePlaybackControls } from "@lichtblick/suite-base/components/LivePlaybackControls";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -751,6 +752,11 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
               isPlaying={isPlaying}
               getTimeInfo={getTimeInfo}
             />
+          </div>
+        )}
+        {play && pause && !seek && (
+          <div style={{ flexShrink: 0 }} data-testid="live-playback-controls">
+            <LivePlaybackControls play={play} pause={pause} isPlaying={isPlaying} />
           </div>
         )}
       </div>
