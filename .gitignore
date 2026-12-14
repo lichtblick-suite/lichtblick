@@ -38,5 +38,3 @@ test-results/*
 .scannerwork
 eslint-report.json
 blob-report/*
-
-benchmark/*
