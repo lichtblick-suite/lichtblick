@@ -42,14 +42,11 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
       canvases.push(canvas);
       return canvas;
     }) as unknown as typeof OffscreenCanvas;
-    globalThis.createImageBitmap = jest.fn(
-      async (_blob: Blob, options?: ImageBitmapOptions) =>
-        ({
-          width: options?.resizeWidth ?? 4,
-          height: 2,
-          close: bitmapClose,
-        }),
-    ) as unknown as typeof createImageBitmap;
+    globalThis.createImageBitmap = jest.fn(async (_blob: Blob, options?: ImageBitmapOptions) => ({
+      width: options?.resizeWidth ?? 4,
+      height: 2,
+      close: bitmapClose,
+    })) as unknown as typeof createImageBitmap;
   });
 
   afterEach(() => {
