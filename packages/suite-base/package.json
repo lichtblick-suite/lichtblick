@@ -132,7 +132,7 @@
     "i18next-browser-languagedetector": "8.2.0",
     "idb": "8.0.4",
     "idb-keyval": "6.3.0",
-    "immer": "10.1.1",
+    "immer": "11.2.10",
     "intervals-fn": "3.0.3",
     "jest-canvas-mock": "2.5.8",
     "jszip": "3.10.1",

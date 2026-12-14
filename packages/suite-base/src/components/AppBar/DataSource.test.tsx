@@ -17,6 +17,7 @@ import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 import { makeMockAppConfiguration } from "@lichtblick/suite-base/util/makeMockAppConfiguration";
 
 import { DataSource } from "./DataSource";
+import DataSourceBuilder from "./builders/DataSourceBuilder";
 
 function renderDataSource(props: MockMessagePipelineProps = {}) {
   const appConfiguration = makeMockAppConfiguration();
@@ -42,11 +43,11 @@ describe("<DataSource />", () => {
 
   it("renders a file count badge when multiple files are opened", () => {
     // Given
-    const props: MockMessagePipelineProps = {
+    const props = DataSourceBuilder.messagePipelineProps({
       name: "first.mcap, second.mcap, third.mcap",
       fileCount: 3,
       presence: PlayerPresence.PRESENT,
-    };
+    });
 
     // When
     renderDataSource(props);
@@ -58,11 +59,11 @@ describe("<DataSource />", () => {
 
   it("does not render a file count badge when only one file is opened", () => {
     // Given
-    const props: MockMessagePipelineProps = {
+    const props = DataSourceBuilder.messagePipelineProps({
       name: "single.mcap",
       fileCount: 1,
       presence: PlayerPresence.PRESENT,
-    };
+    });
 
     // When
     renderDataSource(props);
@@ -73,10 +74,11 @@ describe("<DataSource />", () => {
 
   it("does not render a file count badge when fileCount is undefined", () => {
     // Given
-    const props: MockMessagePipelineProps = {
+    const props = DataSourceBuilder.messagePipelineProps({
       name: "ws://localhost:8765",
+      fileCount: undefined,
       presence: PlayerPresence.PRESENT,
-    };
+    });
 
     // When
     renderDataSource(props);
@@ -87,10 +89,10 @@ describe("<DataSource />", () => {
 
   it("does not render a file count badge when no data source is present", () => {
     // Given
-    const props: MockMessagePipelineProps = {
+    const props = DataSourceBuilder.messagePipelineProps({
       fileCount: 3,
       presence: PlayerPresence.NOT_PRESENT,
-    };
+    });
 
     // When
     renderDataSource(props);

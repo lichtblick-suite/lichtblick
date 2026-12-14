@@ -68,7 +68,7 @@ Do **not** re-wrap those providers unless a story needs custom values.
 
 1. Check if Storybook is already running on port `9009` (`curl -sf http://localhost:9009 >/dev/null`).
 2. If not running, start `yarn storybook` in the background (`mode: "async"`, `detach: true`) and wait until `http://localhost:9009` responds (cold webpack boot takes ~30–60s; subsequent HMR updates take a few seconds).
-3. Open the story directly via its iframe URL (`http://localhost:9009/iframe.html?id=<slugified-title>--<slugified-export>&viewMode=story`) or browse `http://localhost:9009` using the browser tools (`openBrowserPage`, `screenshotPage`, `clickElement`).
+3. Open the story directly via its iframe URL (`http://localhost:9009/iframe.html?id=<slugified-title>--<slugified-export>&viewMode=story`) or browse `http://localhost:9009` using the configured browser / Playwright MCP tools (`browser_navigate`, `browser_take_screenshot`, `browser_click`, or VS Code integrated browser tools).
 4. Inspect screenshots for:
    - Light and dark mode contrast
    - Truncation/overflow on long file names, URLs, and many items
