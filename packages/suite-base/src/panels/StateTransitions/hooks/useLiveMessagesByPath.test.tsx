@@ -129,11 +129,8 @@ describe("useLiveMessagesByPath", () => {
   });
 
   it("measures the range in header stamps for a headerStamp path", () => {
-    // Received at the same time, but stamped one second apart.
-    const messages = Array.from({ length: 20 }, (_, i) => ({
-      ...buildMessage(i, { sec: i, nsec: 0 }),
-      receiveTime: { sec: 1000, nsec: 0 },
-    }));
+    // Header stamps are 2 s behind the receive time. The window [14, 19] holds stamps 14..17.
+    const messages = Array.from({ length: 20 }, (_, i) => buildMessage(i, { sec: i - 2, nsec: 0 }));
     const { wrapper } = setup(messages);
 
     const { result } = renderHook(
@@ -144,17 +141,14 @@ describe("useLiveMessagesByPath", () => {
       },
     );
 
-    expect(indexes(result, headerPath.value)).toEqual([13, 14, 15, 16, 17, 18, 19]);
+    // Stamp 14 is message 16; message 15 is the one before it.
+    expect(indexes(result, headerPath.value)).toEqual([15, 16, 17, 18, 19]);
   });
 
-  it("uses the earliest timestamp when paths of a topic differ in method", () => {
-    // Header stamps cover 1.9 s, receive times 19 s: by header stamp everything is in range.
-    const messages = Array.from({ length: 20 }, (_, i) =>
-      buildMessage(i, {
-        sec: Math.floor(i / 10),
-        nsec: (i % 10) * 100_000_000,
-      }),
-    );
+  it("keeps what each timestamp method still shows when paths of a topic differ", () => {
+    // Receive times 100..103 are all in the window [98, 103]; header stamps 0, 1, 100, 101 are not.
+    const stamps = [0, 1, 100, 101];
+    const messages = stamps.map((sec, i) => buildMessage(100 + i, { sec, nsec: 0 }));
     const { wrapper } = setup(messages);
 
     const { result } = renderHook(
@@ -165,7 +159,7 @@ describe("useLiveMessagesByPath", () => {
       },
     );
 
-    expect(result.current[receivePath.value]).toHaveLength(20);
+    expect(indexes(result, receivePath.value)).toEqual([100, 101, 102, 103]);
   });
 
   it("falls back to the receive time when a headerStamp path has no header", () => {

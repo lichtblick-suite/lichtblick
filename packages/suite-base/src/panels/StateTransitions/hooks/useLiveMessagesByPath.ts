@@ -7,7 +7,6 @@ import { useCallback, useMemo } from "react";
 import { filterMap } from "@lichtblick/den/collection";
 import { useDeepMemo, useShallowMemo } from "@lichtblick/hooks";
 import { parseMessagePath } from "@lichtblick/message-path";
-import { Time, isLessThan } from "@lichtblick/rostime";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
 import {
   MessageDataItemsByPath,
@@ -38,14 +37,14 @@ export default function useLiveMessagesByPath(
   );
   const requestedTopics = useDeepMemo(subscribeTopics);
 
-  // Paths of one topic may use different timestamp methods; the earliest timestamp keeps the most.
+  // Paths of one topic may use different timestamp methods; each keeps what it still shows.
   const timestampMethodsByTopic = useDeepMemo(
     useMemo(() => {
-      const byTopic = new Map<string, TimestampMethod[]>();
+      const byTopic = new Map<string, Set<TimestampMethod>>();
       for (const { value, timestampMethod } of paths) {
         const topicName = parseMessagePath(value)?.topicName;
         if (topicName != undefined) {
-          byTopic.set(topicName, [...(byTopic.get(topicName) ?? []), timestampMethod]);
+          byTopic.set(topicName, (byTopic.get(topicName) ?? new Set()).add(timestampMethod));
         }
       }
       return byTopic;
@@ -57,15 +56,10 @@ export default function useLiveMessagesByPath(
       trimLiveMessages(messages, {
         xAxisRange,
         maxCount: MAX_LIVE_MESSAGES_PER_TOPIC,
-        getTimestamp: (messageEvent) => {
-          let earliest: Time | undefined;
-          for (const method of timestampMethodsByTopic.get(topic) ?? ["receiveTime"]) {
-            const time =
-              getTimestampForMessageEvent(messageEvent, method) ?? messageEvent.receiveTime;
-            earliest = earliest == undefined || isLessThan(time, earliest) ? time : earliest;
-          }
-          return earliest ?? messageEvent.receiveTime;
-        },
+        getTimestamps: [...(timestampMethodsByTopic.get(topic) ?? ["receiveTime"])].map(
+          (method) => (messageEvent) =>
+            getTimestampForMessageEvent(messageEvent, method) ?? messageEvent.receiveTime,
+        ),
       }),
     [timestampMethodsByTopic, xAxisRange],
   );
