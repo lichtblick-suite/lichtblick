@@ -3724,7 +3724,7 @@ __metadata:
     crypto-browserify: "npm:3.12.1"
     css-loader: "npm:6.8.1"
     cytoscape: "npm:3.35.0"
-    cytoscape-dagre: "npm:2.5.0"
+    cytoscape-dagre: "npm:4.1.0"
     dompurify: "npm:3.5.1"
     dotenv: "npm:17.2.2"
     esbuild-loader: "npm:4.3.0"
@@ -10201,14 +10201,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cytoscape-dagre@npm:2.5.0":
-  version: 2.5.0
-  resolution: "cytoscape-dagre@npm:2.5.0"
-  dependencies:
-    dagre: "npm:^0.8.5"
+"cytoscape-dagre@npm:4.1.0":
+  version: 4.1.0
+  resolution: "cytoscape-dagre@npm:4.1.0"
   peerDependencies:
     cytoscape: ^3.2.22
-  checksum: 10/118321e9a5547880a50a36b9d53beaa8d46089e077e0bca2109655b05be0805152ec30f3401c07b95055278017b5f8d0b17ebada13b75e0f8a53b19c0c7595e1
+  checksum: 10/165cad40742976f6587e8fefb17d079882c9fda9c43210e97b3381562fbbda6571f89d123f5cf48db843d11b686b92efde4e9dd9cfcc119f44308ddfde2a013a
   languageName: node
   linkType: hard
 
@@ -10309,16 +10307,6 @@ __metadata:
   version: 3.0.1
   resolution: "d3-timer@npm:3.0.1"
   checksum: 10/004128602bb187948d72c7dc153f0f063f38ac7a584171de0b45e3a841ad2e17f1e40ad396a4af9cce5551b6ab4a838d5246d23492553843d9da4a4050a911e2
-  languageName: node
-  linkType: hard
-
-"dagre@npm:^0.8.5":
-  version: 0.8.5
-  resolution: "dagre@npm:0.8.5"
-  dependencies:
-    graphlib: "npm:^2.1.8"
-    lodash: "npm:^4.17.15"
-  checksum: 10/f39899e29e9090581d67177ef6e2dd3ca5d7f764fbf3de81758d879bba66fee6fd8802d41d0c5d3d9a0563b334e99e1454a8d6ab4ce17e8e4f50836a3a403fdd
   languageName: node
   linkType: hard
 
@@ -13177,15 +13165,6 @@ __metadata:
   version: 4.2.11
   resolution: "graceful-fs@npm:4.2.11"
   checksum: 10/bf152d0ed1dc159239db1ba1f74fdbc40cb02f626770dcd5815c427ce0688c2635a06ed69af364396da4636d0408fcf7d4afdf7881724c3307e46aff30ca49e2
-  languageName: node
-  linkType: hard
-
-"graphlib@npm:^2.1.8":
-  version: 2.1.8
-  resolution: "graphlib@npm:2.1.8"
-  dependencies:
-    lodash: "npm:^4.17.15"
-  checksum: 10/37cbd851d3c1fb99f3174750ccaa22305d23d11746e5df81a38ba3bf25c0ba29cd9658ba69a0159ea81d56c28e8e875033eeaaa7167d838419fae08d9cd2c62c
   languageName: node
   linkType: hard
 
