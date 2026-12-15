@@ -47,6 +47,7 @@ import {
   getExtensionPanelSettings,
   useExtensionCatalog,
 } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
+import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import {
   useClearHoverValue,
   useHoverValue,
@@ -177,6 +178,7 @@ function PanelExtensionAdapter(
   } = messagePipelineContext;
 
   const { capabilities, profile: dataSourceProfile, presence: playerPresence } = playerState;
+  const { selectSource } = usePlayerSelection();
 
   const {
     openSiblingPanel,
@@ -510,6 +512,16 @@ function PanelExtensionAdapter(
           }
         : undefined,
 
+      openSession: ({ urls }: { urls: string[] }) => {
+        if (!isMounted() || urls.length === 0) {
+          return;
+        }
+        selectSource("remote-file", {
+          type: "connection",
+          params: { url: urls.join(",") },
+        });
+      },
+
       dataSourceProfile,
 
       setParameter: (name: string, value: ParameterValue) => {
@@ -807,6 +819,7 @@ function PanelExtensionAdapter(
   }, [
     initialState,
     seekPlayback,
+    selectSource,
     dataSourceProfile,
     setSharedPanelState,
     capabilities,

@@ -425,6 +425,11 @@ export type PanelExtensionContext = {
   seekPlayback?: (time: number | Time) => void;
 
   /**
+   * Open a remote file session in-place with the given URLs without reloading the app.
+   */
+  openSession?: (args: { urls: string[] }) => void;
+
+  /**
    * Subscribe to an array of topic names.
    *
    * Subscribe will update the current subscriptions to the list of topic names. Passing an empty

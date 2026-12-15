@@ -25,6 +25,7 @@ import {
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
+import PlayerSelectionContext from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import { AdvertiseOptions } from "@lichtblick/suite-base/players/types";
 import * as PanelStateContextProvider from "@lichtblick/suite-base/providers/PanelStateContextProvider";
@@ -1557,6 +1558,87 @@ describe("PanelExtensionAdapter", () => {
 
       // THEN the previously set alert is cleared
       expect(clearAlert).toHaveBeenCalledWith(expect.stringMatching(/^panel-alert:.+:my-alert$/));
+    });
+  });
+
+  describe("openSession", () => {
+    it("opens a remote-file session in-place with joined URLs", async () => {
+      // GIVEN a panel inside a PlayerSelectionContext
+      const selectSource = jest.fn();
+      const sig = signal<PanelExtensionContext>();
+      const initPanel = (context: PanelExtensionContext) => {
+        sig.resolve(context);
+      };
+
+      render(
+        <ThemeProvider isDark>
+          <PlayerSelectionContext.Provider
+            value={{
+              selectSource,
+              selectRecent: jest.fn(),
+              availableSources: [],
+              recentSources: [],
+            }}
+          >
+            <MockPanelContextProvider>
+              <PanelSetup>
+                <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+              </PanelSetup>
+            </MockPanelContextProvider>
+          </PlayerSelectionContext.Provider>
+        </ThemeProvider>,
+      );
+      await act(async () => undefined);
+      const context = await sig;
+
+      // WHEN the panel calls openSession with remote URLs
+      context.openSession?.({
+        urls: ["https://example.com/a.mcap", "https://example.com/b.mcap"],
+      });
+
+      // THEN selectSource is called for remote-file with comma-joined URLs
+      expect(selectSource).toHaveBeenCalledWith("remote-file", {
+        type: "connection",
+        params: { url: "https://example.com/a.mcap,https://example.com/b.mcap" },
+      });
+    });
+
+    it("ignores empty URLs and calls after unmount", async () => {
+      // GIVEN a mounted panel context
+      const selectSource = jest.fn();
+      const sig = signal<PanelExtensionContext>();
+      const initPanel = (context: PanelExtensionContext) => {
+        sig.resolve(context);
+      };
+
+      const { unmount } = render(
+        <ThemeProvider isDark>
+          <PlayerSelectionContext.Provider
+            value={{
+              selectSource,
+              selectRecent: jest.fn(),
+              availableSources: [],
+              recentSources: [],
+            }}
+          >
+            <MockPanelContextProvider>
+              <PanelSetup>
+                <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+              </PanelSetup>
+            </MockPanelContextProvider>
+          </PlayerSelectionContext.Provider>
+        </ThemeProvider>,
+      );
+      await act(async () => undefined);
+      const context = await sig;
+
+      // WHEN called with empty urls or after unmount
+      context.openSession?.({ urls: [] });
+      unmount();
+      context.openSession?.({ urls: ["https://example.com/after-unmount.mcap"] });
+
+      // THEN selectSource is never invoked
+      expect(selectSource).not.toHaveBeenCalled();
     });
   });
 });
