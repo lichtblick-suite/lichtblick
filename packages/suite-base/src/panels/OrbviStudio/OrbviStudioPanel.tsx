@@ -14,10 +14,12 @@ import { createRoot } from "react-dom/client";
 
 import { Immutable, MessageEvent, PanelExtensionContext, Topic } from "@lichtblick/suite";
 
+import { CameraCalibrationView } from "./CameraCalibrationView";
 import { FourVlDashboard } from "./FourVlDashboard";
 import { ImageControls, ImageSettingsButton } from "./ImageControls";
 import { LidarPointCloud } from "./LidarPointCloud";
 import { ImuSection, VioSection } from "./TelemetrySection";
+import { VinsCalibrationView } from "./VinsCalibrationView";
 import {
   BRIDGE_HEALTH_TOPIC,
   BridgeHealth,
@@ -25,6 +27,7 @@ import {
   bridgeLivenessAt,
   normalizeBridgeHealth,
 } from "./bridgeHealth";
+import { DEFAULT_CALIBRATION_SERVICE_URL, normalizeBaseUrl } from "./calibrationClient";
 import {
   DEFAULT_4V_LITE_USB_PID,
   DEFAULT_4V_LITE_USB_VID,
@@ -70,6 +73,7 @@ import {
   FourVlLayout,
   defaultDeviceLayout,
   deviceLayoutPreset,
+  isFourVlDevice,
   restoreStudioLayoutState,
 } from "./studioLayout";
 import {
@@ -1436,6 +1440,9 @@ export function DeviceOverviewChrome({
   lastReceiveTime,
   connected,
   onShowImages,
+  showCalibrationActions = false,
+  onOpenCameraCalibration,
+  onOpenVinsCalibration,
 }: {
   showImages: boolean;
   connectionConsole: ReactElement;
@@ -1443,6 +1450,9 @@ export function DeviceOverviewChrome({
   lastReceiveTime?: string;
   connected: boolean;
   onShowImages: () => void;
+  showCalibrationActions?: boolean;
+  onOpenCameraCalibration?: () => void;
+  onOpenVinsCalibration?: () => void;
 }): ReactElement | null {
   if (showImages) {
     return null;
@@ -1463,6 +1473,16 @@ export function DeviceOverviewChrome({
           </div>
           {connected ? (
             <div className="deck-header__buttons" role="group" aria-label="设备监看操作">
+              {showCalibrationActions && onOpenCameraCalibration != undefined ? (
+                <button className="page-action" onClick={onOpenCameraCalibration} type="button">
+                  相机标定
+                </button>
+              ) : undefined}
+              {showCalibrationActions && onOpenVinsCalibration != undefined ? (
+                <button className="page-action" onClick={onOpenVinsCalibration} type="button">
+                  VINS 标定
+                </button>
+              ) : undefined}
               <button className="page-action" onClick={onShowImages} type="button">
                 查看图像
                 <span aria-hidden="true">→</span>
@@ -1514,6 +1534,13 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
   const [studioLayout, setStudioLayout] = useState(() =>
     restoreStudioLayoutState(context.initialState),
   );
+  const [calibrationMode, setCalibrationMode] = useState<"none" | "camera" | "vins">("none");
+  const [calibrationServiceUrl, setCalibrationServiceUrl] = useState<string>(() => {
+    const saved = asRecord(context.initialState).calibrationServiceUrl;
+    return typeof saved === "string" && saved.trim().length > 0
+      ? normalizeBaseUrl(saved)
+      : DEFAULT_CALIBRATION_SERVICE_URL;
+  });
   const transport = panel.connection?.transport ?? config.transport;
   const devicePreset = deviceLayoutPreset(panel.status);
   const useDashboard = studioLayout.viewerMode === devicePreset;
@@ -1704,18 +1731,23 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
   }, [renderDone]);
 
   useEffect(() => {
+    const calibrationTopics =
+      calibrationMode !== "none" ? RAW_CAMERAS.map(({ topic }) => topic) : [];
+    const viewerTopics =
+      calibrationMode === "none" && showImages
+        ? activeViews.flatMap((view) => imageTopicsForView(view, transport))
+        : [];
+    const dynamicTopics = [...new Set([...calibrationTopics, ...viewerTopics])].map((topic) => ({
+      topic,
+    }));
     context.subscribe([
       { topic: STATUS_TOPIC },
       { topic: DEVICE_CONNECTION_STATUS_TOPIC },
       { topic: BRIDGE_HEALTH_TOPIC },
       { topic: RECORDING_STATUS_TOPIC },
-      ...(showImages
-        ? [...new Set(activeViews.flatMap((view) => imageTopicsForView(view, transport)))].map(
-            (topic) => ({ topic }),
-          )
-        : []),
+      ...dynamicTopics,
     ]);
-  }, [context, showImages, activeViews, transport]);
+  }, [context, showImages, activeViews, transport, calibrationMode]);
 
   useEffect(() => {
     if (!showImages || !activeViews.includes("densePointCloud")) {
@@ -1746,8 +1778,9 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
     context.saveState({
       ...persistedPanelState(config, { showImages, imageView }, layoutPreferences),
       ...studioLayout,
+      calibrationServiceUrl,
     });
-  }, [config, context, showImages, imageView, layoutPreferences, studioLayout]);
+  }, [config, context, showImages, imageView, layoutPreferences, studioLayout, calibrationServiceUrl]);
 
   useEffect(() => {
     if (panel.connection?.state !== "connected") {
@@ -1810,6 +1843,7 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
     ) {
       // An initial offline status must not erase the saved layout selection.
       setShowImages(false);
+      setCalibrationMode("none");
     }
   }, [panel.connection?.state]);
 
@@ -2013,15 +2047,40 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
     />
   );
 
+  const fourVlConnected = connected && isFourVlDevice(status);
+  const activeDeviceHost =
+    panel.connection?.host != undefined && panel.connection.host.length > 0
+      ? panel.connection.host
+      : config.deviceHost;
+  const activeDevicePort =
+    panel.connection?.port != undefined && panel.connection.port > 0
+      ? panel.connection.port
+      : config.devicePort > 0
+        ? config.devicePort
+        : 18088;
+  const inCalibration = fourVlConnected && calibrationMode !== "none";
+
   return (
-    <main className={showImages ? "control-deck control-deck--images" : "control-deck"}>
+    <main
+      className={
+        showImages || inCalibration ? "control-deck control-deck--images" : "control-deck"
+      }
+    >
       <DeviceOverviewChrome
-        showImages={showImages}
+        showImages={showImages || inCalibration}
         connectionConsole={connectionConsole}
         status={status}
         lastReceiveTime={panel.lastReceiveTime}
         connected={connected}
+        showCalibrationActions={fourVlConnected}
+        onOpenCameraCalibration={() => {
+          setCalibrationMode("camera");
+        }}
+        onOpenVinsCalibration={() => {
+          setCalibrationMode("vins");
+        }}
         onShowImages={() => {
+          setCalibrationMode("none");
           setShowImages(true);
           setStudioLayout((previous) => ({
             ...previous,
@@ -2030,11 +2089,59 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
         }}
       />
 
-      {showImages ? (
+      {inCalibration && calibrationMode === "camera" ? (
+        <CameraCalibrationView
+          sn={status.serialNumber}
+          deviceHost={activeDeviceHost}
+          devicePort={activeDevicePort}
+          rawImages={panel.images}
+          serviceUrl={calibrationServiceUrl}
+          onServiceUrlChange={(url) => {
+            setCalibrationServiceUrl(normalizeBaseUrl(url));
+          }}
+          onBack={() => {
+            setCalibrationMode("none");
+          }}
+          onOpenVins={() => {
+            setCalibrationMode("vins");
+          }}
+        />
+      ) : inCalibration && calibrationMode === "vins" ? (
+        <VinsCalibrationView
+          sn={status.serialNumber}
+          deviceHost={activeDeviceHost}
+          devicePort={activeDevicePort}
+          rawImages={panel.images}
+          serviceUrl={calibrationServiceUrl}
+          onServiceUrlChange={(url) => {
+            setCalibrationServiceUrl(normalizeBaseUrl(url));
+          }}
+          onBack={() => {
+            setCalibrationMode("none");
+          }}
+          onOpenCameraCalibration={() => {
+            setCalibrationMode("camera");
+          }}
+        />
+      ) : showImages ? (
         useDashboard ? (
           <FourVlDashboard
             layout={dashboardLayout}
             preset={dashboardPreset}
+            onOpenCameraCalibration={
+              fourVlConnected
+                ? () => {
+                    setCalibrationMode("camera");
+                  }
+                : undefined
+            }
+            onOpenVinsCalibration={
+              fourVlConnected
+                ? () => {
+                    setCalibrationMode("vins");
+                  }
+                : undefined
+            }
             controls={
               <ImageControls
                 {...imageControlsProps}
@@ -2099,7 +2206,7 @@ export function OrbviStudioPanel({ context }: { context: PanelExtensionContext }
         </>
       )}
 
-      <DeckFooter showImages={showImages} />
+      <DeckFooter showImages={showImages || inCalibration} />
     </main>
   );
 }

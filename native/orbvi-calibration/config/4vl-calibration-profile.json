@@ -1,0 +1,43 @@
+{
+  "version": "4vl-hscalib-20261103-b-capture-6s-v4",
+  "a": {
+    "columns": 11,
+    "rows": 8,
+    "square_mm": 50,
+    "max_skew_ns": 15000000,
+    "clock": "realtime",
+    "max_images": 400
+  },
+  "b": {
+    "duration_sec": 6,
+    "max_skew_ns": 15000000,
+    "board": {
+      "marker_size": 0.2,
+      "marker_half_width": 0.55,
+      "marker_half_height": 0.35,
+      "center_width": 0.5,
+      "center_height": 0.4,
+      "marker_ids": [
+        1,
+        2,
+        4,
+        3
+      ]
+    },
+    "lidar": {
+      "circle_radius": 0.12,
+      "annulus_half_width": 0.025,
+      "board_width": 1.4,
+      "board_height": 1
+    },
+    "min_detected_markers": 4,
+    "max_board_reproj_rms_px": 10,
+    "camera_angles": 3,
+    "required_positions": 12
+  },
+  "limitations": [
+    "A 覆盖引导为试行指标，A 放行按逐路 0.25 px、检出与相邻共视门限。",
+    "B 联合求解与留一验证不等同于独立精度验证；B 安装回读并归档后，还需收尾产测与深度图/点云图人工确认，才能完成生产流程。",
+    "原始 MCAP 留在工位，本轮报告、图像、特征、配置及 SHA 清单打包归档 NAS。"
+  ]
+}

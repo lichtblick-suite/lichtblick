@@ -1,0 +1,25 @@
+diff --git a/TS.cpp b/TS.cpp
+index 6f81493..d67ebf3 100755
+--- a/TS.cpp
++++ b/TS.cpp
+@@ -1,4 +1,5 @@
+ #include "TS.h"
++#include <cmath>
+
+ TripleSphereCamera::TripleSphereCamera()
+ {
+@@ -191,7 +192,13 @@ void TripleSphereCamera::estimate_extrinsic(const std::vector<std::vector<cv::Po
+             pixels_normalize.push_back(cv::Point2d(p.x/p.z, p.y/p.z));
+         }
+         cv::Mat rvec, tvec, Rt;
+-        cv::solvePnPRansac(worlds, pixels_normalize, cv::Mat::eye(3,3,CV_64F), cv::Mat::zeros(4,0,CV_64F), rvec, tvec);
++        const cv::Mat identity = cv::Mat::eye(3, 3, CV_64F);
++        const cv::Mat zero_dist = cv::Mat::zeros(4, 0, CV_64F);
++        const bool solved = cv::solvePnP(
++            worlds, pixels_normalize, identity, zero_dist, rvec, tvec, false, cv::SOLVEPNP_IPPE);
++        if (!solved || tvec.empty() || !std::isfinite(tvec.at<double>(2)) || tvec.at<double>(2) <= 0.0) {
++            cv::solvePnP(worlds, pixels_normalize, identity, zero_dist, rvec, tvec, false, cv::SOLVEPNP_ITERATIVE);
++        }
+         cv::Rodrigues(rvec, Rt);
+         Rt = transform.t() * Rt;
+         tvec = transform.t() * tvec;

@@ -1728,6 +1728,17 @@
     cursor: grabbing;
   }
 
+  .lidar-section__viewport .lidar-section__cpu {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    visibility: visible;
+  }
+
+  .lidar-section__viewport .lidar-section__cpu[hidden] {
+    visibility: hidden;
+  }
+
   .dense-cloud-controls {
     display: flex;
     flex: 0 0 auto;
@@ -1925,5 +1936,835 @@
   .studio-dashboard .image-page:has(.image-page__header) .image-page__viewer {
     flex: none;
     min-height: 160px;
+  }
+
+  /* 4VL Calibration Workbenches (Camera A/B & VINS) */
+  .calib-workbench {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    min-height: 0;
+    padding: 12px 14px;
+    overflow: hidden;
+  }
+
+  .calib-workbench__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .calib-workbench__title h2 {
+    margin: 0;
+    font-size: 18px;
+    letter-spacing: 0.03em;
+  }
+
+  .calib-workbench__tabs {
+    display: flex;
+    gap: 8px;
+  }
+
+  .calib-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .calib-tab.is-active {
+    border-color: var(--cyan);
+    background: rgba(86, 215, 198, 0.14);
+    color: #fff;
+  }
+
+  .calib-workbench__nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .calib-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--red);
+    background: rgba(255, 94, 87, 0.14);
+    color: #ffd7d5;
+    font-size: 13px;
+  }
+
+  .calib-workbench__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @media (max-width: 980px) {
+    .calib-workbench__body {
+      grid-template-columns: 1fr;
+      overflow-y: auto;
+    }
+  }
+
+  .calib-stage-viewport {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .calib-viewport-bar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 13px;
+  }
+
+  .calib-viewport-bar__tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .calib-status-chip {
+    padding: 2px 8px;
+    border: 1px solid rgba(86, 215, 198, 0.4);
+    background: rgba(86, 215, 198, 0.1);
+    color: var(--cyan);
+    font-size: 12px;
+  }
+
+  .calib-camera-grid {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .calib-camera-grid--single {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .calib-vins-stereo {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .calib-camera-tile {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    overflow: hidden;
+  }
+
+  .calib-camera-tile--target {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 1px rgba(246, 168, 44, 0.35);
+  }
+
+  .calib-camera-tile--detected {
+    border-color: #22c55e;
+  }
+
+  .calib-camera-tile__viewport {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    background: #050808;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .calib-vins-stereo .calib-camera-tile__viewport {
+    aspect-ratio: 16 / 11;
+    flex: 0 0 auto;
+  }
+
+  .calib-camera-tile__viewport img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .calib-camera__overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .calib-camera-tile__empty {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .calib-camera-tile__badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 2px 6px;
+    background: rgba(246, 168, 44, 0.9);
+    color: #111;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .calib-camera-tile__footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+  }
+
+  .calib-camera-tile__meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .calib-camera-tile__meta .is-ok {
+    color: #4ade80;
+  }
+
+  .calib-camera-tile__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .calib-camera-tile__count {
+    color: var(--cyan);
+    font-family: "SFMono-Regular", Consolas, monospace;
+    font-size: 11px;
+  }
+
+  .calib-lidar-bar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 12px;
+  }
+
+  .calib-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .calib-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: rgba(17, 24, 23, 0.94);
+  }
+
+  .calib-card--highlight {
+    border-color: rgba(86, 215, 198, 0.48);
+    background: linear-gradient(140deg, rgba(86, 215, 198, 0.08), rgba(17, 24, 23, 0.96));
+  }
+
+  .calib-card h3 {
+    margin: 0;
+    font-size: 14px;
+    color: var(--cyan);
+  }
+
+  .calib-copy {
+    margin: 0;
+    color: var(--ink);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .calib-checkbox,
+  .calib-checkbox-inline {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+
+  .calib-action-row,
+  .calib-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .calib-mini-btn,
+  .calib-secondary-btn,
+  .calib-danger-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .calib-secondary-btn {
+    border-color: rgba(86, 215, 198, 0.45);
+    color: var(--cyan);
+  }
+
+  .calib-danger-btn {
+    border-color: rgba(255, 94, 87, 0.6);
+    background: rgba(255, 94, 87, 0.14);
+    color: #ffb4b0;
+  }
+
+  .calib-mini-btn:disabled,
+  .calib-secondary-btn:disabled,
+  .calib-danger-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .calib-progress-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+    font-family: "SFMono-Regular", Consolas, monospace;
+  }
+
+  .calib-pairs-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .calib-pair-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    font-size: 12px;
+  }
+
+  .calib-hints-list {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: var(--amber);
+    display: grid;
+    gap: 4px;
+  }
+
+  .calib-result-box,
+  .calib-install-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    background: rgba(10, 15, 14, 0.72);
+  }
+
+  .calib-result-box__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .calib-pill {
+    display: inline-block;
+    padding: 2px 7px;
+    font-size: 11px;
+    border: 1px solid var(--line);
+  }
+
+  .calib-pill--pass {
+    border-color: rgba(34, 197, 94, 0.6);
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+  }
+
+  .calib-pill--fail {
+    border-color: rgba(255, 94, 87, 0.6);
+    background: rgba(255, 94, 87, 0.16);
+    color: #fca5a5;
+  }
+
+  .calib-pill--running {
+    border-color: rgba(246, 168, 44, 0.6);
+    background: rgba(246, 168, 44, 0.16);
+    color: #fcd34d;
+  }
+
+  .calib-pill--neutral {
+    border-color: var(--line);
+    background: var(--panel-raised);
+    color: var(--muted);
+  }
+
+  .calib-metrics__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .calib-metrics__toggle:hover {
+    border-color: var(--cyan);
+  }
+
+  .calib-metrics__toggle-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .calib-metrics__summary {
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .calib-metrics__toggle-action {
+    color: var(--cyan);
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  .calib-metrics__body {
+    margin-top: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .calib-metrics__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+
+  .calib-metrics__table th,
+  .calib-metrics__table td {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+
+  .calib-fail-recovery {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid rgba(246, 168, 44, 0.45);
+    background: rgba(246, 168, 44, 0.08);
+    font-size: 12px;
+  }
+
+  .calib-error {
+    margin: 0;
+    color: #fca5a5;
+    font-size: 12px;
+  }
+
+  .calib-hint-inline {
+    margin: 0;
+    color: var(--amber);
+    font-size: 12px;
+  }
+
+  .calib-b-matrix {
+    display: grid;
+    gap: 6px;
+  }
+
+  .calib-b-matrix__row {
+    display: grid;
+    grid-template-columns: 44px repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    align-items: center;
+  }
+
+  .calib-b-matrix__cam {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .calib-b-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 4px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .calib-b-slot.is-done {
+    border-color: rgba(34, 197, 94, 0.55);
+    background: rgba(34, 197, 94, 0.14);
+    color: #bbf7d0;
+  }
+
+  .calib-b-slot.is-selected {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 1px rgba(86, 215, 198, 0.45);
+  }
+
+  .calib-b-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .calib-b-controls__target {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+
+  .calib-vins-dirs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .calib-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .calib-form-grid label,
+  .calib-settings-panel__grid label,
+  .calib-exposure-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .calib-form-grid input,
+  .calib-form-grid select,
+  .calib-settings-panel__grid input,
+  .calib-exposure-grid input {
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    background: #0c1211;
+    color: var(--ink);
+    font-size: 12px;
+  }
+
+  .calib-exposure-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .calib-install-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .calib-progress-log {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 11.5px;
+    max-height: 120px;
+    overflow: auto;
+  }
+
+  .calib-log-drawer__body {
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    background: #070b0a;
+    max-height: 220px;
+    overflow: auto;
+  }
+
+  .calib-log-drawer__body pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font: 11px/1.4 "SFMono-Regular", Consolas, monospace;
+    color: #c7d5cf;
+  }
+
+  .calib-settings-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 12px;
+    max-height: 50%;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--line);
+    background: rgba(14, 21, 20, 0.96);
+  }
+
+  .calib-settings-panel__header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #86efac;
+  }
+
+  .calib-settings-panel__header .is-missing {
+    color: #fde68a;
+  }
+
+  .calib-settings-panel__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .calib-inline-input {
+    display: flex;
+    gap: 6px;
+  }
+
+  .calib-inline-input input {
+    min-width: 0;
+  }
+
+  .calib-inline-input button {
+    flex-shrink: 0;
+  }
+
+  .calib-settings-panel__actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .calib-tools-matrix {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    font-size: 12px;
+  }
+
+  .calib-tools-matrix__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 6px;
+    color: var(--muted);
+  }
+
+  .calib-tools-matrix ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+  }
+
+  .calib-tools-matrix li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 6px;
+    border: 1px solid var(--line);
+  }
+
+  .calib-tools-matrix li.is-ready {
+    border-color: rgba(34, 197, 94, 0.45);
+    color: #bbf7d0;
+  }
+
+  .calib-tools-matrix li.is-missing {
+    border-color: rgba(246, 168, 44, 0.35);
+    color: #fde68a;
+  }
+
+  .calib-runtime-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: rgba(14, 21, 20, 0.94);
+    font-size: 12px;
+  }
+
+  .calib-runtime-banner--ready {
+    border-color: rgba(34, 197, 94, 0.45);
+  }
+
+  .calib-runtime-banner--warn {
+    border-color: rgba(246, 168, 44, 0.55);
+  }
+
+  .calib-runtime-banner__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .calib-runtime-banner__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .calib-runtime-banner__head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .calib-runtime-banner__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    color: var(--muted);
+  }
+
+  .calib-runtime-details > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .calib-runtime-details > summary > span:last-child {
+    color: var(--cyan);
+    white-space: nowrap;
+  }
+
+  .calib-runtime-details > summary > span:last-child::after {
+    content: " ▾";
+  }
+
+  .calib-runtime-details[open] > summary > span:last-child::after {
+    content: " ▴";
+  }
+
+  .calib-runtime-details > :not(summary) {
+    margin-top: 8px;
+  }
+
+  .calib-runtime-banner__desc {
+    margin: 0;
+    color: #fde68a;
+    line-height: 1.45;
+  }
+
+  .calib-runtime-banner__hint {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+
+  .calib-runtime-banner__warning {
+    margin: 0;
+    padding: 6px 8px;
+    border-left: 3px solid #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    color: #fde68a;
+    line-height: 1.45;
+  }
+
+  .calib-runtime-banner__offline-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .calib-runtime-banner__import-progress {
+    padding: 8px 10px;
+    border: 1px solid var(--cyan);
+    background: rgba(16, 40, 36, 0.72);
+    color: #d1fae5;
   }
 }

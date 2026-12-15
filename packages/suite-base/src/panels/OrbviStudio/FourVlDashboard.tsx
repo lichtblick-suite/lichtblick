@@ -89,6 +89,8 @@ export function FourVlDashboard({
   renderTile,
   controls,
   preset = "4vl",
+  onOpenCameraCalibration,
+  onOpenVinsCalibration,
 }: {
   preset?: DeviceLayoutPreset;
   controls: ReactElement;
@@ -96,6 +98,8 @@ export function FourVlDashboard({
   onChange: (layout: FourVlLayout) => void;
   onBack: () => void;
   renderTile: (tile: StudioTile, index: number) => ReactElement;
+  onOpenCameraCalibration?: () => void;
+  onOpenVinsCalibration?: () => void;
 }): ReactElement {
   const [showImageControls, setShowImageControls] = useState(false);
   const tile = (index: number) => {
@@ -111,6 +115,16 @@ export function FourVlDashboard({
       <header className="studio-dashboard__toolbar">
         <strong>{DASHBOARD_LABELS[preset]} · 多视图</strong>
         <span>拖动分隔线调整布局 · 设置自动保存</span>
+        {preset === "4vl" && onOpenCameraCalibration != undefined ? (
+          <button type="button" className="page-action" onClick={onOpenCameraCalibration}>
+            相机标定
+          </button>
+        ) : undefined}
+        {preset === "4vl" && onOpenVinsCalibration != undefined ? (
+          <button type="button" className="page-action" onClick={onOpenVinsCalibration}>
+            VINS 标定
+          </button>
+        ) : undefined}
         <button type="button" className="page-action" onClick={onBack}>
           返回设备信息
         </button>

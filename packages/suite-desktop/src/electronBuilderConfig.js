@@ -6,8 +6,8 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 const { version: electronVersion } = require("electron/package.json");
-const path = require("path");
 const fs = require("fs");
+const path = require("path");
 
 /**
  * @param {{appPath: string}} params
@@ -15,21 +15,42 @@ const fs = require("fs");
  */
 function makeElectronBuilderConfig(params) {
   const adapterStage = path.resolve(__dirname, "../../../native/orbvi-adapter/stage");
-  const adapterResources = fs.existsSync(adapterStage)
-    ? [
-        {
-          from: adapterStage,
-          to: "orbvi-adapter",
-          filter: [
-            "bin/orbvi_studio",
-            "bin/orbvi_studio.exe",
-            "bin/orbvi_studio_demo*",
-            "bin/*.dll",
-            "lib/**/*",
-          ],
-        },
-      ]
-    : [];
+  const calibrationDir = path.resolve(__dirname, "../../../native/orbvi-calibration");
+  const adapterResources = [
+    ...(fs.existsSync(adapterStage)
+      ? [
+          {
+            from: adapterStage,
+            to: "orbvi-adapter",
+            filter: [
+              "bin/orbvi_studio",
+              "bin/orbvi_studio.exe",
+              "bin/orbvi_studio_demo*",
+              "bin/*.dll",
+              "lib/**/*",
+            ],
+          },
+        ]
+      : []),
+    ...(fs.existsSync(calibrationDir)
+      ? [
+          {
+            from: calibrationDir,
+            to: "orbvi-calibration",
+            filter: [
+              "hscalib/**/*.py",
+              "studio_calibration/**/*.py",
+              "scripts/**/*.py",
+              "config/**/*",
+              "stage/**/*",
+              "README.md",
+              "!**/__pycache__/**",
+              "!tests/**",
+            ],
+          },
+        ]
+      : []),
+  ];
   return {
     electronVersion,
     appId: "org.orbvi.studio",

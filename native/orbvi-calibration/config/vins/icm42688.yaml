@@ -1,0 +1,8 @@
+rostopic: /timesync/imu/data
+update_rate: 200.0 #Hz
+
+##阿木IMU交换之后的参数
+accelerometer_noise_density: 0.0893389699508236 #continous
+accelerometer_random_walk: 0.0004505351294536594
+gyroscope_noise_density: 0.008154994240520098  #continous
+gyroscope_random_walk: 3.3473959199598245e-05

@@ -1,0 +1,44 @@
+{
+  "board": {
+    "marker_size": 0.2,
+    "marker_half_width": 0.55,
+    "marker_half_height": 0.35,
+    "center_width": 0.5,
+    "center_height": 0.4,
+    "marker_ids": [
+      1,
+      2,
+      4,
+      3
+    ]
+  },
+  "lidar": {
+    "circle_radius": 0.12,
+    "annulus_half_width": 0.025,
+    "board_width": 1.4,
+    "board_height": 1.0,
+    "use_auto_lidar_roi": true,
+    "board_roi_margin": 0.08,
+    "board_roi_depth": 0.12,
+    "auto_roi_voxel_leaf": 0.01,
+    "annulus_voxel_leaf": 0.005,
+    "auto_roi_geometry_max_error": 0.1,
+    "x_min": 1.5,
+    "x_max": 3.0,
+    "y_min": -1.5,
+    "y_max": 2.0,
+    "z_min": -0.5,
+    "z_max": 2.0
+  },
+  "max_incidence_deg": 100.0,
+  "solver": {
+    "max_board_reproj_rms_px": 10,
+    "min_detected_markers": 4,
+    "max_plane_points_per_scene": 300,
+    "board_cauchy_scale_px": 1.0
+  },
+  "thresholds": {
+    "max_center_rms_m": 0.02,
+    "min_scenes": 12
+  }
+}

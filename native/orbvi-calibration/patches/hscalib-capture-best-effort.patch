@@ -1,0 +1,108 @@
+--- a/native/sdk_bridge.cpp
++++ b/native/sdk_bridge.cpp
+@@ -380,7 +380,7 @@
+     streams.push_back(lite&&!lite_vins?orbvi_sdk::StreamId::FrameSync:orbvi_sdk::StreamId::Imu);
+     if(with_lidar)streams.push_back(orbvi_sdk::StreamId::LidarPointCloud);
+     orbvi_sdk::CaptureOptions capture_options;
+-    if(lite_vins)capture_options.max_shared_bytes=1024U*1024U*1024U;
++    if(lite_vins||with_lidar)capture_options.max_shared_bytes=1024U*1024U*1024U;
+     auto opened=orbvi_sdk::CaptureSession::OpenDevice(options,streams,capture_options);
+     if(!opened)throw std::runtime_error(opened.error().message);
+     auto session=std::move(opened.value());
+@@ -388,6 +388,7 @@
+         std::chrono::milliseconds(lite_vins ? 66 : 200));
+     std::optional<orbvi_sdk::McapRecorder> recorder;
+     std::optional<orbvi_sdk::CaptureSubscription> sampled_imu;
++    std::vector<orbvi_sdk::CaptureSubscription> continuous_recording;
+     std::vector<orbvi_sdk::CaptureSubscription> vins_recording;
+     // The Lite atlas arrives at 30 Hz. Keep synchronized image groups at
+     // about 15 Hz for VINS without limiting preview or sampling IMU.
+@@ -483,7 +484,7 @@
+         orbvi_sdk::McapRecordingOptions recording;recording.path=output;
+         orbvi_sdk::McapLidarRecordingOptions lidar;lidar.enabled=with_lidar!=0;
+         const auto ids=product.ids();
+-        if(sampled||lite_vins)recording.camera_ids.assign(ids.begin(),ids.end());
++        recording.camera_ids.assign(ids.begin(),ids.end());
+         const auto mode=lite&&!lite_vins?orbvi_sdk::McapRecordingMode::ImagesOnly:orbvi_sdk::McapRecordingMode::ImagesAndImu;
+         const auto recording_product=lite?orbvi_sdk::McapRecordingProduct::FourVLite:orbvi_sdk::McapRecordingProduct::FourVL;
+         if(lite_vins) {
+@@ -491,24 +492,24 @@
+           recording.imu_queue_capacity=8192;
+           recording.queue_bytes_limit=512U*1024U*1024U;
+         }
+-        auto started=(sampled||lite_vins)?orbvi_sdk::McapRecorder::Open(recording,{},mode,
+-            recording_product,orbvi_sdk::StreamId::RawFisheye,orbvi_sdk::McapRecordingPolicy::FailOnLoss):
+-            orbvi_sdk::McapRecorder::Attach(session,recording,mode,
+-            orbvi_sdk::StreamId::RawFisheye,lidar);
++        const auto recording_policy=lite_vins?
++            orbvi_sdk::McapRecordingPolicy::FailOnLoss:orbvi_sdk::McapRecordingPolicy::BestEffort;
++        auto started=orbvi_sdk::McapRecorder::Open(recording,
++            (sampled||lite_vins)?std::map<std::string,std::string>{}:outlet.context().snapshots,mode,
++            recording_product,orbvi_sdk::StreamId::RawFisheye,recording_policy,lidar);
+         if(!started)throw std::runtime_error(started.error().message);
+         recorder=std::move(started.value());begin=std::chrono::steady_clock::now();
+         if(sampled) {
+-          orbvi_sdk::CaptureConsumerOptions ordered;ordered.delivery=orbvi_sdk::CaptureDelivery::Ordered;
+-          ordered.budget={4096,16U*1024U*1024U,2000};
+-          auto branch=session.subscribe(lite?orbvi_sdk::StreamId::FrameSync:orbvi_sdk::StreamId::Imu,ordered,[&](const orbvi_sdk::CapturedFrame& frame){
++          orbvi_sdk::CaptureConsumerOptions sideband;sideband.delivery=orbvi_sdk::CaptureDelivery::Latest;
++          sideband.budget={8192U,32U*1024U*1024U,5000U};
++          auto branch=session.subscribe(lite?orbvi_sdk::StreamId::FrameSync:orbvi_sdk::StreamId::Imu,sideband,[&](const orbvi_sdk::CapturedFrame& frame){
+             auto saved=recorder->record(frame);
+             if(!saved)throw std::runtime_error(saved.error().message);
+             if(lite)lite_sync.recorded(*frame.frame);
+           });
+           if(!branch)throw std::runtime_error(branch.error().message);
+           sampled_imu.emplace(std::move(branch.value()));
+-        }
+-        if(lite_vins) {
++        } else if(lite_vins) {
+           for(auto stream:{orbvi_sdk::StreamId::RawFisheye,orbvi_sdk::StreamId::Imu}) {
+             orbvi_sdk::CaptureConsumerOptions consumer;
+             consumer.delivery=stream==orbvi_sdk::StreamId::Imu?orbvi_sdk::CaptureDelivery::Latest:orbvi_sdk::CaptureDelivery::Ordered;
+@@ -521,6 +522,24 @@
+             if(!branch)throw std::runtime_error(branch.error().message);
+             vins_recording.emplace_back(std::move(branch.value()));
+           }
++        } else {
++          continuous_recording.clear();
++          std::vector<orbvi_sdk::StreamId> continuous_streams;
++          continuous_streams.push_back(lite?orbvi_sdk::StreamId::FrameSync:orbvi_sdk::StreamId::Imu);
++          continuous_streams.push_back(orbvi_sdk::StreamId::RawFisheye);
++          if(with_lidar)continuous_streams.push_back(orbvi_sdk::StreamId::LidarPointCloud);
++          for(auto stream:continuous_streams) {
++            orbvi_sdk::CaptureConsumerOptions consumer;
++            consumer.delivery=orbvi_sdk::CaptureDelivery::Latest;
++            const bool is_sideband=(stream==orbvi_sdk::StreamId::Imu||stream==orbvi_sdk::StreamId::FrameSync);
++            consumer.budget={is_sideband?8192U:256U,is_sideband?32U*1024U*1024U:128U*1024U*1024U,5000U};
++            auto branch=session.subscribe(stream,consumer,[&](const orbvi_sdk::CapturedFrame& frame){
++              auto saved=recorder->record(frame);
++              if(!saved)throw std::runtime_error(saved.error().message);
++            });
++            if(!branch)throw std::runtime_error(branch.error().message);
++            continuous_recording.emplace_back(std::move(branch.value()));
++          }
+         }
+         record_from=1;
+     };
+@@ -592,6 +611,20 @@
+           sampling_error="FrameSync recording failed: "+sideband.error;
+         }
+       }
++    } else if(!continuous_recording.empty()) {
++      for(std::size_t i=1;i<continuous_recording.size();++i) {
++        const auto drained=continuous_recording[i].stop(orbvi_sdk::SubscriptionStopMode::DrainAccepted);
++        if(drained.failed) {
++          std::lock_guard<std::mutex> lock(sampling_error_mutex);
++          if(sampling_error.empty())sampling_error="Recording consumer failed: "+(drained.error.empty()?"stream stopped":drained.error);
++        }
++      }
++      if(!lite)std::this_thread::sleep_for(std::chrono::milliseconds(100));
++      const auto sideband=continuous_recording[0].stop(orbvi_sdk::SubscriptionStopMode::DrainAccepted);
++      if(sideband.failed) {
++        std::lock_guard<std::mutex> lock(sampling_error_mutex);
++        if(sampling_error.empty())sampling_error="Recording consumer failed: "+(sideband.error.empty()?"stream stopped":sideband.error);
++      }
+     }
+     for(auto& subscription:vins_recording) {
+       const auto drained=subscription.stop(orbvi_sdk::SubscriptionStopMode::DrainAccepted);

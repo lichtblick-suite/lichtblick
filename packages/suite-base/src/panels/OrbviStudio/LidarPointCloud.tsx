@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 import {
   PointerEvent as ReactPointerEvent,
   ReactElement,
@@ -8,6 +11,7 @@ import {
   useState,
 } from "react";
 
+import { createCpuPointCloudRenderer } from "./cpuPointCloudRenderer";
 import { createPointCloudDrawScheduler } from "./pointCloudDrawScheduler";
 import { CloudChunk, PointCloudRenderer, createPointCloudRenderer } from "./pointCloudRenderer";
 import type { AccumulatedCloud } from "./registeredCloudAccumulator";
@@ -174,9 +178,10 @@ export function LidarPointCloud({
   resetVersion?: number;
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const lastPointer = useRef<[number, number] | undefined>();
   const [orbit, setOrbit] = useState(DEFAULT_ORBIT);
-  const [gpuError, setGpuError] = useState<string>();
+  const [mode, setMode] = useState<"gpu" | "cpu" | "failed">("gpu");
   // The accumulator already decoded each new scan. Never reparse its latest raw
   // message, rebuild a combined map, or scan historical positions while orbiting.
   const cloud = useMemo(
@@ -217,6 +222,9 @@ export function LidarPointCloud({
               ? "点云延迟"
               : "实时"));
 
+  const notice = mode === "failed"
+    ? "点云绘制失败，请清空点云或重新打开视图"
+    : accumulatedCloud?.notice ?? (state !== "实时" ? state : undefined);
   const drawState = useRef({ chunks, radius, viewRadius, orbit });
   drawState.current = { chunks, radius, viewRadius, orbit };
   const requestDraw = useRef<() => void>(() => undefined);
@@ -225,21 +233,40 @@ export function LidarPointCloud({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas == undefined) {
+    const cpuCanvas = cpuCanvasRef.current;
+    if (canvas == undefined || cpuCanvas == undefined) {
       return;
     }
     let renderer: PointCloudRenderer | undefined;
+    let usingCpu = false;
+    const schedule = () => {
+      scheduler.request();
+    };
+    const fallback = () => {
+      renderer?.dispose();
+      renderer = undefined;
+      if (!usingCpu) {
+        usingCpu = true;
+        try {
+          renderer = createCpuPointCloudRenderer(cpuCanvas);
+        } catch {
+          // Canvas allocation can fail under memory pressure.
+        }
+      }
+      setMode(renderer == undefined ? "failed" : "cpu");
+      if (renderer != undefined) {
+        schedule();
+      }
+    };
     const draw = () => {
       const current = drawState.current;
       try {
         renderer?.draw(current.chunks, current.orbit, current.radius, current.viewRadius);
         if (renderer?.needsRedraw() === true) {
-          scheduler.request();
+          schedule();
         }
-      } catch (error) {
-        renderer?.dispose();
-        renderer = undefined;
-        setGpuError(error instanceof Error ? error.message : "GPU 点云绘制失败");
+      } catch {
+        fallback();
       }
     };
     const scheduler = createPointCloudDrawScheduler(draw, {
@@ -248,22 +275,35 @@ export function LidarPointCloud({
         window.cancelAnimationFrame(handle);
       },
     });
-    const schedule = scheduler.request;
     const initialize = () => {
+      let gpu: PointCloudRenderer | undefined;
+      try {
+        gpu = createPointCloudRenderer(canvas);
+      } catch {
+        // A driver can also fail during capability detection.
+      }
+      if (gpu == undefined) {
+        if (!usingCpu || renderer == undefined) {
+          usingCpu = false;
+          fallback();
+        }
+        return;
+      }
       renderer?.dispose();
-      renderer = createPointCloudRenderer(canvas);
-      setGpuError(renderer == undefined ? "GPU 渲染不可用，请开启图形加速" : undefined);
+      renderer = gpu;
+      usingCpu = false;
+      setMode("gpu");
       schedule();
     };
     const lost = (event: Event) => {
       event.preventDefault();
-      setGpuError("GPU 连接中断，正在等待恢复");
+      if (!usingCpu) {
+        fallback();
+      }
     };
     requestDraw.current = schedule;
-    // An explicit clear is a safe time to retry an earlier GPU failure. Do not
-    // recreate the renderer on every incoming scan while memory is exhausted.
     retryRenderer.current = () => {
-      if (renderer == undefined) {
+      if (usingCpu) {
         initialize();
       }
     };
@@ -320,6 +360,7 @@ export function LidarPointCloud({
     <section className="image-section lidar-section" aria-label={title}>
       <div className="image-section__header">
         <h3>{title}</h3>
+        {mode === "cpu" && <span title="图形加速不可用，已自动切换">CPU 渲染</span>}
       </div>
       <div className="lidar-section__viewport">
         <canvas
@@ -345,6 +386,13 @@ export function LidarPointCloud({
           }}
           onWheel={onWheel}
         />
+        {/* A canvas which already owns WebGL cannot acquire a 2D context. */}
+        <canvas
+          ref={cpuCanvasRef}
+          className="lidar-section__cpu"
+          aria-hidden="true"
+          hidden={mode !== "cpu"}
+        />
         {colorMode === "reflectivity" && (
           <aside className="lidar-section__legend" aria-label="反射强度色标 0 到 255">
             <span className="lidar-section__legend-title">反射强度</span>
@@ -361,10 +409,9 @@ export function LidarPointCloud({
             </div>
           </aside>
         )}
-        {(gpuError ?? accumulatedCloud?.notice ?? (state !== "实时" ? state : undefined)) !=
-          undefined && (
+        {notice != undefined && (
           <div className="lidar-section__notice" role="status">
-            {gpuError ?? accumulatedCloud?.notice ?? state}
+            {notice}
           </div>
         )}
       </div>

@@ -133,6 +133,9 @@ interface Desktop {
 
   /** Notify the app that the language setting has been changed */
   updateLanguage(): void;
+
+  /** Open native file dialog to pick an offline Docker image archive (.tar / .tar.gz / .tar.zst) */
+  selectDockerImageArchive?: () => Promise<string | undefined>;
 }
 
 export type { Desktop, DesktopExtension, DesktopLayout, NativeMenuBridge, Storage, StorageContent };

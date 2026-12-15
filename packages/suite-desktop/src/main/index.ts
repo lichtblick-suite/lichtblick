@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from "electron";
 
 import Logger from "@lichtblick/log";
 import { AppSetting } from "@lichtblick/suite-base/src/AppSetting";
@@ -20,6 +20,7 @@ import { getFilesToOpen } from "./getFilesToOpen";
 import injectFilesToOpen from "./injectFilesToOpen";
 import installChromeExtensions from "./installChromeExtensions";
 import { orbviBridgeDeepLink, startOrbviAdapter } from "./orbviAdapter";
+import { DEFAULT_CALIBRATION_PORT, startOrbviCalibration } from "./orbviCalibration";
 import { parseCLIFlags } from "./parseCLIFlags";
 import {
   registerRosPackageProtocolHandlers,
@@ -235,6 +236,29 @@ export async function main(): Promise<void> {
     void updateLanguage();
   });
 
+  ipcMain.handle("selectDockerImageArchive", async (ev) => {
+    const browserWindow = BrowserWindow.fromWebContents(ev.sender) ?? undefined;
+    const options: Electron.OpenDialogOptions = {
+      title: "选择离线 Docker 镜像包",
+      properties: ["openFile"],
+      filters: [
+        {
+          name: "Docker 离线镜像包",
+          extensions: ["tar", "gz", "tgz", "bz2", "xz", "zst"],
+        },
+        { name: "所有文件", extensions: ["*"] },
+      ],
+    };
+    const result =
+      browserWindow != undefined
+        ? await dialog.showOpenDialog(browserWindow, options)
+        : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) {
+      return undefined;
+    }
+    return result.filePaths[0];
+  });
+
   // This method will be called when Electron has finished
   // initialization and is ready to create browser windows.
   // Some APIs can only be used after this event occurs.
@@ -253,6 +277,12 @@ export async function main(): Promise<void> {
         ? requestedPort
         : 18765;
     startOrbviAdapter({ useDemo, port });
+    const requestedCalibPort = Number(parsedCLIFlags["orbvi-calibration-port"]);
+    const calibrationPort =
+      Number.isInteger(requestedCalibPort) && requestedCalibPort > 0 && requestedCalibPort <= 65535
+        ? requestedCalibPort
+        : DEFAULT_CALIBRATION_PORT;
+    startOrbviCalibration({ port: calibrationPort });
     const initialLinks = [...deepLinks, ...openUrls];
     if (initialLinks.length === 0 && filesToOpen.length === 0) {
       initialLinks.push(orbviBridgeDeepLink(port));

@@ -42,3 +42,7 @@ blob-report/*
 # ORBVI native builds and package staging
 /native/orbvi-adapter/build*/
 /native/orbvi-adapter/stage/
+/native/orbvi-calibration/stage/
+/native/orbvi-calibration/build/
+__pycache__/
+*.py[cod]

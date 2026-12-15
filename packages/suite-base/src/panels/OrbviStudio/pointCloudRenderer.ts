@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 export type CloudChunk = {
   positions: Float32Array;
   colors: Uint8Array;
@@ -97,7 +100,7 @@ function allocated<T>(resource: T | null, message: string): T {
   return resource;
 }
 
-function gridGeometry(radius: number): { grid: CloudChunk; axes: CloudChunk } {
+export function gridGeometry(radius: number): { grid: CloudChunk; axes: CloudChunk } {
   const step = Math.max(1, Math.pow(10, Math.floor(Math.log10(radius / 3))));
   const extent = Math.ceil(radius / step) * step;
   const vertices: number[] = [];
@@ -157,6 +160,7 @@ export function createPointCloudRenderer(
     alpha: false,
     antialias: false,
     depth: true,
+    failIfMajorPerformanceCaveat: true,
     premultipliedAlpha: false,
   };
   let webgl2: WebGL2RenderingContext | null = null;
@@ -172,6 +176,13 @@ export function createPointCloudRenderer(
     return undefined;
   }
   if (gl == undefined || gl.isContextLost()) {
+    return undefined;
+  }
+  // Some Linux drivers expose software rasterizers even with the caveat flag.
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  if (info && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(
+    String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+  )) {
     return undefined;
   }
   const context = gl;

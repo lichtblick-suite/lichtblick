@@ -1,0 +1,63 @@
+{
+  "sdk": {
+    "library": "/opt/orbvi-calibration/lib/libhscalib_sdk_bridge.so",
+    "runtime_libraries": [],
+    "revision": "4vl-sdk-bridge"
+  },
+  "tools": {
+    "extract_b": {
+      "command": [
+        "/usr/bin/python3",
+        "scripts/fast_container.py",
+        "--image",
+        "sha256:REPLACE_WITH_FAST_IMAGE_ID",
+        "--mode",
+        "extract"
+      ],
+      "revision": "fast-calib2"
+    },
+    "solve_b": {
+      "command": [
+        "/usr/bin/python3",
+        "scripts/fast_container.py",
+        "--image",
+        "sha256:REPLACE_WITH_FAST_IMAGE_ID",
+        "--mode",
+        "solve"
+      ],
+      "revision": "fast-calib2"
+    },
+    "export_vins": {
+      "command": [
+        "/usr/bin/python3",
+        "scripts/kalibr_container.py",
+        "--image",
+        "sha256:REPLACE_WITH_KALIBR_IMAGE_ID",
+        "--mode",
+        "export"
+      ],
+      "revision": "kalibr-noetic"
+    },
+    "solve_vins": {
+      "command": [
+        "/usr/bin/python3",
+        "scripts/kalibr_container.py",
+        "--image",
+        "sha256:REPLACE_WITH_KALIBR_IMAGE_ID",
+        "--mode",
+        "solve"
+      ],
+      "revision": "kalibr-noetic"
+    }
+  },
+  "installation": {
+    "helper": "/opt/orbvi-calibration/bin/hscalib_calibration_install",
+    "format_dir": "/opt/orbvi-calibration/format",
+    "factory_imu": "/opt/orbvi-calibration/factory/lidar_imu.json"
+  },
+  "vins": {
+    "library": "/opt/orbvi-calibration/lib/libhscalib_vins.so",
+    "imu_yaml": "config/vins/icm42688.yaml",
+    "revision": "hscalib-vins-v1"
+  }
+}

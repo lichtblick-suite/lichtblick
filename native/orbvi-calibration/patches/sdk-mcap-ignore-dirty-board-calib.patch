@@ -1,0 +1,48 @@
+diff --git a/sdk/cpp/src/adapters/recording/mcap_recording.cpp b/sdk/cpp/src/adapters/recording/mcap_recording.cpp
+index e3f13a19..3447122b 100644
+--- a/sdk/cpp/src/adapters/recording/mcap_recording.cpp
++++ b/sdk/cpp/src/adapters/recording/mcap_recording.cpp
+@@ -3033,7 +3033,8 @@ Result<McapRecorder> McapRecorder::Open(
+     std::vector<detail::RecordingAttachment> attachments;
+     const auto attach = [&attachments](const std::string &name,
+                                        const std::string &media,
+-                                       const std::string &text) {
++                                       const std::string &text,
++                                       bool optional = false) -> bool {
+       auto scoped = text;
+       if (media == "application/json") {
+         auto semantic = Json::parse(text);
+@@ -3049,23 +3050,28 @@ Result<McapRecorder> McapRecorder::Open(
+       }
+       std::string reason;
+       if (!orbvi_sdk_core::localization_parameters::ContentWithinMetadataScope(
+-              scoped, "", &reason))
++              scoped, "", &reason)) {
++        if (optional)
++          return false;
+         throw std::invalid_argument(
+             "recording attachment contains deployment information: " + name +
+             ":" + reason);
++      }
+       attachments.push_back({name, media, {text.begin(), text.end()}});
++      return true;
+     };
+     const auto calibration = snapshots.find("calibration_json");
+-    if (calibration != snapshots.end() && !calibration->second.empty()) {
+-      attach("calibration/device_calibration.json", "application/json",
+-             calibration->second);
++    if (calibration != snapshots.end() && !calibration->second.empty() &&
++        attach("calibration/device_calibration.json", "application/json",
++               calibration->second, !localization.enabled)) {
+       impl->calibration = detail::DeviceCalibrationMessages(calibration->second,
+                                                             impl->started_ns);
+       if (lidar.enabled)
+         attach("calibration/lidar_calibration.json", "application/json",
+-               calibration->second);
++               calibration->second, !localization.enabled);
+       session.erase("calibration_json");
+     } else {
++      session.erase("calibration_json");
+       detail::DeclareFrame(impl->calibration.session, "imu");
+     }
+     if (lidar.enabled) {
