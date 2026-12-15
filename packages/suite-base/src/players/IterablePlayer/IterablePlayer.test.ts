@@ -1703,6 +1703,7 @@ describe("IterablePlayer", () => {
           name: "drive.mcap",
           sizeBytes: 1024,
           format: "MCAP",
+          metadata: [{ name: "metadata1", metadata: { key: "value" } }],
           startTime: { sec: 0, nsec: 0 },
           endTime: { sec: 1, nsec: 0 },
           status: "ready",

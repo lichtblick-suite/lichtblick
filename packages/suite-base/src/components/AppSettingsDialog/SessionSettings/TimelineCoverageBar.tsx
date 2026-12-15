@@ -5,6 +5,7 @@ import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import ZoomOutMapIcon from "@mui/icons-material/ZoomOutMap";
 import { alpha, Button, IconButton, TextField, Tooltip, Typography } from "@mui/material";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
@@ -22,9 +23,46 @@ const INDIVIDUAL_SEGMENT_THRESHOLD = 40;
 type TimelineCoverageBarProps = {
   coverage: TimelineCoverage;
   filesInZoom: readonly NormalizedSourceFile[];
+  selectedIds: ReadonlySet<string>;
   errorCountInZoom: number;
   zoom: TimelineZoomState;
 };
+
+function mergeSelectedSpans(
+  filesInZoom: readonly NormalizedSourceFile[],
+  selectedIds: ReadonlySet<string>,
+): CoverageSpan[] {
+  if (selectedIds.size === 0) {
+    return [];
+  }
+  const selected: NormalizedSourceFile[] = [];
+  for (const item of filesInZoom) {
+    if (selectedIds.has(item.file.id)) {
+      selected.push(item);
+    }
+  }
+  selected.sort((a, b) => a.normStart - b.normStart);
+
+  const spans: CoverageSpan[] = [];
+  for (const item of selected) {
+    const prev = spans.at(-1);
+    if (!prev || item.normStart > prev.end + 0.0005) {
+      spans.push({
+        start: item.normStart,
+        end: item.normEnd,
+        fileCount: 1,
+        label: `Selected: ${item.file.name}`,
+      });
+    } else {
+      if (item.normEnd > prev.end) {
+        prev.end = item.normEnd;
+      }
+      prev.fileCount += 1;
+      prev.label = `${prev.fileCount} selected files`;
+    }
+  }
+  return spans;
+}
 
 function renderMergedSpans(
   spans: readonly CoverageSpan[],
@@ -32,6 +70,7 @@ function renderMergedSpans(
   minWidthPercent: number,
   keyPrefix: string,
   projectSpan: TimelineZoomState["projectSpan"],
+  onSpanClick?: (span: CoverageSpan) => void,
 ): React.JSX.Element[] {
   const nodes: React.JSX.Element[] = [];
   for (const span of spans) {
@@ -39,15 +78,29 @@ function renderMergedSpans(
     if (!projected) {
       continue;
     }
+    const style = {
+      left: `${projected.left}%`,
+      width: `${Math.max(projected.width, minWidthPercent)}%`,
+    };
     nodes.push(
       <Tooltip key={`${keyPrefix}-${span.start}-${span.end}`} title={span.label}>
-        <div
-          className={className}
-          style={{
-            left: `${projected.left}%`,
-            width: `${Math.max(projected.width, minWidthPercent)}%`,
-          }}
-        />
+        {onSpanClick ? (
+          <button
+            type="button"
+            aria-label={span.label}
+            className={className}
+            style={{ ...style, border: "none", padding: 0 }}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSpanClick(span);
+            }}
+          />
+        ) : (
+          <div className={className} style={style} />
+        )}
       </Tooltip>,
     );
   }
@@ -55,11 +108,44 @@ function renderMergedSpans(
 }
 
 export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): React.JSX.Element {
-  const { coverage, filesInZoom, errorCountInZoom, zoom } = props;
+  const { coverage, filesInZoom, selectedIds, errorCountInZoom, zoom } = props;
   const { t } = useTranslation("appSettings");
   const { classes, cx, theme } = useStyles();
 
   const showIndividual = filesInZoom.length <= INDIVIDUAL_SEGMENT_THRESHOLD;
+  const hasSelection = selectedIds.size > 0;
+  const selectedMergedSpans = useMemo(
+    () => (showIndividual ? [] : mergeSelectedSpans(filesInZoom, selectedIds)),
+    [filesInZoom, selectedIds, showIndividual],
+  );
+
+  const visibleCoveredSpans = useMemo(() => {
+    if (!zoom.isZoomed) {
+      return coverage.coveredSpans;
+    }
+    const result: CoverageSpan[] = [];
+    for (const span of coverage.coveredSpans) {
+      if (span.end < zoom.zoomStart || span.start > zoom.zoomEnd) {
+        continue;
+      }
+      let count = 0;
+      for (const item of filesInZoom) {
+        if (
+          item.file.status !== "error" &&
+          item.normEnd >= span.start &&
+          item.normStart <= span.end
+        ) {
+          count += 1;
+        }
+      }
+      result.push({
+        ...span,
+        fileCount: count,
+        label: count === 1 ? "1 file in view" : `${count} contiguous files in view`,
+      });
+    }
+    return result;
+  }, [coverage.coveredSpans, filesInZoom, zoom.isZoomed, zoom.zoomEnd, zoom.zoomStart]);
 
   const summaryParts = [`${t("sessionTimelineCoverage")} · ${coverage.coveragePercent}%`];
   if (coverage.gapSpans.length > 0) {
@@ -204,20 +290,40 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
                 if (!projected) {
                   return undefined;
                 }
+                const isSelected = selectedIds.has(item.file.id);
+                const segClassName = cx(
+                  classes.timelineSegment,
+                  classes.timelineSegmentIndividual,
+                  {
+                    [classes.timelineSegmentError]: item.file.status === "error",
+                    [classes.timelineSegmentSelected]: hasSelection && isSelected,
+                    [classes.timelineSegmentDimmed]: hasSelection && !isSelected,
+                  },
+                );
+                const segStyle = {
+                  left: `${projected.left}%`,
+                  width: `${Math.max(projected.width, 1.5)}%`,
+                };
+                const tooltipTitle = `${item.file.name} (${item.startLabel} → ${item.endLabel})`;
                 return (
-                  <Tooltip
-                    key={item.file.id}
-                    title={`${item.file.name} (${item.startLabel} → ${item.endLabel})`}
-                  >
-                    <div
-                      className={cx(classes.timelineSegment, classes.timelineSegmentIndividual, {
-                        [classes.timelineSegmentError]: item.file.status === "error",
-                      })}
-                      style={{
-                        left: `${projected.left}%`,
-                        width: `${Math.max(projected.width, 1.5)}%`,
-                      }}
-                    />
+                  <Tooltip key={item.file.id} title={tooltipTitle}>
+                    {hasSelection && isSelected ? (
+                      <button
+                        type="button"
+                        aria-label={tooltipTitle}
+                        className={segClassName}
+                        style={{ ...segStyle, padding: 0 }}
+                        onPointerDown={(event) => {
+                          event.stopPropagation();
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          zoom.zoomToRange(item.normStart, item.normEnd);
+                        }}
+                      />
+                    ) : (
+                      <div className={segClassName} style={segStyle} />
+                    )}
                   </Tooltip>
                 );
               })}
@@ -232,12 +338,23 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
           ) : (
             <>
               {renderMergedSpans(
-                coverage.coveredSpans,
-                classes.timelineSegment,
+                visibleCoveredSpans,
+                cx(classes.timelineSegment, { [classes.timelineSegmentDimmed]: hasSelection }),
                 0.5,
                 "cov",
                 zoom.projectSpan,
               )}
+              {selectedMergedSpans.length > 0 &&
+                renderMergedSpans(
+                  selectedMergedSpans,
+                  cx(classes.timelineSegment, classes.timelineSegmentSelected),
+                  0.6,
+                  "sel",
+                  zoom.projectSpan,
+                  (span) => {
+                    zoom.zoomToRange(span.start, span.end);
+                  },
+                )}
               {renderMergedSpans(
                 coverage.overlapSpans,
                 classes.timelineSegmentOverlap,
@@ -282,7 +399,7 @@ export function TimelineCoverageBar(props: Readonly<TimelineCoverageBarProps>): 
             />
             {showIndividual
               ? `${t("sessionIndividualFiles")} (${filesInZoom.length})`
-              : `${t("sessionCovered")} (${coverage.coveredSpans.length})`}
+              : `${t("sessionCovered")} (${filesInZoom.length})`}
           </Typography>
           {coverage.gapSpans.length > 0 && (
             <Typography variant="caption" color="text.secondary">

@@ -648,7 +648,19 @@ export type TopicAliasFunction = (
   }>,
 ) => TopicAlias[];
 
-export type SessionSectionSlot = "summary" | "content" | "emptyState";
+export type SessionSectionSlot = "summary" | "content" | "emptyState" | "fileDetails";
+
+export type SessionSourceFileMcapInfo = {
+  readonly profile?: string;
+  readonly library?: string;
+  readonly messageCount?: number;
+  readonly topicCount: number;
+  readonly chunkCount: number;
+  readonly schemaCount: number;
+  readonly attachmentCount?: number;
+  readonly metadataCount?: number;
+  readonly compressions: readonly string[];
+};
 
 export type SessionSourceFile = {
   readonly id: string;
@@ -660,12 +672,16 @@ export type SessionSourceFile = {
   readonly format?: string;
   readonly status: "ready" | "loading" | "error";
   readonly errorMessage?: string;
+  readonly mcapInfo?: SessionSourceFileMcapInfo;
+  readonly metadata?: readonly Metadata[];
 };
 
 export type SessionExtensionContext = {
   readonly element: HTMLElement;
   readonly colorScheme: "dark" | "light";
   readonly sourceFiles: readonly SessionSourceFile[];
+  /** Populated when the section is mounted inside the `"fileDetails"` modal slot. */
+  readonly selectedFile?: SessionSourceFile;
   readonly startTime?: Time;
   readonly endTime?: Time;
   readonly profile?: string;

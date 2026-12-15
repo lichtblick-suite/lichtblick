@@ -10,6 +10,7 @@ import { Immutable, MessageEvent, Metadata } from "@lichtblick/suite";
 import {
   PlayerAlert,
   PlayerSourceFile,
+  PlayerSourceFileMcapInfo,
   Topic,
   TopicSelection,
   TopicStats,
@@ -42,6 +43,9 @@ export type Initialization = {
 
   /** Byte size of this source when known (e.g. local File.size or remote Content-Length). */
   sizeBytes?: number;
+
+  /** MCAP header and index summary stats for this source when available. */
+  mcapInfo?: PlayerSourceFileMcapInfo;
 };
 
 export type MessageIteratorArgs = {

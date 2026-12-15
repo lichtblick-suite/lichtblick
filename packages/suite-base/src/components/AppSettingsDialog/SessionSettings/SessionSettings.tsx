@@ -16,6 +16,7 @@ import Stack from "@lichtblick/suite-base/components/Stack";
 import { PlayerPresence, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 
 import { SessionExtensionSlot } from "./SessionExtensionSlot";
+import { SessionFileDetailsDialog } from "./SessionFileDetailsDialog";
 import { SessionFileList, StatusFilter } from "./SessionFileList";
 import { useStyles } from "./SessionSettings.style";
 import { SessionSummaryCard } from "./SessionSummaryCard";
@@ -59,10 +60,14 @@ export function SessionSettings(): React.JSX.Element {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [filterByZoom, setFilterByZoom] = useState(false);
+  const [inspectedFileId, setInspectedFileId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     setSearch("");
     setStatusFilter("all");
+    setFilterByZoom(false);
+    setInspectedFileId(undefined);
   }, [sourceFiles]);
 
   const sessionStartSec = startTime ? toSec(startTime) : 0;
@@ -71,6 +76,12 @@ export function SessionSettings(): React.JSX.Element {
 
   const zoom = useTimelineZoom(sessionStartSec, sessionEndSec, sourceFiles);
   const actions = useSessionActions(sourceFiles);
+
+  useEffect(() => {
+    if (!zoom.isZoomed) {
+      setFilterByZoom(false);
+    }
+  }, [zoom.isZoomed]);
 
   const coverage = useMemo(
     () => computeTimelineCoverage(sourceFiles, startTime, endTime),
@@ -102,11 +113,13 @@ export function SessionSettings(): React.JSX.Element {
     return result;
   }, [coverage.normalizedFiles, zoom.isZoomed, zoom.zoomStart, zoom.zoomEnd]);
 
+  const listBaseFiles = zoom.isZoomed && filterByZoom ? filesInZoom : coverage.normalizedFiles;
+
   const statusCounts = useMemo(() => {
     let ready = 0;
     let loading = 0;
     let error = 0;
-    for (const item of filesInZoom) {
+    for (const item of listBaseFiles) {
       if (item.file.status === "ready") {
         ready += 1;
       } else if (item.file.status === "loading") {
@@ -116,15 +129,15 @@ export function SessionSettings(): React.JSX.Element {
       }
     }
     return { ready, loading, error };
-  }, [filesInZoom]);
+  }, [listBaseFiles]);
 
   const filteredFiles = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (statusFilter === "all" && query.length === 0) {
-      return filesInZoom;
+      return listBaseFiles;
     }
     const result: NormalizedSourceFile[] = [];
-    for (const item of filesInZoom) {
+    for (const item of listBaseFiles) {
       if (statusFilter !== "all" && item.file.status !== statusFilter) {
         continue;
       }
@@ -138,9 +151,21 @@ export function SessionSettings(): React.JSX.Element {
       result.push(item);
     }
     return result;
-  }, [filesInZoom, search, statusFilter]);
+  }, [listBaseFiles, search, statusFilter]);
 
   const selection = useSessionFileSelection(filteredFiles, sourceFiles);
+
+  const inspectedItem = useMemo(() => {
+    if (inspectedFileId == undefined) {
+      return undefined;
+    }
+    for (const item of coverage.normalizedFiles) {
+      if (item.file.id === inspectedFileId) {
+        return item;
+      }
+    }
+    return undefined;
+  }, [coverage.normalizedFiles, inspectedFileId]);
 
   if (playerPresence === PlayerPresence.NOT_PRESENT) {
     return (
@@ -218,6 +243,7 @@ export function SessionSettings(): React.JSX.Element {
         <TimelineCoverageBar
           coverage={coverage}
           filesInZoom={filesInZoom}
+          selectedIds={selection.selectedIds}
           errorCountInZoom={statusCounts.error}
           zoom={zoom}
         />
@@ -229,6 +255,7 @@ export function SessionSettings(): React.JSX.Element {
           <SessionFileList
             totalFileCount={sourceFiles.length}
             filesInZoomCount={filesInZoom.length}
+            listBaseCount={listBaseFiles.length}
             filteredFiles={filteredFiles}
             statusCounts={statusCounts}
             search={search}
@@ -236,9 +263,37 @@ export function SessionSettings(): React.JSX.Element {
             statusFilter={statusFilter}
             onStatusFilterChange={setStatusFilter}
             isZoomed={zoom.isZoomed}
+            filterByZoom={filterByZoom}
+            onToggleFilterByZoom={() => {
+              setFilterByZoom((prev) => !prev);
+            }}
             fromInput={zoom.fromInput}
             toInput={zoom.toInput}
             onResetZoom={zoom.resetZoom}
+            onZoomToSelection={
+              sourceFiles.length > 1 && sessionSpanSec > 0
+                ? () => {
+                    let minStart = 1;
+                    let maxEnd = 0;
+                    for (const item of coverage.normalizedFiles) {
+                      if (selection.selectedIds.has(item.file.id)) {
+                        if (item.normStart < minStart) {
+                          minStart = item.normStart;
+                        }
+                        if (item.normEnd > maxEnd) {
+                          maxEnd = item.normEnd;
+                        }
+                      }
+                    }
+                    if (maxEnd > minStart) {
+                      zoom.zoomToRange(minStart, maxEnd);
+                    }
+                  }
+                : undefined
+            }
+            onInspectFile={(item) => {
+              setInspectedFileId(item.file.id);
+            }}
             selection={selection}
             actions={actions}
           />
@@ -252,6 +307,21 @@ export function SessionSettings(): React.JSX.Element {
         endTime={slotEndTime}
         profile={playerProfile}
         presence={playerPresence}
+      />
+
+      <SessionFileDetailsDialog
+        item={inspectedItem}
+        sourceFiles={sourceFiles}
+        startTime={startTime}
+        endTime={endTime}
+        profile={playerProfile}
+        presence={playerPresence}
+        onClose={() => {
+          setInspectedFileId(undefined);
+        }}
+        onOpenInNewTab={(fileId) => {
+          actions.openAsNewSession(new Set([fileId]));
+        }}
       />
     </Stack>
   );

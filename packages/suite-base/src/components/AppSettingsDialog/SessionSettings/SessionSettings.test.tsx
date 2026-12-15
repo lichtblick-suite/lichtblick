@@ -144,7 +144,8 @@ describe("<SessionSettings />", () => {
     fireEvent.change(endInput, { target: { value: "01:02:30" } });
     fireEvent.keyDown(endInput, { key: "Enter" });
 
-    // Then: explicit no-data range message appears
+    // Then: list stays unlocked by default, and toggling "In timeline range (0)" shows empty range message
+    fireEvent.click(screen.getByText("In timeline range (0)"));
     expect(screen.getByTestId("session-empty-range").textContent).toContain(
       "No data in range 01:01:30 → 01:02:30",
     );
@@ -335,8 +336,16 @@ describe("<SessionSettings />", () => {
     fireEvent.change(searchInput, { target: { value: "chunk_000" } });
     expect(screen.getByText("Showing 1 of 45")).toBeTruthy();
 
-    // Select & remove via per-row controls and bulk bar
+    // Open file details modal via native row button click
+    fireEvent.click(screen.getByText("chunk_000.mcap"));
+    expect(screen.getByTestId("session-file-details-dialog")).toBeTruthy();
+    fireEvent.click(screen.getAllByText("Close").at(-1)!);
+
+    // Select multiple contiguous files in >40-file merged mode, zoom to selection, then remove
     fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_000.mcap" }));
+    fireEvent.change(searchInput, { target: { value: "chunk_001" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select chunk_001.mcap" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom to selection" }));
     fireEvent.click(screen.getByText("Remove"));
     expect(selectSource).toHaveBeenCalled();
 

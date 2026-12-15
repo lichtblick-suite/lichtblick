@@ -88,7 +88,13 @@ function CopyButtonComponent(
 
   if (children == undefined) {
     return (
-      <Tooltip arrow title={copied ? "Copied" : "Copy to clipboard"}>
+      <Tooltip
+        arrow
+        disableInteractive
+        disableFocusListener
+        leaveDelay={0}
+        title={copied ? "Copied" : "Copy to clipboard"}
+      >
         <IconButton
           edge={edge}
           className={className}

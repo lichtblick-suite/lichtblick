@@ -46,12 +46,16 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
   public async initialize(): Promise<Initialization> {
     let startTime: bigint | undefined;
     let endTime: bigint | undefined;
+    const compressions = new Set<string>();
     for (const chunk of this.#reader.chunkIndexes) {
       if (startTime == undefined || chunk.messageStartTime < startTime) {
         startTime = chunk.messageStartTime;
       }
       if (endTime == undefined || chunk.messageEndTime > endTime) {
         endTime = chunk.messageEndTime;
+      }
+      if (chunk.compression.length > 0) {
+        compressions.add(chunk.compression);
       }
     }
 
@@ -137,6 +141,7 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
       metadataIterator = await metadataGenerator.next();
     }
 
+    const stats = this.#reader.statistics;
     return {
       start: this.#start,
       end: this.#end,
@@ -147,6 +152,17 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
       metadata,
       publishersByTopic,
       topicStats,
+      mcapInfo: {
+        profile: this.#reader.header.profile || undefined,
+        library: this.#reader.header.library || undefined,
+        messageCount: stats ? Number(stats.messageCount) : undefined,
+        topicCount: topicsByName.size,
+        chunkCount: stats ? stats.chunkCount : this.#reader.chunkIndexes.length,
+        schemaCount: this.#reader.schemasById.size,
+        attachmentCount: stats?.attachmentCount,
+        metadataCount: stats?.metadataCount ?? metadata.length,
+        compressions: [...compressions],
+      },
     };
   }
 

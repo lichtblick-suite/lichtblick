@@ -21,6 +21,7 @@ export type TimelineZoomState = {
   setToInput: (value: string) => void;
   applyTimeInputs: () => void;
   zoomByFactor: (factor: number) => void;
+  zoomToRange: (start: number, end: number) => void;
   resetZoom: () => void;
   projectSpan: (start: number, end: number) => { left: number; width: number } | undefined;
   handlePointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -208,6 +209,7 @@ export function useTimelineZoom(
     setToInput,
     applyTimeInputs,
     zoomByFactor,
+    zoomToRange: applyZoomRange,
     resetZoom,
     projectSpan,
     handlePointerDown,

@@ -114,6 +114,18 @@ export type PlayerURLState = Immutable<{
 
 export type PlayerSourceFileStatus = "ready" | "loading" | "error";
 
+export type PlayerSourceFileMcapInfo = {
+  readonly profile?: string;
+  readonly library?: string;
+  readonly messageCount?: number;
+  readonly topicCount: number;
+  readonly chunkCount: number;
+  readonly schemaCount: number;
+  readonly attachmentCount?: number;
+  readonly metadataCount?: number;
+  readonly compressions: readonly string[];
+};
+
 export type PlayerSourceFile = {
   id: string;
   name: string;
@@ -124,6 +136,8 @@ export type PlayerSourceFile = {
   format?: string;
   status: PlayerSourceFileStatus;
   errorMessage?: string;
+  mcapInfo?: PlayerSourceFileMcapInfo;
+  metadata?: readonly Metadata[];
 };
 
 export type PlayerState = {
