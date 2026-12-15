@@ -22,7 +22,6 @@ import { useTranslation } from "react-i18next";
 import { parseMessagePath } from "@lichtblick/message-path";
 import { add as addTimes, fromSec } from "@lichtblick/rostime";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
-import useMessagesByPath from "@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -36,11 +35,13 @@ import { useStateTransitionsStyles } from "@lichtblick/suite-base/panels/StateTr
 import {
   EMPTY_ITEMS_BY_PATH,
   EMPTY_PATHS,
+  EMPTY_STATE_TRANSITION_PATHS,
   EMPTY_TOPICS,
   STATE_TRANSITION_PLUGINS,
 } from "@lichtblick/suite-base/panels/StateTransitions/constants";
 import useChartScalesAndBounds from "@lichtblick/suite-base/panels/StateTransitions/hooks/useChartScalesAndBounds";
 import { useDecodedMessageRange } from "@lichtblick/suite-base/panels/StateTransitions/hooks/useDecodedMessageRange";
+import useLiveMessagesByPath from "@lichtblick/suite-base/panels/StateTransitions/hooks/useLiveMessagesByPath";
 import useMessagePathDropConfig from "@lichtblick/suite-base/panels/StateTransitions/hooks/useMessagePathDropConfig";
 import { usePanelSettings } from "@lichtblick/suite-base/panels/StateTransitions/hooks/usePanelSettings";
 import useStateTransitionsData from "@lichtblick/suite-base/panels/StateTransitions/hooks/useStateTransitionsData";
@@ -106,7 +107,10 @@ function StateTransitions(props: StateTransitionPanelProps) {
     [decodedMessages, pathStrings],
   );
 
-  const itemsByPath = useMessagesByPath(hasRangeData ? EMPTY_PATHS : pathStrings);
+  const itemsByPath = useLiveMessagesByPath(
+    hasRangeData ? EMPTY_STATE_TRANSITION_PATHS : paths,
+    config.xAxisRange,
+  );
 
   const { height, heightPerTopic } = useMemo(() => {
     const onlyTopicsHeight = paths.length * 64;

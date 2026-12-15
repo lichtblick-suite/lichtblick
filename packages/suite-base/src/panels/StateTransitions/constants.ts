@@ -10,6 +10,10 @@ import { fontMonospace } from "@lichtblick/theme";
 export const EMPTY_ITEMS_BY_PATH: MessageDataItemsByPath = {};
 export const EMPTY_TOPICS: string[] = [];
 export const EMPTY_PATHS: string[] = [];
+export const EMPTY_STATE_TRANSITION_PATHS: StateTransitionPath[] = [];
+
+// Upper bound of live messages kept per topic, same as the Plot panel's live datums per series.
+export const MAX_LIVE_MESSAGES_PER_TOPIC = 50_000;
 
 export const DEFAULT_STATE_TRANSITION_PATH: StateTransitionPath = Object.freeze({
   value: "",
