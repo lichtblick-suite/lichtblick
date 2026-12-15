@@ -3709,7 +3709,7 @@ __metadata:
     "@types/string-hash": "npm:1.1.3"
     "@types/text-metrics": "workspace:*"
     "@types/three": "npm:0.156.0"
-    "@types/tinycolor2": "npm:1.4.4"
+    "@types/tinycolor2": "npm:1.4.6"
     "@types/uuid": "npm:9.0.7"
     "@types/wicg-file-system-access": "npm:2023.10.7"
     "@uiw/react-textarea-code-editor": "npm:3.1.3"
@@ -3833,7 +3833,7 @@ __metadata:
     "@types/plist": "npm:^3.0.3"
     "@types/pngjs": "npm:^6.0.2"
     "@types/randomstring": "npm:1.3.0"
-    "@types/tinycolor2": "npm:1.4.4"
+    "@types/tinycolor2": "npm:1.4.6"
     "@types/utif": "npm:^3.0.6"
     "@xmldom/xmldom": "npm:0.9.12"
     async-mutex: "npm:0.5.0"
@@ -7058,10 +7058,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/tinycolor2@npm:1.4.4":
-  version: 1.4.4
-  resolution: "@types/tinycolor2@npm:1.4.4"
-  checksum: 10/5b9c43d19ca9f7c51c505a3f828de2d9d09fcbf1b3565fd62c7898f5a64b2a01476a599c7f2455a981ac497fcd15e9e948d4486f6fadcfac8da6461d2b9a1bb1
+"@types/tinycolor2@npm:1.4.6":
+  version: 1.4.6
+  resolution: "@types/tinycolor2@npm:1.4.6"
+  checksum: 10/a662fd177135d27779b7ccba39881a85167f969787c71c7bf51903d288a519ad5b9526e0a4af7bde6444df6b7abe88bae893d569c6d804108c03dfec9509bdf6
   languageName: node
   linkType: hard
 
