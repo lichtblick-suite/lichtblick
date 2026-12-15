@@ -154,7 +154,7 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
           onInspect(item);
         }}
       >
-        <Stack direction="row" alignItems="center" gap={1}>
+        <div className={classes.fileNameRow}>
           <div className={classes.fileName}>
             <TextMiddleTruncate text={file.name} />
           </div>
@@ -164,7 +164,7 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
             size="small"
             variant="outlined"
           />
-        </Stack>
+        </div>
 
         {file.location != undefined && (
           <div className={classes.fileLocation}>
@@ -172,16 +172,19 @@ function SessionFileRow(props: Readonly<SessionFileRowProps>): React.JSX.Element
           </div>
         )}
 
-        {file.status === "loading" && file.startTime == undefined ? (
+        {file.errorMessage != undefined ? (
+          <Typography
+            variant="caption"
+            color="error"
+            className={classes.fileError}
+            title={file.errorMessage}
+          >
+            {file.errorMessage}
+          </Typography>
+        ) : file.status === "loading" && file.startTime == undefined ? (
           <Skeleton variant="text" width={180} height={16} />
         ) : (
           <Typography className={classes.fileMeta}>{formatFileMetaLine(item)}</Typography>
-        )}
-
-        {file.errorMessage != undefined && (
-          <Typography variant="caption" color="error">
-            {file.errorMessage}
-          </Typography>
         )}
       </button>
 
