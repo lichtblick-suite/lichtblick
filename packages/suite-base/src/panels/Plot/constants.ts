@@ -3,7 +3,11 @@
 
 import { AnnotationOptions } from "chartjs-plugin-annotation";
 
-import { PlotConfig, PlotPath } from "@lichtblick/suite-base/panels/Plot/utils/config";
+import {
+  PlotConfig,
+  PlotPath,
+  PlotPlayheadPosition,
+} from "@lichtblick/suite-base/panels/Plot/utils/config";
 import { MathFunction } from "@lichtblick/suite-base/panels/Plot/utils/mathFunctions";
 
 export const MATH_FUNCTIONS: { [fn: string]: MathFunction } = {
@@ -27,6 +31,10 @@ export const MATH_FUNCTIONS: { [fn: string]: MathFunction } = {
 
 export const DEFAULT_SIDEBAR_DIMENSION = 240;
 
+export const DEFAULT_SLIDING_WINDOW_SECONDS = 10;
+
+export const DEFAULT_PLAYHEAD_POSITION: PlotPlayheadPosition = "right";
+
 export const DEFAULT_ANNOTATION: AnnotationOptions = {
   type: "line",
   display: true,
@@ -47,6 +55,7 @@ export const DEFAULT_PLOT_CONFIG: PlotConfig = {
   showPlotValuesInLegend: false,
   isSynced: true,
   xAxisVal: "timestamp",
+  timeWindowMode: "fixed",
   sidebarDimension: DEFAULT_SIDEBAR_DIMENSION,
   xAxisLabel: undefined,
   yAxisLabel: undefined,

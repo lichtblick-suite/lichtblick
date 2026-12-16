@@ -14,7 +14,11 @@ import { CurrentCustomDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot
 import { CustomDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot/builders/CustomDatasetsBuilder";
 import { IndexDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot/builders/IndexDatasetsBuilder";
 import { TimestampDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot/builders/TimestampDatasetsBuilder";
-import { PlotConfig, PlotPath } from "@lichtblick/suite-base/panels/Plot/utils/config";
+import {
+  PlotConfig,
+  PlotPath,
+  PlotPlayheadPosition,
+} from "@lichtblick/suite-base/panels/Plot/utils/config";
 import { DeltaMarker } from "@lichtblick/suite-base/panels/shared/types";
 import { Bounds1D } from "@lichtblick/suite-base/types/Bounds";
 import { SaveConfig } from "@lichtblick/suite-base/types/panels";
@@ -228,6 +232,11 @@ export type PlotCoordinatorEventTypes = {
 };
 
 export type ConfigBounds = { x: Partial<Bounds1D>; y: Partial<Bounds1D> };
+
+export type SlidingWindow = {
+  size: number;
+  playheadPosition: PlotPlayheadPosition;
+};
 
 export type HandleAction = {
   draft: PlotConfig;

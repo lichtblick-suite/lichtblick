@@ -8,7 +8,6 @@
 import { ErrorCircle16Filled } from "@fluentui/react-icons";
 import { CircularProgress, IconButton } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { makeStyles } from "tss-react/mui";
 
 import {
   MessagePipelineContext,
@@ -20,60 +19,11 @@ import WssErrorModal from "@lichtblick/suite-base/components/WssErrorModal";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 
+import { ICON_SIZE, useStyles } from "./DataSource.style";
 import { EndTimestamp } from "./EndTimestamp";
 
-const ICON_SIZE = 18;
-
-const useStyles = makeStyles<void, "adornmentError">()((theme, _params, _classes) => ({
-  sourceName: {
-    font: "inherit",
-    fontSize: theme.typography.body2.fontSize,
-    display: "flex",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    padding: theme.spacing(1.5),
-    paddingInlineEnd: theme.spacing(0.75),
-    whiteSpace: "nowrap",
-    minWidth: 0,
-  },
-  adornment: {
-    display: "flex",
-    flex: "none",
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
-    color: theme.palette.appBar.primary,
-    width: ICON_SIZE,
-    height: ICON_SIZE,
-  },
-  adornmentError: {
-    color: theme.palette.error.main,
-  },
-  spinner: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: 0,
-    bottom: 0,
-    margin: "auto",
-  },
-  textTruncate: {
-    maxWidth: "30vw",
-    overflow: "hidden",
-  },
-  iconButton: {
-    padding: 0,
-    position: "relative",
-    zIndex: 1,
-    fontSize: ICON_SIZE - 2,
-
-    "svg:not(.MuiSvgIcon-root)": {
-      fontSize: "1rem",
-    },
-  },
-}));
-
 const selectPlayerName = (ctx: MessagePipelineContext) => ctx.playerState.name;
+const selectPlayerFileCount = (ctx: MessagePipelineContext) => ctx.playerState.fileCount;
 const selectPlayerPresence = (ctx: MessagePipelineContext) => ctx.playerState.presence;
 const selectPlayerAlerts = (ctx: MessagePipelineContext) => ctx.playerState.alerts;
 const selectSeek = (ctx: MessagePipelineContext) => ctx.seekPlayback;
@@ -83,6 +33,7 @@ export function DataSource(): React.JSX.Element {
   const { classes, cx } = useStyles();
 
   const playerName = useMessagePipeline(selectPlayerName);
+  const playerFileCount = useMessagePipeline(selectPlayerFileCount);
   const playerPresence = useMessagePipeline(selectPlayerPresence);
   const playerAlerts = useMessagePipeline(selectPlayerAlerts) ?? [];
   const seek = useMessagePipeline(selectSeek);
@@ -113,6 +64,11 @@ export function DataSource(): React.JSX.Element {
           <div className={classes.textTruncate}>
             <TextMiddleTruncate text={playerDisplayName ?? `<${t("unknown")}>`} />
           </div>
+          {playerFileCount != undefined && playerFileCount > 1 && (
+            <span className={classes.fileCount} data-testid="app-bar-file-count">
+              {t("fileCount", { count: playerFileCount })}
+            </span>
+          )}
           {isLiveConnection && (
             <>
               <span>/</span>

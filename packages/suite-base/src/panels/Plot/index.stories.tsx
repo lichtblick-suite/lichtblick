@@ -68,6 +68,7 @@ const paths: PlotConfig["paths"] = [
 const exampleConfig: PlotConfig = {
   paths,
   xAxisVal: "timestamp",
+  timeWindowMode: "fixed",
   showLegend: true,
   isSynced: true,
   legendDisplay: "floating",
@@ -159,7 +160,12 @@ export const LineGraphWithXMinMax: StoryObj = {
 
 export const LineGraphWithXRange: StoryObj = {
   render: function Story() {
-    return <PlotWrapper config={{ ...exampleConfig, followingViewWidth: 3 }} includeSettings />;
+    return (
+      <PlotWrapper
+        config={{ ...exampleConfig, timeWindowMode: "sliding", followingViewWidth: 3 }}
+        includeSettings
+      />
+    );
   },
 
   parameters: {
@@ -167,6 +173,33 @@ export const LineGraphWithXRange: StoryObj = {
   },
 
   name: "line graph with x range",
+};
+
+export const LineGraphWithCenteredSlidingWindow: StoryObj = {
+  render: function Story() {
+    return (
+      <PlotWrapper
+        config={{
+          ...exampleConfig,
+          timeWindowMode: "sliding",
+          followingViewWidth: 3,
+          playheadPosition: "center",
+        }}
+        includeSettings
+      />
+    );
+  },
+
+  parameters: {
+    colorScheme: "light",
+  },
+
+  name: "line graph with centered sliding window",
+
+  play: async () => {
+    const xLabel = await screen.findByTestId("settings__nodeHeaderToggle__xAxis");
+    await userEvent.click(xLabel);
+  },
 };
 
 export const LineGraphWithSettings: StoryObj = {
