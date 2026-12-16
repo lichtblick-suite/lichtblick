@@ -65,7 +65,7 @@ export type RawRangeStoreOptions = {
   maxBytes: number | (() => number);
 } & RangeEntryOptions;
 
-type Pass = { iterator: AsyncIterator<RawResult>; slots: Set<Slot> };
+type Pass = { iterator: AsyncIterator<RawResult>; slots: Set<Slot>; abort: AbortController };
 type Slot = {
   entry: RangeEntry;
   changed: Condvar;
@@ -156,6 +156,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     clearTimeout(this.#maxWaitTimer);
     for (const pass of this.#passes) {
       pass.slots.clear();
+      pass.abort.abort();
       stopSourceIterator(pass.iterator);
     }
     for (const iterator of this.#fallbacks) {
@@ -270,6 +271,7 @@ export class RawRangeStore implements ISerializedIterableSource {
     } else if (entry.headEvicted() && this.#slots.get(entry.topic) === slot) {
       // Nobody needs the partial data, so the next request reads and keeps the topic again.
       this.#slots.delete(entry.topic);
+      this.#publishBytes();
     }
   }
 
@@ -323,10 +325,13 @@ export class RawRangeStore implements ISerializedIterableSource {
     const topic = slot.entry.topic;
     if (this.#slots.get(topic) === slot) {
       this.#slots.delete(topic);
+      this.#publishBytes();
     }
     this.#pending.delete(topic);
     const pass = slot.pass;
     if (pass != undefined && pass.slots.delete(slot) && pass.slots.size === 0) {
+      // Stops the worker cursor at its next message instead of after the pending batch.
+      pass.abort.abort();
       stopSourceIterator(pass.iterator);
     }
   }
@@ -352,17 +357,19 @@ export class RawRangeStore implements ISerializedIterableSource {
     if (this.#closed || slots.length === 0) {
       return;
     }
+    const abort = new AbortController();
     let iterator: AsyncIterator<RawResult>;
     try {
       iterator = this.#source.messageIterator({
         topics: new Map(slots.map(({ entry }) => [entry.topic, { topic: entry.topic }])),
         consumptionType: "full",
+        abort: abort.signal,
       });
     } catch (error: unknown) {
       this.#failSlots(slots, error);
       return;
     }
-    const pass: Pass = { iterator, slots: new Set(slots) };
+    const pass: Pass = { iterator, slots: new Set(slots), abort };
     for (const slot of slots) {
       slot.pass = pass;
     }
@@ -410,6 +417,11 @@ export class RawRangeStore implements ISerializedIterableSource {
       if (!state.ended) {
         stopSourceIterator(pass.iterator);
       }
+      // Otherwise a topic dropped later stays reachable through the topics it shared the pass with.
+      for (const slot of pass.slots) {
+        slot.pass = undefined;
+      }
+      pass.slots.clear();
     }
   }
 

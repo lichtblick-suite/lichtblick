@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+
 import { compare } from "@lichtblick/rostime";
 import { Immutable } from "@lichtblick/suite";
 import RawResultBuilder from "@lichtblick/suite-base/testing/builders/RawResultBuilder";
@@ -184,7 +187,7 @@ describe("RawRangeStore", () => {
   it("should stop the pass when the last reader of a loading topic leaves", async () => {
     // Given
     const endless = Array.from({ length: 100_000 }, (_, sec) => message("/a", sec));
-    const { source, returned } = createSource(endless);
+    const { source, messageIterator, returned } = createSource(endless);
     const store = new RawRangeStore(source, FAST);
     const reader = fullRead(store, "/a");
     await reader.next();
@@ -194,6 +197,7 @@ describe("RawRangeStore", () => {
 
     // Then
     expect(returned).toHaveBeenCalled();
+    expect(messageIterator.mock.calls[0]![0].abort?.aborted).toBe(true);
   });
 
   it("should not let a reader that stops pulling block the others", async () => {
@@ -408,6 +412,7 @@ describe("RawRangeStore", () => {
 
     // Then
     expect(returned).toHaveBeenCalled();
+    expect(messageIterator.mock.calls[0]![0].abort?.aborted).toBe(true);
     expect(await reader.next()).toEqual({ done: true, value: undefined });
     expect(late).toEqual([]);
     expect(messageIterator).toHaveBeenCalledTimes(1);
@@ -416,11 +421,11 @@ describe("RawRangeStore", () => {
   describe("budget", () => {
     // One message per chunk, so every message seals a chunk and the budget is checked.
     const SMALL = { ...FAST, targetChunkMessages: 1, targetChunkBytes: 1000 };
-    const big = (topic: string, sec: number) =>
+    const big = (topic: string, sec: number, fill = sec) =>
       RawResultBuilder.message({
         topic,
         receiveTime: { sec, nsec: 0 },
-        message: new Uint8Array(1000).fill(sec),
+        message: new Uint8Array(1000).fill(fill),
       });
     const sixOnA = [1, 2, 3, 4, 5, 6].map((sec) => big("/a", sec));
 
@@ -522,8 +527,10 @@ describe("RawRangeStore", () => {
     });
 
     it("should let a reader whose next chunk was dropped continue with its own read", async () => {
-      // Given: several messages share the time where the reader stops
-      const sameTimeTies = [1, 2, 3, 3, 3, 4, 5, 6, 7, 8].map((sec) => big("/a", sec));
+      // Given: several messages with different bytes share the time where the reader stops
+      const sameTimeTies = [1, 2, 3, 3, 3, 4, 5, 6, 7, 8].map((sec, index) =>
+        big("/a", sec, index),
+      );
       const { source, messageIterator } = createSource(sameTimeTies);
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
@@ -714,6 +721,31 @@ describe("RawRangeStore", () => {
       expect(again).toEqual(sixOnA);
       expect(messageIterator.mock.calls).toHaveLength(callsBefore + 1);
     });
+
+    it("should release a dropped topic that shared a finished pass with a kept one", async () => {
+      // Given: /a and /b loaded in one pass, and weak handles on their entries
+      setFlagsFromString("--expose-gc");
+      const gc = runInNewContext("gc") as () => void;
+      let budget = 20_000;
+      const both = [big("/a", 1), big("/a", 2), big("/b", 1), big("/b", 2)];
+      const store = new RawRangeStore(createSource(both).source, {
+        ...SMALL,
+        maxBytes: () => budget,
+      });
+      const spy = jest.spyOn(RangeEntry.prototype, "finish");
+      await Promise.all([collect(fullRead(store, "/a")), collect(fullRead(store, "/b"))]);
+      const entries = spy.mock.contexts.map((entry) => new WeakRef(entry as RangeEntry));
+      spy.mockRestore();
+
+      // When: the budget only fits one topic, so the least recently used /a is dropped
+      budget = 2500;
+      store.trim();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      gc();
+
+      // Then
+      expect(entries.map((ref) => ref.deref()?.topic)).toEqual([undefined, "/b"]);
+    });
   });
 
   describe("telemetry", () => {
@@ -809,6 +841,33 @@ describe("RawRangeStore", () => {
 
       // Then
       expect(publishAndCollect(sink).get(RANGE_STORE_METRICS.bytes)?.value).toBe(0);
+    });
+
+    it("should gauge the kept bytes again when the last reader of a loading topic leaves", async () => {
+      // Given: /a has stored chunks, and /b keeps the pass open while it waits
+      const sink = installTestTelemetrySink();
+      const { source, messageIterator } = createSource([]);
+      messageIterator.mockImplementationOnce(() =>
+        (async function* (): AsyncGenerator<RawResult> {
+          yield big("/a", 1);
+          yield big("/a", 2);
+          await new Promise(() => {});
+        })(),
+      );
+      const store = new RawRangeStore(source, { ...FAST, targetChunkMessages: 1 });
+      void fullRead(store, "/b").next();
+      const a = fullRead(store, "/a");
+      await a.next();
+      await a.next();
+      expect(publishAndCollect(sink).get(RANGE_STORE_METRICS.bytes)?.value).toBeGreaterThan(0);
+
+      // When
+      await a.return!();
+
+      // Then
+      expect(publishAndCollect(sink).get(RANGE_STORE_METRICS.bytes)?.value).toBe(0);
+      expect(messageIterator.mock.calls[0]![0].abort?.aborted).toBe(false);
+      store.close();
     });
 
     it("should record nothing when telemetry is disabled", async () => {
