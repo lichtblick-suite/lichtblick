@@ -16,7 +16,7 @@ import {
 import { DEFAULT_OPTIONS, stopSourceIterator } from "../SharedRangeReader";
 import { RANGE_STORE_METRICS } from "../constants";
 import { RangeEntry } from "./RangeEntry";
-import { DEFAULT_MAX_STORE_BYTES, STORE_SLICE_MS } from "./constants";
+import { DEFAULT_CHUNK_TARGET_BYTES, DEFAULT_MAX_STORE_BYTES, STORE_SLICE_MS } from "./constants";
 import { ChunkPosition, RangeEntryOptions, RawResult } from "./types";
 
 type EvictionReason = "idleTopic" | "readChunk" | "unreadChunk";
@@ -139,17 +139,14 @@ export class RawRangeStore implements ISerializedIterableSource {
     ) {
       return this.#source.messageIterator(args);
     }
-    if (this.#closed) {
-      return (async function* () {})();
-    }
-    // A partly dropped entry can't serve a read from the start.
-    if (this.#slots.get(topic)?.entry.headEvicted() === true) {
-      countTelemetry(RANGE_STORE_METRICS.passthrough);
-      return this.#source.messageIterator(args);
-    }
-    countTelemetry(this.#slots.has(topic) ? RANGE_STORE_METRICS.hits : RANGE_STORE_METRICS.misses);
-    // Taking the entry now lets topics requested together share a pass.
-    return this.#read(this.#slotFor(topic), args.abort);
+    // Nothing is registered until the first next(): an iterator returned before it starts never
+    // reaches the store's cleanup.
+    return this.#read(topic, args);
+  }
+
+  /** Re-applies the budget, e.g. after another cache grew. */
+  public trim(): void {
+    this.#enforceBudget();
   }
 
   /** Stops all passes and ends every reader. Later shared requests end without reading. */
@@ -188,17 +185,27 @@ export class RawRangeStore implements ISerializedIterableSource {
     return slot;
   }
 
-  async *#read(requested: Slot, abort: AbortSignal | undefined): AsyncGenerator<RawResult> {
+  async *#read(topic: string, args: Immutable<MessageIteratorArgs>): AsyncGenerator<RawResult> {
     if (this.#closed) {
       return;
     }
-    const topic = requested.entry.topic;
-    // The entry may have been cancelled or dropped before this reader started.
-    const slot = this.#slots.get(topic) === requested ? requested : this.#slotFor(topic);
+    const existing = this.#slots.get(topic);
+    // A partly dropped entry can't serve a read from the start, and storing without room for one
+    // chunk only adds a delay.
+    const targetChunkBytes = this.#options.targetChunkBytes ?? DEFAULT_CHUNK_TARGET_BYTES;
+    if (
+      existing?.entry.headEvicted() === true ||
+      (existing == undefined && this.#maxBytes() < targetChunkBytes)
+    ) {
+      countTelemetry(RANGE_STORE_METRICS.passthrough);
+      yield* this.#source.messageIterator(args);
+      return;
+    }
+    countTelemetry(existing ? RANGE_STORE_METRICS.hits : RANGE_STORE_METRICS.misses);
     const checkpoint: Checkpoint = { sec: 0, nsec: 0, count: 0 };
-    const evicted = yield* this.#readEntry(slot, abort, checkpoint);
+    const evicted = yield* this.#readEntry(this.#slotFor(topic), args.abort, checkpoint);
     if (evicted) {
-      yield* this.#readAlone(topic, abort, checkpoint);
+      yield* this.#readAlone(topic, args.abort, checkpoint);
     }
   }
 
@@ -446,35 +453,36 @@ export class RawRangeStore implements ISerializedIterableSource {
    * continue with their own read.
    */
   #enforceBudget(): void {
-    const maxBytes =
-      typeof this.#options.maxBytes === "function"
-        ? Math.max(0, this.#options.maxBytes())
-        : (this.#options.maxBytes ?? DEFAULT_MAX_STORE_BYTES);
+    const maxBytes = this.#maxBytes();
     // shortcut: open chunks are only counted once sealed, so the store can exceed the budget by
     // up to one open chunk per loading topic; check on every append if that becomes too much.
-    let total = 0;
-    for (const slot of this.#slots.values()) {
-      total += slot.entry.byteSize();
-    }
+    let total = this.#totalBytes();
     if (total > maxBytes) {
       total = this.#evict(total, maxBytes);
     }
-    const telemetry = getTelemetry();
-    if (telemetry.isEnabled()) {
-      telemetry.gauge(RANGE_STORE_METRICS.bytes, total, "bytes", "pipeline");
-    }
+    this.#publishBytes(total);
   }
 
-  #publishBytes(): void {
-    const telemetry = getTelemetry();
-    if (!telemetry.isEnabled()) {
-      return;
-    }
+  #maxBytes(): number {
+    const { maxBytes } = this.#options;
+    return typeof maxBytes === "function"
+      ? Math.max(0, maxBytes())
+      : (maxBytes ?? DEFAULT_MAX_STORE_BYTES);
+  }
+
+  #totalBytes(): number {
     let total = 0;
     for (const slot of this.#slots.values()) {
       total += slot.entry.byteSize();
     }
-    telemetry.gauge(RANGE_STORE_METRICS.bytes, total, "bytes", "pipeline");
+    return total;
+  }
+
+  #publishBytes(total?: number): void {
+    const telemetry = getTelemetry();
+    if (telemetry.isEnabled()) {
+      telemetry.gauge(RANGE_STORE_METRICS.bytes, total ?? this.#totalBytes(), "bytes", "pipeline");
+    }
   }
 
   /** Drops data until the store fits `maxBytes`, and returns the new total. */

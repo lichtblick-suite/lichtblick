@@ -1399,6 +1399,8 @@ export class IterablePlayer implements Player {
   async #loadBlocks(blockLoader: BlockLoader) {
     await blockLoader.startLoading({
       progress: async (progress) => {
+        // The range store yields its budget to the block cache, so shrink it as blocks load.
+        this.#rawRangeStore?.trim();
         if (
           this.#telemetryPreload === "active" &&
           coversFullRange(progress.fullyLoadedFractionRanges)

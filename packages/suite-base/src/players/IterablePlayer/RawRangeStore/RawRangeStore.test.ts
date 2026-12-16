@@ -364,6 +364,20 @@ describe("RawRangeStore", () => {
     expect(messageIterator).toHaveBeenCalledTimes(2);
   });
 
+  it("should not start a read for an iterator returned before its first next()", async () => {
+    // Given
+    const { source, messageIterator } = createSource(stream);
+    const store = new RawRangeStore(source, FAST);
+    const reader = fullRead(store, "/a");
+
+    // When: the panel cancels before reading, e.g. it unmounts right away
+    await reader.return!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Then
+    expect(messageIterator).not.toHaveBeenCalled();
+  });
+
   it("should close the source read when storing a result fails", async () => {
     // Given
     const { source, returned } = createSource(stream);
@@ -401,7 +415,7 @@ describe("RawRangeStore", () => {
 
   describe("budget", () => {
     // One message per chunk, so every message seals a chunk and the budget is checked.
-    const SMALL = { ...FAST, targetChunkMessages: 1 };
+    const SMALL = { ...FAST, targetChunkMessages: 1, targetChunkBytes: 1000 };
     const big = (topic: string, sec: number) =>
       RawResultBuilder.message({
         topic,
@@ -456,8 +470,9 @@ describe("RawRangeStore", () => {
       const store = new RawRangeStore(source, { ...SMALL, maxBytes: 7500 });
       const b = fullRead(store, "/b");
       const a = fullRead(store, "/a");
-      const firstB = (await b.next()).value as RawResult;
-      const firstA = [await a.next(), await a.next(), await a.next()].map(
+      const [firstBResult, firstAResult] = await Promise.all([b.next(), a.next()]);
+      const firstB = firstBResult.value as RawResult;
+      const firstA = [firstAResult, await a.next(), await a.next()].map(
         (r) => r.value as RawResult,
       );
 
@@ -632,18 +647,18 @@ describe("RawRangeStore", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       // When
-      const lateIterator = fullRead(store, "/a");
-      const late = await collect(lateIterator);
+      const callsBefore = messageIterator.mock.calls.length;
+      const late = await collect(fullRead(store, "/a"));
 
-      // Then: the store handed out the source's own iterator
-      expect(messageIterator.mock.results.at(-1)!.value).toBe(lateIterator);
+      // Then: the late reader got its own source read
+      expect(messageIterator.mock.calls).toHaveLength(callsBefore + 1);
       expect(late).toEqual(sixOnA);
       await holder.return!();
     });
 
     it("should keep the topic again once nobody reads its partial entry", async () => {
       // Given
-      const { source, messageIterator } = createSource(sixOnA);
+      const { source } = createSource(sixOnA);
       const store = new RawRangeStore(source, { ...SMALL, maxBytes: 2500 });
       const holder = fullRead(store, "/a");
       await holder.next();
@@ -651,11 +666,53 @@ describe("RawRangeStore", () => {
 
       // When
       await holder.return!();
-      const next = fullRead(store, "/a");
+      const sink = installTestTelemetrySink();
+      const next = await collect(fullRead(store, "/a"));
 
-      // Then: the request is served by a new store entry, not passed through
-      expect(messageIterator.mock.results.map((result) => result.value)).not.toContain(next);
-      expect(await collect(next)).toEqual(sixOnA);
+      // Then: the request was served by a new store entry, not passed straight through
+      const samples = publishAndCollect(sink);
+      setTelemetrySink(undefined);
+      expect(next).toEqual(sixOnA);
+      expect(samples.get(RANGE_STORE_METRICS.passthrough)).toBeUndefined();
+      expect(samples.get(RANGE_STORE_METRICS.misses)?.value).toBe(1);
+    });
+
+    it("should read straight from the source when not even one chunk fits the budget", async () => {
+      // Given
+      const { source, messageIterator } = createSource(stream);
+      const store = new RawRangeStore(source, { ...FAST, maxBytes: () => 0 });
+
+      // When
+      const [a, b] = await Promise.all([
+        collect(fullRead(store, "/a")),
+        collect(fullRead(store, "/b")),
+      ]);
+
+      // Then: no shared pass, each reader read on its own
+      expect(a).toEqual(only(stream, "/a"));
+      expect(b).toEqual(only(stream, "/b"));
+      expect(messageIterator.mock.calls.map(([args]) => [...args.topics.keys()])).toEqual([
+        ["/a"],
+        ["/b"],
+      ]);
+    });
+
+    it("should drop idle topics when trimmed after the budget shrank", async () => {
+      // Given
+      let budget = 20_000;
+      const { source, messageIterator } = createSource(sixOnA);
+      const store = new RawRangeStore(source, { ...SMALL, maxBytes: () => budget });
+      await collect(fullRead(store, "/a"));
+      const callsBefore = messageIterator.mock.calls.length;
+
+      // When
+      budget = 0;
+      store.trim();
+      const again = await collect(fullRead(store, "/a"));
+
+      // Then: the topic was dropped, so it is read from the source again
+      expect(again).toEqual(sixOnA);
+      expect(messageIterator.mock.calls).toHaveLength(callsBefore + 1);
     });
   });
 
@@ -716,6 +773,7 @@ describe("RawRangeStore", () => {
       const store = new RawRangeStore(createSource(six).source, {
         ...FAST,
         targetChunkMessages: 1,
+        targetChunkBytes: 1000,
         maxBytes: 2500,
       });
       const reader = fullRead(store, "/a");
