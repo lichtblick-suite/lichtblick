@@ -77,6 +77,13 @@ export class RangeEntry {
     this.#error = error;
   }
 
+  /** Stops loading without claiming the data is complete; readers continue with their own read. */
+  public abandon(): void {
+    if (this.#status === "loading") {
+      this.#status = "abandoned";
+    }
+  }
+
   public status(): EntryStatus {
     return this.#status;
   }

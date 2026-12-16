@@ -248,6 +248,33 @@ describe("RawRangeStore", () => {
     expect(messageIterator).toHaveBeenCalledWith({ ...args, ...extra });
   });
 
+  it("should send readers to their own read when the pass ends right after an alert", async () => {
+    // Given: the shared pass stops after an alert, like a ROS 1 bag with a bad connection
+    const full = [message("/a", 1), message("/b", 1), message("/a", 2), message("/b", 2)];
+    const { source, messageIterator } = createSource(full);
+    messageIterator.mockImplementationOnce(() =>
+      (async function* (): AsyncGenerator<RawResult> {
+        yield full[0]!;
+        yield full[1]!;
+        yield RawResultBuilder.alert();
+      })(),
+    );
+    const store = new RawRangeStore(source, FAST);
+
+    // When
+    const [a, b] = await Promise.all([
+      collect(fullRead(store, "/a")),
+      collect(fullRead(store, "/b")),
+    ]);
+    const callsBefore = messageIterator.mock.calls.length;
+    await collect(fullRead(store, "/a"));
+
+    // Then: every topic got its full history, and the partial data was not kept
+    expect(a).toEqual(only(full, "/a"));
+    expect(b).toEqual(only(full, "/b"));
+    expect(messageIterator.mock.calls).toHaveLength(callsBefore + 1);
+  });
+
   it("should pass multi-topic reads straight to the source", async () => {
     // Given
     const { source, messageIterator } = createSource(stream);

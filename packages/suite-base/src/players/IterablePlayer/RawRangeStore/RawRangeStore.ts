@@ -237,6 +237,9 @@ export class RawRangeStore implements ISerializedIterableSource {
           if (entry.status() === "complete") {
             return false;
           }
+          if (entry.status() === "abandoned") {
+            return true;
+          }
           if (entry.status() === "failed") {
             throw entry.error();
           }
@@ -380,7 +383,7 @@ export class RawRangeStore implements ISerializedIterableSource {
   }
 
   async #runPass(pass: Pass): Promise<void> {
-    const state = { ended: false, first: true };
+    const state = { ended: false, first: true, lastWasAlert: false };
     const paced: AsyncIterable<RawResult> = {
       [Symbol.asyncIterator]: () => ({
         next: async () => {
@@ -404,7 +407,13 @@ export class RawRangeStore implements ISerializedIterableSource {
         if (pass.slots.size === 0) {
           break;
         }
+        state.lastWasAlert = result.type === "alert";
         this.#store(pass, result);
+      }
+      if (state.lastWasAlert) {
+        // A source can stop for every topic after an alert on one (a ROS 1 bag does for a
+        // connection without a datatype), so the data may be incomplete.
+        this.#abandonSlots(pass.slots);
       }
       for (const slot of pass.slots) {
         slot.entry.finish();
@@ -451,6 +460,18 @@ export class RawRangeStore implements ISerializedIterableSource {
     for (const slot of slots) {
       slot.entry.fail(error);
       // A failed entry is not kept, so the next request reads again.
+      if (this.#slots.get(slot.entry.topic) === slot) {
+        this.#slots.delete(slot.entry.topic);
+      }
+      slot.changed.notifyAll();
+    }
+    this.#publishBytes();
+  }
+
+  /** Drops the entries without caching them; their readers continue with their own read. */
+  #abandonSlots(slots: Iterable<Slot>): void {
+    for (const slot of slots) {
+      slot.entry.abandon();
       if (this.#slots.get(slot.entry.topic) === slot) {
         this.#slots.delete(slot.entry.topic);
       }

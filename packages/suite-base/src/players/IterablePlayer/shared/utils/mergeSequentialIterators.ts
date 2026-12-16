@@ -113,13 +113,14 @@ export async function* mergeSequentialIterators<T extends IteratorResult>(
     }
 
     while (!heap.isEmpty()) {
-      // Activate pending sources that start no later than the next result before taking it: one of
-      // them may hold an earlier message.
+      // Activate pending sources that start no later than the next timed result before taking it:
+      // one of them may hold an earlier message. Untimed results (alerts) go out as they come.
       const nextTime = getTime(heap.peek()!.value);
       const pending = sourcesWithTime[nextSourceIndex];
       if (
         pending != undefined &&
-        (nextTime == undefined || compare(pending.startTime, nextTime) <= 0)
+        nextTime != undefined &&
+        compare(pending.startTime, nextTime) <= 0
       ) {
         await activateNextSource();
         continue;

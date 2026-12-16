@@ -5,7 +5,7 @@ import { IteratorResult } from "../IIterableSource";
 
 export type RawResult = Readonly<IteratorResult<Uint8Array>>;
 
-export type EntryStatus = "loading" | "complete" | "failed";
+export type EntryStatus = "loading" | "complete" | "failed" | "abandoned";
 
 /** Where a reader is in a {@link RangeEntry}: a chunk index and a result position within it. */
 export type ChunkPosition = { chunk: number; item: number };

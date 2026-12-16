@@ -775,6 +775,29 @@ describe("mergeSequentialIterators", () => {
       expect(results.map((result) => timeOf(result)?.nsec)).toEqual([100, 900]);
     });
 
+    it("should yield an alert before starting a source whose message would overtake it", async () => {
+      // Given: the active source's next result is an alert, followed by an earlier message than
+      // the pending source's first one
+      const alert: IteratorResult<Uint8Array> = {
+        type: "alert",
+        connectionId: 1,
+        alert: { severity: "warn", message: "test alert" },
+      };
+      const first = makeMockSource({ sec: 0, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        alert,
+        makeMessageEvent("topic", 5),
+      ]);
+      const second = makeMockSource({ sec: 3, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        makeMessageEvent("topic", 7),
+      ]);
+
+      // When
+      const results = await collectMerged([first, second]);
+
+      // Then
+      expect(results.map((result) => timeOf(result)?.sec ?? result.type)).toEqual(["alert", 5, 7]);
+    });
+
     it("should break ties by source position on every read, also when starting at that time", async () => {
       // Given: both files have a message at the same time
       const later = makeMockSource({ sec: 0, nsec: 0 }, { sec: 2, nsec: 0 }, [
