@@ -214,7 +214,7 @@ describe("RawRangeStore", () => {
     expect(b).toEqual(only(stream, "/b"));
   });
 
-  it("should give alerts and stamps to every topic of the pass", async () => {
+  it("should not keep alerts and stamps", async () => {
     // Given
     const alert = RawResultBuilder.alert();
     const stamp = RawResultBuilder.stamp(9);
@@ -228,8 +228,8 @@ describe("RawRangeStore", () => {
     ]);
 
     // Then
-    expect(a).toEqual([alert, ...only(stream, "/a"), stamp]);
-    expect(b).toEqual([alert, ...only(stream, "/b"), stamp]);
+    expect(a).toEqual(only(stream, "/a"));
+    expect(b).toEqual(only(stream, "/b"));
   });
 
   it.each([

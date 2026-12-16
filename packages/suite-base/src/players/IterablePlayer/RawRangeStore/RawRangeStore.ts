@@ -295,7 +295,8 @@ export class RawRangeStore implements ISerializedIterableSource {
     });
     this.#fallbacks.add(iterator);
     // shortcut: skips already delivered same-time messages by count, which relies on the source
-    // returning them in the same order on every read (true for MCAP); track identity if that changes.
+    // returning them in the same order on every read (true for MCAP and for multi-file merges);
+    // track identity if that changes.
     let skip = checkpoint.count;
     try {
       for (;;) {
@@ -425,13 +426,12 @@ export class RawRangeStore implements ISerializedIterableSource {
     }
   }
 
-  /** Adds a message to its topic's entry, and alerts and stamps to every entry of the pass. */
+  /**
+   * Adds a message to its topic's entry. Alerts and stamps are not kept: range readers only use
+   * messages, and a source can send one alert per message.
+   */
   #store(pass: Pass, result: RawResult): void {
     if (result.type !== "message-event") {
-      for (const slot of pass.slots) {
-        slot.entry.append(result);
-        slot.changed.notifyAll();
-      }
       return;
     }
     // Each entry only gets its own topic's messages: a chunk labels all of them with one topic.

@@ -3,7 +3,7 @@
 
 import { Heap } from "heap-js";
 
-import { compare, toMillis } from "@lichtblick/rostime";
+import { compare, Time } from "@lichtblick/rostime";
 import {
   IIterableSource,
   IteratorResult,
@@ -17,6 +17,8 @@ import {
 /**
  * Lazily merges sources in start-time order, activating each iterator only when playback reaches
  * that source's time range. This avoids starting remote reads for every file at once.
+ * Results come out in time order, ties broken by the source's position in `sources`, so every
+ * read of the same range returns them in the same order.
  */
 export async function* mergeSequentialIterators<T extends IteratorResult>(
   sources: IIterableSource[],
@@ -39,9 +41,8 @@ export async function* mergeSequentialIterators<T extends IteratorResult>(
 
   sourcesWithTime.sort((a, b) => compare(a.startTime, b.startTime));
 
-  const heap = new Heap<SequentialIteratorMergeOptions<T>>(
-    (a, b) => getTime(a.value) - getTime(b.value),
-  );
+  const sourceOrder = new Map(sources.map((source, index) => [source, index]));
+  const heap = new Heap<SequentialIteratorMergeOptions<T>>(compareNodes);
 
   // Tracks every iterator that has been activated (messageIterator() called and not yet
   // exhausted). Unlike the heap, this includes the iterator whose value is currently being
@@ -55,7 +56,7 @@ export async function* mergeSequentialIterators<T extends IteratorResult>(
     activeIterators.add(iterator);
     const result = await iterator.next();
     if (!(result.done ?? false)) {
-      heap.push({ value: result.value as T, iterator });
+      heap.push({ value: result.value as T, iterator, order: sourceOrder.get(source)! });
     } else {
       // Exhausted immediately (empty source): nothing left to clean up.
       activeIterators.delete(iterator);
@@ -112,23 +113,24 @@ export async function* mergeSequentialIterators<T extends IteratorResult>(
     }
 
     while (!heap.isEmpty()) {
-      const node = heap.pop()!;
-      const currentTimeMs = getTime(node.value);
-
-      // Activate any pending sources whose startTime is <= the current message time.
-      while (nextSourceIndex < sourcesWithTime.length) {
-        const sourceInfo = sourcesWithTime[nextSourceIndex]!;
-        if (toMillis(sourceInfo.startTime) > currentTimeMs) {
-          break;
-        }
+      // Activate pending sources that start no later than the next result before taking it: one of
+      // them may hold an earlier message.
+      const nextTime = getTime(heap.peek()!.value);
+      const pending = sourcesWithTime[nextSourceIndex];
+      if (
+        pending != undefined &&
+        (nextTime == undefined || compare(pending.startTime, nextTime) <= 0)
+      ) {
         await activateNextSource();
+        continue;
       }
 
+      const node = heap.pop()!;
       yield node.value;
 
       const nextResult = await node.iterator.next();
       if (!(nextResult.done ?? false)) {
-        heap.push({ value: nextResult.value as T, iterator: node.iterator });
+        heap.push({ value: nextResult.value as T, iterator: node.iterator, order: node.order });
       } else {
         activeIterators.delete(node.iterator);
         if (heap.isEmpty() && nextSourceIndex < sourcesWithTime.length) {
@@ -150,12 +152,30 @@ export async function* mergeSequentialIterators<T extends IteratorResult>(
   }
 }
 
-function getTime(event: IteratorResult): number {
+function getTime(event: IteratorResult): Time | undefined {
   if (event.type === "message-event") {
-    return toMillis(event.msgEvent.receiveTime);
+    return event.msgEvent.receiveTime;
   }
   if (event.type === "stamp") {
-    return toMillis(event.stamp);
+    return event.stamp;
   }
-  return Number.MAX_SAFE_INTEGER;
+  return undefined;
+}
+
+/** By time with untimed results (alerts) last, then by source position. */
+function compareNodes<T extends IteratorResult>(
+  a: SequentialIteratorMergeOptions<T>,
+  b: SequentialIteratorMergeOptions<T>,
+): number {
+  const aTime = getTime(a.value);
+  const bTime = getTime(b.value);
+  if (aTime != undefined && bTime != undefined) {
+    const byTime = compare(aTime, bTime);
+    if (byTime !== 0) {
+      return byTime;
+    }
+  } else if (aTime != undefined || bTime != undefined) {
+    return aTime == undefined ? 1 : -1;
+  }
+  return a.order - b.order;
 }
