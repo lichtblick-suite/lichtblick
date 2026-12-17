@@ -41,12 +41,17 @@ import {
   TopicStats,
   TopicWithSchemaName,
 } from "@lichtblick/suite-base/players/types";
+import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { bagConnectionsToDatatypes } from "@lichtblick/suite-base/util/bagConnectionsHelper";
 
 const log = Log.getLogger(__dirname);
 
-const CAPABILITIES = [PLAYER_CAPABILITIES.advertise, PLAYER_CAPABILITIES.callServices];
+const CAPABILITIES = [
+  PLAYER_CAPABILITIES.advertise,
+  PLAYER_CAPABILITIES.callServices,
+  PLAYER_CAPABILITIES.pauseLive,
+];
 
 type RosNodeDetails = Record<
   "subscriptions" | "publications" | "services",
@@ -103,6 +108,7 @@ export default class RosbridgePlayer implements Player {
   } = {};
   #start?: Time; // The time at which we started playing.
   #clockTime?: Time; // The most recent published `/clock` time, if available
+  #livePause = new LivePause();
   // active subscriptions
   #topicSubscriptions = new Map<string, roslib.Topic>();
   #requestedSubscriptions: SubscribePayload[] = []; // Requested subscriptions by setSubscriptions()
@@ -376,14 +382,14 @@ export default class RosbridgePlayer implements Player {
 
     // When connected
     // Time is always moving forward even if we don't get messages from the server.
-    if (this.#presence === PlayerPresence.PRESENT) {
+    if (this.#presence === PlayerPresence.PRESENT && !this.#livePause.isPaused()) {
       if (this.#emitTimer != undefined) {
         clearTimeout(this.#emitTimer);
       }
       this.#emitTimer = setTimeout(this.#emitState, 100);
     }
 
-    const currentTime = this.#getCurrentTime();
+    const currentTime = this.#livePause.currentTime(this.#getCurrentTime());
     const messages = this.#parsedMessages;
     this.#parsedMessages = [];
     return this.#listener({
@@ -405,7 +411,7 @@ export default class RosbridgePlayer implements Player {
         startTime: start,
         endTime: currentTime,
         currentTime,
-        isPlaying: true,
+        isPlaying: !this.#livePause.isPaused(),
         speed: 1,
         // We don't support seeking, so we need to set this to any fixed value. Just avoid 0 so
         // that we don't accidentally hit falsy checks.
@@ -478,7 +484,9 @@ export default class RosbridgePlayer implements Player {
 
       const alertId = `message:${topicName}`;
       topic.subscribe((message) => {
-        if (!this.#providerTopics) {
+        const isPaused = this.#livePause.isPaused();
+        // Messages received while paused are discarded, but /clock still keeps the clock current.
+        if (!this.#providerTopics || (isPaused && topicName !== "/clock")) {
           return;
         }
         try {
@@ -497,6 +505,9 @@ export default class RosbridgePlayer implements Player {
 
               this.#clockTime = time;
             }
+          }
+          if (isPaused) {
+            return;
           }
           const receiveTime = this.#getCurrentTime();
 
@@ -628,13 +639,17 @@ export default class RosbridgePlayer implements Player {
     });
   }
 
-  // Bunch of unsupported stuff. Just don't do anything for these.
   public startPlayback(): void {
-    // no-op
+    if (this.#livePause.resume()) {
+      this.#emitState();
+    }
   }
   public pausePlayback(): void {
-    // no-op
+    if (this.#livePause.pause()) {
+      this.#emitState();
+    }
   }
+  // Bunch of unsupported stuff. Just don't do anything for these.
   public seekPlayback(_time: Time): void {
     // no-op
   }

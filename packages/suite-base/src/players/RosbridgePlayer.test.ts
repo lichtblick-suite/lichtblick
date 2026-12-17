@@ -18,6 +18,7 @@ import { signal } from "@lichtblick/den/async";
 import { Time } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import RosbridgePlayer from "@lichtblick/suite-base/players/RosbridgePlayer";
+import { PlayerState } from "@lichtblick/suite-base/players/types";
 
 const headerMessage = ({
   seq,
@@ -41,6 +42,13 @@ const textMessage = ({ text }: { text: string }) => {
   const bytes = Buffer.alloc(4 + text.length);
   bytes.writeUInt32LE(text.length, 0);
   bytes.write(text, 4);
+  return { bytes };
+};
+
+const clockMessage = ({ clock }: { clock: Time }) => {
+  const bytes = Buffer.alloc(8);
+  bytes.writeUInt32LE(clock.sec, 0);
+  bytes.writeUInt32LE(clock.nsec, 4);
   return { bytes };
 };
 
@@ -111,6 +119,8 @@ class MockRosClient {
   }
 }
 
+const topicSubscribers = new Map<string, (message: unknown) => void>();
+
 class MockRosTopic {
   #name: string = "";
 
@@ -119,6 +129,7 @@ class MockRosTopic {
   }
 
   public subscribe(callback: (arg: unknown) => void) {
+    topicSubscribers.set(this.#name, callback);
     workerInstance.getMessagesByTopicName(this.#name).forEach(({ message }) => {
       callback(message);
     });
@@ -262,6 +273,85 @@ describe("RosbridgePlayer", () => {
         sig.resolve();
       });
       await sig;
+    });
+  });
+
+  describe("pause", () => {
+    const clock: Time = { sec: 1234, nsec: 5678 };
+
+    beforeEach(() => {
+      workerInstance.setup({
+        topics: ["/topic/B", "/clock"],
+        types: ["text", "rosgraph_msgs/Clock", "rosgraph_msgs/Log"],
+        typedefs: [`string text`, `time clock`],
+        messages: [
+          {
+            topic: "/topic/B",
+            receiveTime: { sec: 100, nsec: 0 },
+            message: textMessage({ text: "some text" }),
+          },
+        ],
+      });
+    });
+
+    const listenUntilActive = async (): Promise<PlayerState[]> => {
+      const states: PlayerState[] = [];
+      const sig = signal();
+      player.setListener(async (state) => {
+        states.push(state);
+        if (state.activeData) {
+          sig.resolve();
+        }
+      });
+      await sig;
+      return states;
+    };
+
+    const flushEmits = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    it("should report that playback is paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+
+      // When
+      player.pausePlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.isPlaying).toBe(false);
+    });
+
+    it("should discard messages received while paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+      player.pausePlayback();
+      const pausedStateIndex = states.length;
+
+      // When
+      player.setSubscriptions([{ topic: "/topic/B" }]);
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(
+        states.slice(pausedStateIndex).flatMap((state) => state.activeData?.messages ?? []),
+      ).toEqual([]);
+    });
+
+    it("should keep tracking the /clock time while paused", async () => {
+      // Given
+      const states = await listenUntilActive();
+      player.pausePlayback();
+
+      // When
+      topicSubscribers.get("/clock")?.(clockMessage({ clock }));
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.currentTime).toEqual(clock);
     });
   });
 });

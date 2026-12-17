@@ -1,0 +1,128 @@
+/** @jest-environment jsdom */
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import "@testing-library/jest-dom";
+
+import MockMessagePipelineProvider from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
+import { PlayerPresence } from "@lichtblick/suite-base/players/types";
+
+import { LivePlaybackControls } from "./LivePlaybackControls";
+
+describe("LivePlaybackControls", () => {
+  const play = jest.fn();
+  const pause = jest.fn();
+
+  const renderControls = ({
+    isPlaying = true,
+    presence = PlayerPresence.PRESENT,
+    noActiveData = false,
+  }: {
+    isPlaying?: boolean;
+    presence?: PlayerPresence;
+    noActiveData?: boolean;
+  }) =>
+    render(
+      <MockMessagePipelineProvider
+        presence={presence}
+        isPlaying={isPlaying}
+        noActiveData={noActiveData}
+      >
+        <LivePlaybackControls play={play} pause={pause} />
+      </MockMessagePipelineProvider>,
+    );
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("should pause when clicking the button while playing", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.click(screen.getByTestId("live-play-button"));
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("should resume when clicking the button while paused", () => {
+    // Given
+    renderControls({ isPlaying: false });
+
+    // When
+    fireEvent.click(screen.getByTestId("live-play-button"));
+
+    // Then
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("should toggle playback when pressing the space key", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.keyDown(document, { key: " " });
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not toggle playback when pressing the space key on a focused control", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    fireEvent.keyDown(screen.getByTestId("live-play-button"), { key: " " });
+
+    // Then
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it("should show the paused status when not playing", () => {
+    // Given
+    renderControls({ isPlaying: false });
+
+    // When
+    const status = screen.getByText("Paused");
+
+    // Then
+    expect(status).toBeInTheDocument();
+  });
+
+  it("should not show the paused status before the first data is received", () => {
+    // Given
+    renderControls({ noActiveData: true });
+
+    // When
+    const status = screen.queryByText("Paused");
+
+    // Then
+    expect(status).not.toBeInTheDocument();
+  });
+
+  it("should disable the button before the first data is received", () => {
+    // Given
+    renderControls({ noActiveData: true });
+
+    // When
+    const button = screen.getByTestId("live-play-button");
+
+    // Then
+    expect(button).toBeDisabled();
+  });
+
+  it("should disable the button when the player is in an error state", () => {
+    // Given
+    renderControls({ isPlaying: true, presence: PlayerPresence.ERROR });
+
+    // When
+    const button = screen.getByTestId("live-play-button");
+
+    // Then
+    expect(button).toBeDisabled();
+  });
+});

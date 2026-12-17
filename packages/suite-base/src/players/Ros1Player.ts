@@ -32,6 +32,7 @@ import {
   TopicStats,
   TopicWithSchemaName,
 } from "@lichtblick/suite-base/players/types";
+import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import rosDatatypesToMessageDefinition from "@lichtblick/suite-base/util/rosDatatypesToMessageDefinition";
 import { HttpServer } from "@lichtblick/xmlrpc";
@@ -43,6 +44,7 @@ const CAPABILITIES = [
   PLAYER_CAPABILITIES.advertise,
   PLAYER_CAPABILITIES.getParameters,
   PLAYER_CAPABILITIES.setParameters,
+  PLAYER_CAPABILITIES.pauseLive,
 ];
 
 enum Alert {
@@ -77,6 +79,7 @@ export default class Ros1Player implements Player {
   #parameters = new Map<string, ParameterValue>(); // rosparams
   #start?: Time; // The time at which we started playing.
   #clockTime?: Time; // The most recent published `/clock` time, if available
+  #livePause = new LivePause();
   #requestedPublishers: AdvertiseOptions[] = []; // Requested publishers by setPublishers()
   #requestedSubscriptions: SubscribePayload[] = []; // Requested subscriptions by setSubscriptions()
   #parsedMessages: MessageEvent[] = []; // Queue of messages that we'll send in next _emitState() call.
@@ -307,14 +310,14 @@ export default class Ros1Player implements Player {
 
     // Time is always moving forward even if we don't get messages from the server.
     // If we are not connected, don't emit updates since we are not longer getting new data
-    if (this.#presence === PlayerPresence.PRESENT) {
+    if (this.#presence === PlayerPresence.PRESENT && !this.#livePause.isPaused()) {
       if (this.#emitTimer != undefined) {
         clearTimeout(this.#emitTimer);
       }
       this.#emitTimer = setTimeout(this.#emitState, 100);
     }
 
-    const currentTime = this.#getCurrentTime();
+    const currentTime = this.#livePause.currentTime(this.#getCurrentTime());
     const messages = this.#parsedMessages;
     this.#parsedMessages = [];
     return this.#listener({
@@ -336,7 +339,7 @@ export default class Ros1Player implements Player {
         startTime: start,
         endTime: currentTime,
         currentTime,
-        isPlaying: true,
+        isPlaying: !this.#livePause.isPaused(),
         speed: 1,
         // We don't support seeking, so we need to set this to any fixed value. Just avoid 0 so
         // that we don't accidentally hit falsy checks.
@@ -356,6 +359,18 @@ export default class Ros1Player implements Player {
   public setListener(listener: (arg0: PlayerState) => Promise<void>): void {
     this.#listener = listener;
     this.#emitState();
+  }
+
+  public startPlayback(): void {
+    if (this.#livePause.resume()) {
+      this.#emitState();
+    }
+  }
+
+  public pausePlayback(): void {
+    if (this.#livePause.pause()) {
+      this.#emitState();
+    }
   }
 
   public close(): void {
@@ -456,8 +471,12 @@ export default class Ros1Player implements Player {
       sizeInBytes,
       schemaName,
     };
-    this.#parsedMessages.push(msg);
     this.#handleInternalMessage(msg);
+    // Messages received while paused are discarded; /clock above still keeps the clock current.
+    if (this.#livePause.isPaused()) {
+      return;
+    }
+    this.#parsedMessages.push(msg);
 
     // Update the message count for this topic
     let stats = this.#providerTopicsStats.get(topic);

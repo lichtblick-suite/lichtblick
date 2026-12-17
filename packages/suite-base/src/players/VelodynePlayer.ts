@@ -20,6 +20,7 @@ import {
 } from "@lichtblick/rostime";
 import { ParameterValue } from "@lichtblick/suite";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import {
   AdvertiseOptions,
   MessageEvent,
@@ -33,6 +34,7 @@ import {
   Topic,
   TopicStats,
 } from "@lichtblick/suite-base/players/types";
+import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { Model, RawPacket, ReturnMode, packetRate } from "@lichtblick/velodyne-cloud";
 
@@ -70,7 +72,7 @@ const DATATYPES: RosDatatypes = new Map(
     },
   }),
 );
-const CAPABILITIES: string[] = [];
+const CAPABILITIES: string[] = [PLAYER_CAPABILITIES.pauseLive];
 
 type VelodynePlayerOpts = {
   port?: number;
@@ -89,6 +91,7 @@ export default class VelodynePlayer implements Player {
   #topics = [this.#topic]; // Stable list of all topics
   #topicStats = new Map<string, TopicStats>(); // Message count and timestamps for our single topic
   #start: Time; // The time at which we started playing
+  #livePause = new LivePause();
   #packets: RawPacket[] = []; // Queue of packets that will form the next parsed message
   #parsedMessages: MessageEvent[] = []; // Queue of messages that we'll send in next _emitState() call
   #metricsCollector: PlayerMetricsCollectorInterface;
@@ -156,6 +159,12 @@ export default class VelodynePlayer implements Player {
 
     this.#totalBytesReceived += data.byteLength;
     this.#presence = PlayerPresence.PRESENT;
+
+    if (this.#livePause.isPaused()) {
+      // Discarded packets only emit when they clear a socket error.
+      this.#clearAlert(PROBLEM_SOCKET_ERROR);
+      return;
+    }
     this.#clearAlert(PROBLEM_SOCKET_ERROR, { skipEmit: true });
 
     if (this.#seq === 0) {
@@ -234,14 +243,14 @@ export default class VelodynePlayer implements Player {
 
     // Time is always moving forward even if we don't get messages from the device.
     // If we are not connected, don't emit updates since we are not longer getting new data
-    if (this.#presence === PlayerPresence.PRESENT) {
+    if (this.#presence === PlayerPresence.PRESENT && !this.#livePause.isPaused()) {
       if (this.#emitTimer != undefined) {
         clearTimeout(this.#emitTimer);
       }
       this.#emitTimer = setTimeout(this.#emitState, 100);
     }
 
-    const currentTime = fromMillis(Date.now());
+    const currentTime = this.#livePause.currentTime(fromMillis(Date.now()));
     const messages = this.#parsedMessages;
     this.#parsedMessages = [];
     return this.#listener({
@@ -259,7 +268,7 @@ export default class VelodynePlayer implements Player {
         startTime: this.#start,
         endTime: currentTime,
         currentTime,
-        isPlaying: true,
+        isPlaying: !this.#livePause.isPaused(),
         speed: 1,
         // We don't support seeking, so we need to set this to any fixed value. Just avoid 0 so
         // that we don't accidentally hit falsy checks.
@@ -278,6 +287,20 @@ export default class VelodynePlayer implements Player {
   public setListener(listener: (arg0: PlayerState) => Promise<void>): void {
     this.#listener = listener;
     this.#emitState();
+  }
+
+  public startPlayback(): void {
+    if (this.#livePause.resume()) {
+      this.#emitState();
+    }
+  }
+
+  public pausePlayback(): void {
+    if (this.#livePause.pause()) {
+      // Drop the partial scan so a scan never spans the pause.
+      this.#packets = [];
+      this.#emitState();
+    }
   }
 
   public close(): void {
