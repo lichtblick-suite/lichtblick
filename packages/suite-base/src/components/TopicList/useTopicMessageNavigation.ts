@@ -121,7 +121,7 @@ export function useTopicMessageNavigation({
 
   const discoverBoundaries = useCallback(
     async (signal: AbortSignal, topic: string) => {
-      const iterator = getBatchIterator(topic);
+      const iterator = getBatchIterator(topic, { abort: signal });
       if (!iterator) {
         return;
       }
@@ -140,6 +140,9 @@ export function useTopicMessageNavigation({
         }
       }
 
+      if (signal.aborted) {
+        return;
+      }
       if (first != undefined || last != undefined) {
         updateBoundariesCache(topic, { first, last });
       }

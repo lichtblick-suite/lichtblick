@@ -735,6 +735,9 @@ describe("useTopicMessageNavigation", () => {
       await waitFor(() => {
         expect(getBatchIterator).toHaveBeenCalledTimes(1);
       });
+      expect(getBatchIterator).toHaveBeenCalledWith(topicName, {
+        abort: expect.any(AbortSignal),
+      });
     });
 
     it("does not discover boundaries when topic is not subscribed", async () => {

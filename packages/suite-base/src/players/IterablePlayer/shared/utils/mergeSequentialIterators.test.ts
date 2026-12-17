@@ -12,13 +12,13 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { mergeSequentialIterators } from "./mergeSequentialIterators";
 
-function makeMessageEvent(topic: string, sec: number): IteratorResult<Uint8Array> {
+function makeMessageEvent(topic: string, sec: number, nsec = 0): IteratorResult<Uint8Array> {
   return {
     type: "message-event",
     msgEvent: {
       topic,
-      receiveTime: { sec, nsec: 0 },
-      publishTime: { sec, nsec: 0 },
+      receiveTime: { sec, nsec },
+      publishTime: { sec, nsec },
       message: new Uint8Array(),
       sizeInBytes: 0,
       schemaName: "",
@@ -694,7 +694,7 @@ describe("mergeSequentialIterators", () => {
     expect(results[3]!.type).toBe("message-event");
   });
 
-  it("places alert results after timed results due to MAX_SAFE_INTEGER ordering", async () => {
+  it("places alert results after timed results", async () => {
     const alertResult: IteratorResult<Uint8Array> = {
       type: "alert",
       connectionId: 1,
@@ -717,12 +717,106 @@ describe("mergeSequentialIterators", () => {
     }
 
     expect(results).toHaveLength(4);
-    // message-events (sec 2, 5) come before the alert (MAX_SAFE_INTEGER time)
+    // message-events (sec 2, 5) come before the alert
     expect(results[0]!.type).toBe("message-event");
     expect(results[1]!.type).toBe("message-event");
     // message-event at sec 15 comes before the alert
     expect(results[2]!.type).toBe("message-event");
-    // alert is yielded last since it has no time and gets MAX_SAFE_INTEGER
+    // alert is yielded last since it has no time
     expect(results[3]!.type).toBe("alert");
+  });
+
+  describe("ordering across overlapping sources", () => {
+    const timeOf = (result: IteratorResult) =>
+      result.type === "message-event" ? result.msgEvent.receiveTime : undefined;
+    const topicOf = (result: IteratorResult) =>
+      result.type === "message-event" ? result.msgEvent.topic : undefined;
+
+    async function collectMerged(
+      sources: IIterableSource[],
+      args: MessageIteratorArgs = defaultArgs,
+    ): Promise<IteratorResult[]> {
+      const results: IteratorResult[] = [];
+      for await (const result of mergeSequentialIterators(sources, args)) {
+        results.push(result);
+      }
+      return results;
+    }
+
+    it("should yield an earlier message from a source that starts before the next one", async () => {
+      // Given: the second file starts before the first file's first message
+      const first = makeMockSource({ sec: 0, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        makeMessageEvent("topic", 10),
+      ]);
+      const second = makeMockSource({ sec: 5, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        makeMessageEvent("topic", 9),
+      ]);
+
+      // When
+      const results = await collectMerged([first, second]);
+
+      // Then
+      expect(results.map((result) => timeOf(result)?.sec)).toEqual([9, 10]);
+    });
+
+    it("should order messages less than a millisecond apart by nanoseconds", async () => {
+      // Given
+      const first = makeMockSource({ sec: 0, nsec: 0 }, { sec: 2, nsec: 0 }, [
+        makeMessageEvent("topic", 1, 900),
+      ]);
+      const second = makeMockSource({ sec: 0, nsec: 0 }, { sec: 2, nsec: 0 }, [
+        makeMessageEvent("topic", 1, 100),
+      ]);
+
+      // When
+      const results = await collectMerged([first, second]);
+
+      // Then
+      expect(results.map((result) => timeOf(result)?.nsec)).toEqual([100, 900]);
+    });
+
+    it("should yield an alert before starting a source whose message would overtake it", async () => {
+      // Given: the active source's next result is an alert, followed by an earlier message than
+      // the pending source's first one
+      const alert: IteratorResult<Uint8Array> = {
+        type: "alert",
+        connectionId: 1,
+        alert: { severity: "warn", message: "test alert" },
+      };
+      const first = makeMockSource({ sec: 0, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        alert,
+        makeMessageEvent("topic", 5),
+      ]);
+      const second = makeMockSource({ sec: 3, nsec: 0 }, { sec: 20, nsec: 0 }, [
+        makeMessageEvent("topic", 7),
+      ]);
+
+      // When
+      const results = await collectMerged([first, second]);
+
+      // Then
+      expect(results.map((result) => timeOf(result)?.sec ?? result.type)).toEqual(["alert", 5, 7]);
+    });
+
+    it("should break ties by source position on every read, also when starting at that time", async () => {
+      // Given: both files have a message at the same time
+      const later = makeMockSource({ sec: 0, nsec: 0 }, { sec: 2, nsec: 0 }, [
+        makeMessageEvent("/later", 1),
+      ]);
+      const earlier = makeMockSource({ sec: 0, nsec: 0 }, { sec: 2, nsec: 0 }, [
+        makeMessageEvent("/earlier", 1),
+      ]);
+
+      // When
+      const fromStart = await collectMerged([earlier, later]);
+      const fromTie = await collectMerged([earlier, later], {
+        ...defaultArgs,
+        start: { sec: 1, nsec: 0 },
+      });
+
+      // Then
+      expect(fromStart.map(topicOf)).toEqual(["/earlier", "/later"]);
+      expect(fromTie.map(topicOf)).toEqual(["/earlier", "/later"]);
+    });
   });
 });
