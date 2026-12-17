@@ -1,8 +1,10 @@
 {
-  "presets": [
-    ["@babel/preset-env", { "targets": { "node": "16" } }],
-    ["@babel/preset-typescript", { "allowDeclareFields": true }],
-    "@babel/preset-react"
+  "presets": [["@babel/preset-env", { "targets": { "node": "16" } }], ["@babel/preset-typescript"]],
+  "overrides": [
+    {
+      "test": ["./**/*.tsx", "./**/*.jsx"],
+      "presets": ["@babel/preset-react"]
+    }
   ],
   "plugins": [
     "babel-plugin-transform-import-meta",
