@@ -219,6 +219,51 @@ describe("SPS", () => {
     });
   });
 
+  describe("SPS > constraint_set flags in codec string", () => {
+    // The byte after profile_idc holds constraint_set0..5_flag (bits 7..2) followed by
+    // reserved_zero_2bits (bits 1..0), see H.264 7.3.2.1.1. RFC 6381 uses this byte unchanged
+    // as the middle byte of "avc1.PPCCLL".
+    function createNALUWithConstraintByte(constraintByte: number) {
+      const NALU = createValidNALU();
+      NALU[2] = constraintByte;
+      NALU[3] = 0x32; // level_idc = 50 (level 5.0)
+      return NALU;
+    }
+
+    it("Builds avc1.640C32 for constraint_set4 + constraint_set5 (NVENC High without B-frames)", () => {
+      const sps = new SPS(new Uint8Array(createNALUWithConstraintByte(0x0c)));
+
+      expect(sps.profile_idc).toBe(100);
+      expect(sps.constraint_set4_flag).toBe(1);
+      expect(sps.constraint_set5_flag).toBe(1);
+      expect(sps.level_idc).toBe(50);
+      expect(sps.profileCompatibility()).toBe(0x0c);
+      expect(sps.MIME()).toBe("avc1.640C32");
+    });
+
+    it("Builds avc1.640432 for constraint_set5 only", () => {
+      const sps = new SPS(new Uint8Array(createNALUWithConstraintByte(0x04)));
+
+      expect(sps.constraint_set4_flag).toBe(0);
+      expect(sps.constraint_set5_flag).toBe(1);
+      expect(sps.profileCompatibility()).toBe(0x04);
+      expect(sps.MIME()).toBe("avc1.640432");
+    });
+
+    it.each([
+      ["constraint_set0_flag", 0x80],
+      ["constraint_set1_flag", 0x40],
+      ["constraint_set2_flag", 0x20],
+      ["constraint_set3_flag", 0x10],
+      ["constraint_set4_flag", 0x08],
+      ["constraint_set5_flag", 0x04],
+    ])("Keeps %s at its bit position in profileCompatibility()", (_flag, constraintByte) => {
+      const sps = new SPS(new Uint8Array(createNALUWithConstraintByte(constraintByte)));
+
+      expect(sps.profileCompatibility()).toBe(constraintByte);
+    });
+  });
+
   describe("SPS Constructor Exceptions", () => {
     it("Throws an error for invalid forbidden_zero_bit", () => {
       const NALU = createValidNALU();
