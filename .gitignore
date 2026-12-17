@@ -10,6 +10,7 @@ dist/
 node_modules/
 storybook-screenshots/
 storybook-static/
+packages/suite-base/src/stories/mocks/
 tmp/
 # for jest --coverage
 coverage/
