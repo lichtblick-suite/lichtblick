@@ -25,7 +25,7 @@ import {
   validateAndAddNewTopics,
   validateAndAddNewDatatypes,
 } from "@lichtblick/suite-base/players/IterablePlayer/shared/utils/validateInitialization";
-import { MessageEvent } from "@lichtblick/suite-base/players/types";
+import { MessageEvent, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import {
@@ -286,6 +286,7 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
   }
 
   private mergeInitializations(initializations: Initialization[]): Initialization {
+    const sourceFiles: PlayerSourceFile[] = [];
     const resultInit: Initialization = {
       start: { sec: Number.MAX_SAFE_INTEGER, nsec: Number.MAX_SAFE_INTEGER },
       end: { sec: Number.MIN_SAFE_INTEGER, nsec: Number.MIN_SAFE_INTEGER },
@@ -296,9 +297,11 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
       publishersByTopic: new Map(),
       topics: [],
       topicStats: new Map(),
+      sourceFiles,
     };
 
-    for (const init of initializations) {
+    for (let i = 0; i < initializations.length; i++) {
+      const init = initializations[i]!;
       resultInit.start = setStartTime(resultInit.start, init.start);
       resultInit.end = setEndTime(resultInit.end, init.end);
 
@@ -312,6 +315,40 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
       resultInit.alerts.push(...init.alerts);
       validateAndAddNewDatatypes(resultInit, init);
       validateAndAddNewTopics(resultInit, init);
+
+      if (this.dataSource.type === "files") {
+        const file = this.dataSource.files[i];
+        const name = file instanceof File ? file.name : (init.name ?? `file-${i + 1}`);
+        sourceFiles.push({
+          id: `file-${i}`,
+          name,
+          sizeBytes: file?.size,
+          startTime: init.start,
+          endTime: init.end,
+          status: "ready",
+        });
+      } else {
+        const url = this.dataSource.urls[i] ?? "";
+        let name = url;
+        try {
+          const pathname = new URL(url).pathname;
+          const lastSlash = pathname.lastIndexOf("/");
+          if (lastSlash >= 0 && lastSlash < pathname.length - 1) {
+            name = pathname.slice(lastSlash + 1);
+          }
+        } catch {
+          // Keep raw URL as name if unparseable.
+        }
+        sourceFiles.push({
+          id: `url-${i}`,
+          name,
+          location: url,
+          ...(init.sizeBytes != undefined && { sizeBytes: init.sizeBytes }),
+          startTime: init.start,
+          endTime: init.end,
+          status: "ready",
+        });
+      }
     }
     return resultInit;
   }

@@ -17,7 +17,7 @@ import {
   addMultiFileHydrationOverrides,
 } from "@lichtblick/suite-base/players/IterablePlayer/shared/multiFileHydrationOptions";
 import { expandVideoSeekBackfill } from "@lichtblick/suite-base/players/IterablePlayer/videoSeekBackfill";
-import { Player } from "@lichtblick/suite-base/players/types";
+import { Player, PlayerSourceFile } from "@lichtblick/suite-base/players/types";
 import { mergeMultipleFileNames } from "@lichtblick/suite-base/util/mergeMultipleFileName";
 
 class McapLocalDataSourceFactory implements IDataSourceFactory {
@@ -59,11 +59,24 @@ class McapLocalDataSourceFactory implements IDataSourceFactory {
       initArgs: addMultiFileHydrationOverrides({ files }, this.multiFileHydrationOverrides),
     });
 
+    const sourceFiles: PlayerSourceFile[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]!;
+      sourceFiles.push({
+        id: `file-${i}`,
+        name: file.name,
+        sizeBytes: file.size,
+        format: "MCAP",
+        status: "loading",
+      });
+    }
+
     return new IterablePlayer({
       metricsCollector: args.metricsCollector,
       source,
       name: mergeMultipleFileNames(files.map((file) => file.name)),
       fileCount: files.length,
+      sourceFiles,
       sourceId: this.id,
       readAheadDuration: { sec: 120, nsec: 0 },
       // MCAP can carry foxglove.CompressedVideo. Some codecs (e.g. H.265) cannot decode a P/B-frame
