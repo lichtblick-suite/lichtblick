@@ -666,7 +666,15 @@ export class ImageRenderable extends Renderable<ImageUserData> {
   ): Promise<ImageBitmap | ImageData> {
     if ("format" in image) {
       if (this.#codec == undefined) {
-        return await decodeCompressedImageToBitmap(image, resizeWidth);
+        if (typeof OffscreenCanvas === "undefined") {
+          return await decodeCompressedImageToBitmap(image, resizeWidth);
+        }
+        this.decoder ??= new WorkerImageDecoder();
+        return await this.decoder.decodeCompressed(
+          image,
+          resizeWidth,
+          this.renderer.gl.capabilities.maxTextureSize,
+        );
       } else {
         const frameMsg = image as CompressedVideo;
 

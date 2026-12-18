@@ -17,6 +17,9 @@ import {
   ImageUserData,
 } from "./ImageRenderable";
 import { CompressedVideo } from "./ImageTypes";
+import { WorkerImageDecoder } from "./WorkerImageDecoder";
+
+jest.mock("./WorkerImageDecoder");
 
 const mockAdd = jest.fn();
 const mockAddToTopic = jest.fn();
@@ -25,6 +28,7 @@ const mockRemoveFromTopic = jest.fn();
 
 // Mocked dependencies
 const mockRenderer: IRenderer = {
+  gl: { capabilities: { maxTextureSize: 4096 } },
   queueAnimationFrame: jest.fn(),
   normalizeFrameId: jest.fn((id) => id),
   settings: {
@@ -114,6 +118,30 @@ describe("ImageRenderable", () => {
     // @ts-expect-error decodeImage is protected, but ok to use on tests
     await renderable.decodeImage(renderable.userData.image!, 100);
     expect(renderable.getDecodedImage()).toBeInstanceOf(ImageBitmap);
+  });
+
+  it("decodes compressed images in the worker when OffscreenCanvas is available", async () => {
+    const decoded = new ImageData(2, 2);
+    const decodeCompressed = jest
+      .spyOn(WorkerImageDecoder.prototype, "decodeCompressed")
+      .mockResolvedValue(decoded);
+    const originalOffscreenCanvas = globalThis.OffscreenCanvas;
+    globalThis.OffscreenCanvas = jest.fn();
+    try {
+      const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, {
+        ...mockUserData,
+      });
+      await new Promise<void>((resolve) => {
+        renderable.setImage(sampleImage, 100, resolve);
+      });
+
+      expect(decodeCompressed).toHaveBeenCalledWith(sampleImage, 100, 4096);
+      expect(renderable.getDecodedImage()).toBe(decoded);
+      expect(renderable.userData.texture).toBeInstanceOf(THREE.DataTexture);
+      expect((renderable.userData.texture as THREE.DataTexture).image.data).toBe(decoded.data);
+    } finally {
+      globalThis.OffscreenCanvas = originalOffscreenCanvas;
+    }
   });
 
   it("should dispose resources", () => {
