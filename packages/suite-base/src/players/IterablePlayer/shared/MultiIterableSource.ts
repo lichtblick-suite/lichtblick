@@ -76,6 +76,10 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
   private SourceConstructor: IterableSourceConstructor<T, P>;
   private dataSource: MultiSource;
   private sourceImpl: IIterableSource<Uint8Array>[] = [];
+  #attachmentLocations: {
+    source: IIterableSource<Uint8Array>;
+    index: number;
+  }[] = [];
   #pool: HydratedSourcePool | undefined;
 
   public constructor(dataSource: MultiSource, SourceConstructor: IterableSourceConstructor<T, P>) {
@@ -175,6 +179,16 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
 
     const resultInit: Initialization = this.mergeInitializations(initializations);
 
+    this.#attachmentLocations = initializations.flatMap((init, sourceIndex) =>
+      (init.attachments ?? []).map((_entry, index) => ({
+        source: this.sourceImpl[sourceIndex]!,
+        index,
+      })),
+    );
+    if (initializations.some((init) => init.attachments != undefined)) {
+      resultInit.attachments = initializations.flatMap((init) => init.attachments ?? []);
+    }
+
     this.sourceImpl.sort((a, b) => {
       const aStart = a.getStart?.() ?? { sec: 0, nsec: 0 };
       const bStart = b.getStart?.() ?? { sec: 0, nsec: 0 };
@@ -215,6 +229,11 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
     // byte-range requests to all remote MCAP files.
     yield* mergeSequentialIterators(relevantSources, opt);
   }
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    const location = this.#attachmentLocations[index];
+    return await location?.source.readAttachment?.(location.index);
+  }
+
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<Uint8Array>[]> {

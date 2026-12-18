@@ -74,7 +74,10 @@ async function tryCreateIndexedReader(
     return { status: "failed", error };
   }
 
-  if (reader.chunkIndexes.length === 0 || reader.channelsById.size === 0) {
+  const recordsOnly =
+    reader.statistics?.messageCount === 0n &&
+    (reader.statistics.attachmentCount > 0 || reader.statistics.metadataCount > 0);
+  if (!recordsOnly && (reader.chunkIndexes.length === 0 || reader.channelsById.size === 0)) {
     // Parsed successfully but genuinely has no index data (e.g. an empty recording).
     return { status: "unindexed" };
   }
@@ -135,7 +138,7 @@ export class McapIterableSource implements ISerializedIterableSource {
     }
     if (result.status === "indexed") {
       return {
-        inner: new McapIndexedIterableSource(result.reader),
+        inner: new McapIndexedIterableSource(result.reader, readable),
         indexed: true,
         weightBytes: estimateReaderWeightBytes(result.reader),
       };
@@ -184,7 +187,7 @@ export class McapIterableSource implements ISerializedIterableSource {
     }
     if (result.status === "indexed") {
       return {
-        inner: new McapIndexedIterableSource(result.reader),
+        inner: new McapIndexedIterableSource(result.reader, readable),
         readable,
         indexed: true,
         weightBytes: estimateReaderWeightBytes(result.reader),
@@ -275,6 +278,18 @@ export class McapIterableSource implements ISerializedIterableSource {
     const { inner } = await this.#pool.acquire(this, this.#hydrator);
     try {
       yield* inner.messageIterator(opt);
+    } finally {
+      this.#pool.release(this);
+    }
+  }
+
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    if (!this.#pool) {
+      return await this.#eagerInner?.readAttachment?.(index);
+    }
+    const { inner } = await this.#pool.acquire(this, this.#hydrator);
+    try {
+      return await inner.readAttachment?.(index);
     } finally {
       this.#pool.release(this);
     }
