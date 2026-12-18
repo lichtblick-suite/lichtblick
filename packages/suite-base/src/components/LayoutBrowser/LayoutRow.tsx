@@ -382,6 +382,12 @@ export default React.memo(function LayoutRow({
           // Toggle selection for multi-select support
           onSelect(layout, { selectedViaClick: true, event });
         }}
+        onKeyUp={(event) => {
+          // Space is the play/pause shortcut; it must not also re-select (and remount) the layout.
+          if (event.key === " " && event.target === event.currentTarget) {
+            event.preventDefault();
+          }
+        }}
         onContextMenu={editingName ? undefined : handleContextMenu}
         component="form"
       >
