@@ -81,6 +81,7 @@ describe("RemoteDataSourceFactory", () => {
     expect(IterablePlayer).toHaveBeenCalledWith({
       source: mockSource,
       name: "https://example.com/test.mcap",
+      fileCount: 1,
       metricsCollector: mockArgs.metricsCollector,
       urlParams: { urls: ["https://example.com/test.mcap"] },
       sourceId: "remote-file",
@@ -106,6 +107,7 @@ describe("RemoteDataSourceFactory", () => {
     expect(IterablePlayer).toHaveBeenCalledWith({
       source: mockSource,
       name: "https://example.com/test.bag",
+      fileCount: 1,
       metricsCollector: mockArgs.metricsCollector,
       urlParams: { urls: ["https://example.com/test.bag"] },
       sourceId: "remote-file",
@@ -126,6 +128,7 @@ describe("RemoteDataSourceFactory", () => {
     expect(IterablePlayer).toHaveBeenCalledWith({
       source: mockSource,
       name: mockArgs.params?.url,
+      fileCount: 2,
       metricsCollector: mockArgs.metricsCollector,
       urlParams: { urls: ["https://example.com/test1.mcap", "https://example.com/test2.mcap"] },
       sourceId: "remote-file",

@@ -84,7 +84,9 @@ export function useLayoutNavigation(menuClose?: () => void): UseLayoutNavigation
           });
         }
       } else {
-        setSelectedLayoutId(item.id);
+        if (item.id !== currentLayoutId) {
+          setSelectedLayoutId(item.id);
+        }
         dispatch({ type: "select-id", id: item.id });
         menuClose?.();
       }

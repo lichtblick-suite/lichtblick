@@ -1670,4 +1670,57 @@ describe("IterablePlayer", () => {
       });
     });
   });
+
+  describe("fileCount", () => {
+    it("emits fileCount on player state when configured", async () => {
+      // Given
+      const source = new TestSource();
+      const player = new IterablePlayer({
+        source,
+        name: "a.mcap, b.mcap, c.mcap",
+        fileCount: 3,
+        enablePreload: false,
+        sourceId: "test",
+      });
+
+      // When
+      const store = new PlayerStateStore(2);
+      player.setListener(async (state) => {
+        await store.add(state);
+      });
+      const states = await store.done;
+
+      // Then
+      expect(states[0]?.fileCount).toBe(3);
+      expect(states[1]?.fileCount).toBe(3);
+      player.close();
+    });
+
+    it("emits fileCount on error player state when initialization fails", async () => {
+      // Given
+      const source = new TestSource();
+      source.initialize = jest.fn().mockRejectedValue(new Error("boom"));
+      const player = new IterablePlayer({
+        source,
+        name: "a.mcap, b.mcap",
+        fileCount: 2,
+        enablePreload: false,
+        sourceId: "test",
+      });
+
+      // When
+      const store = new PlayerStateStore(2);
+      player.setListener(async (state) => {
+        await store.add(state);
+      });
+      const states = await store.done;
+
+      // Then
+      const errorState = states.find((state) => state.presence === PlayerPresence.ERROR);
+      expect(errorState?.fileCount).toBe(2);
+      expect((console.error as jest.Mock).mock.calls.length).toBeGreaterThan(0);
+      (console.error as jest.Mock).mockClear();
+      player.close();
+    });
+  });
 });

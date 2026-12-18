@@ -1,0 +1,31 @@
+diff --git a/lib/install.js b/lib/install.js
+index 3580cdd003b210dd1a93baa759c7cddb05e8c79d..22ddc76c82310b218f57a2d0ca8d3faf8670a5fd 100644
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -231,12 +231,20 @@ async function install (gyp, argv) {
+                 contentShasums[filename] = checksum
+                 log.verbose('content checksum', filename, checksum)
+               }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
++              // tar v8 may stop consuming the input before the stream ends.
++              async source => {
++                const chunks = source[Symbol.asyncIterator]()
++                await tar.extract({
++                  input: { [Symbol.asyncIterator]: () => ({ next: () => chunks.next() }) },
++                  strip: 1,
++                  cwd: tarExtractDir,
++                  filter: isValid,
++                  onwarn
++                })
++                while (!(await chunks.next()).done) {
++                  // Drain the source so the checksum covers the entire download.
++                }
++              }
+             )
+           } catch (err) {
+           // something went wrong downloading the tarball?
