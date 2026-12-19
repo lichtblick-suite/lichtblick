@@ -21,12 +21,13 @@ import { BuiltinPanelExtensionContext } from "@lichtblick/suite-base/components/
 const log = Logger.getLogger(__filename);
 
 export type MeshUpAxis = "y_up" | "z_up";
-export const DEFAULT_MESH_UP_AXIS: MeshUpAxis = "y_up";
+export const DEFAULT_MESH_UP_AXIS: MeshUpAxis = "z_up";
 
 export type ModelCacheOptions = {
   edgeMaterial: THREE.Material;
   ignoreColladaUpAxis: boolean;
   meshUpAxis: MeshUpAxis;
+  gltfUpAxis: MeshUpAxis;
   fetchAsset: BuiltinPanelExtensionContext["unstable_fetchAsset"];
 };
 
@@ -127,7 +128,6 @@ export class ModelCache {
           buffer.byteOffset,
           buffer.byteOffset + buffer.byteLength,
         ),
-        this.options.meshUpAxis,
       );
     }
 
@@ -140,7 +140,7 @@ export class ModelCache {
     // Check if this is an OBJ file based on content-type or file extension
     if (OBJ_MIME_TYPES.includes(contentType) || /\.obj$/i.test(url)) {
       const text = this.#textDecoder.decode(buffer);
-      return await this.#loadOBJ(url, text, this.options.meshUpAxis, reportError);
+      return await this.#loadOBJ(url, text, reportError);
     }
 
     throw new Error(`Unknown ${buffer.byteLength} byte mesh (content-type: "${contentType}")`);
@@ -167,14 +167,10 @@ export class ModelCache {
     const gltf = await gltfLoader.parseAsync(buffer, "");
     manager.itemEnd(url);
 
-    // THREE.js uses Y-up, while Studio follows the ROS
-    // [REP-0103](https://www.ros.org/reps/rep-0103.html) convention of Z-up
-    gltf.scene.rotateX(Math.PI / 2);
-
-    return gltf.scene;
+    return orientMesh(gltf.scene, this.options.gltfUpAxis);
   }
 
-  #loadSTL(url: string, buffer: ArrayBuffer, meshUpAxis: MeshUpAxis): LoadedModel {
+  #loadSTL(url: string, buffer: ArrayBuffer): LoadedModel {
     // STL files do not reference any external assets, no LoadingManager needed
     const stlLoader = new STLLoader();
     const bufferGeometry = stlLoader.parse(buffer);
@@ -190,13 +186,7 @@ export class ModelCache {
     const group = new THREE.Group();
     group.add(mesh);
 
-    // THREE.js uses Y-up, while Studio follows the ROS
-    // [REP-0103](https://www.ros.org/reps/rep-0103.html) convention of Z-up
-    if (meshUpAxis === "y_up") {
-      group.rotateX(Math.PI / 2);
-    }
-
-    return group;
+    return orientMesh(group, this.options.meshUpAxis);
   }
 
   async #loadCollada(
@@ -265,12 +255,7 @@ export class ModelCache {
     return fixDaeMaterials(dae.scene);
   }
 
-  async #loadOBJ(
-    url: string,
-    text: string,
-    meshUpAxis: MeshUpAxis,
-    reportError: ErrorCallback,
-  ): Promise<LoadedModel> {
+  async #loadOBJ(url: string, text: string, reportError: ErrorCallback): Promise<LoadedModel> {
     const onError = (assetUrl: string) => {
       const originalUrl = unrewriteUrl(assetUrl);
       log.error(`Failed to load OBJ asset "${originalUrl}" for "${url}"`);
@@ -285,13 +270,7 @@ export class ModelCache {
     const group = objLoader.parse(text);
     manager.itemEnd(url);
 
-    // THREE.js uses Y-up, while Studio follows the ROS
-    // [REP-0103](https://www.ros.org/reps/rep-0103.html) convention of Z-up
-    if (meshUpAxis === "y_up") {
-      group.rotateX(Math.PI / 2);
-    }
-
-    return fixObjMaterials(group);
+    return orientMesh(fixObjMaterials(group), this.options.meshUpAxis);
   }
 
   // singleton dracoloader
@@ -328,6 +307,14 @@ export class ModelCache {
     this.#dracoLoader?.dispose();
     this.#dracoLoader = undefined;
   }
+}
+
+// Convert Y-up assets to the ROS Z-up convention once, before caching the model.
+function orientMesh(model: LoadedModel, upAxis: MeshUpAxis): LoadedModel {
+  if (upAxis === "y_up") {
+    model.rotateX(Math.PI / 2);
+  }
+  return model;
 }
 
 export const EDGE_LINE_SEGMENTS_NAME = "edges";

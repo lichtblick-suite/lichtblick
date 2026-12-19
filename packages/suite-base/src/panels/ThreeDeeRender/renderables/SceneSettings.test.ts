@@ -207,6 +207,20 @@ describe("SceneSettings — settingsNodes", () => {
     renderer.dispose();
   });
 
+  it.each([
+    [{}, "z_up", "z_up"],
+    [{ meshUpAxis: "y_up" }, "y_up", "z_up"],
+    [{ gltfUpAxis: "y_up" }, "z_up", "y_up"],
+  ] as const)("keeps the mesh and glTF up axes independent for %j", (scene, meshUpAxis, gltfUpAxis) => {
+    const renderer = makeRenderer(makeDefaultConfig(scene));
+    const [entry] = new SceneSettings(renderer).settingsNodes();
+
+    expect(entry?.node.fields?.meshUpAxis).toMatchObject({ input: "select", value: meshUpAxis });
+    expect(entry?.node.fields?.gltfUpAxis).toMatchObject({ input: "select", value: gltfUpAxis });
+    expect(renderer.modelCache.options).toMatchObject({ meshUpAxis, gltfUpAxis });
+    renderer.dispose();
+  });
+
   it("omits the debugPicking field in production", () => {
     const originalEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
