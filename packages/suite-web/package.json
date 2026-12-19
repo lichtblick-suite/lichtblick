@@ -12,7 +12,7 @@
     "@lichtblick/test-builders": "1.0.1",
     "@lichtblick/theme": "workspace:*",
     "@lichtblick/tsconfig": "1.1.2",
-    "@mui/material": "7.2.0",
+    "@mui/material": "9.5.0",
     "@pmmmwh/react-refresh-webpack-plugin": "0.6.3",
     "@storybook/react-webpack5": "10.6.10",
     "@testing-library/react": "16.3.3",

@@ -6,11 +6,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { Add16Regular, Dismiss12Regular } from "@fluentui/react-icons";
-import { Button, ButtonGroup, Stack } from "@mui/material";
+import { Button, ButtonGroup } from "@mui/material";
 import { MouseEvent, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
+import Stack from "@lichtblick/suite-base/components/Stack";
 import { useSelectedPanels } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import useStyles from "@lichtblick/suite-base/panels/StateTransitions/PathLegend.style";

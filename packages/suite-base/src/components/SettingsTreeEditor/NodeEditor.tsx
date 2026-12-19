@@ -445,9 +445,8 @@ function NodeEditorComponent(props: Readonly<NodeEditorProps>): React.JSX.Elemen
           ) : (
             <Typography
               noWrap={true}
-              flex="1 1 auto"
+              style={{ flex: "1 1 auto", fontWeight: indent < 2 ? 600 : 400 }}
               variant="subtitle2"
-              fontWeight={indent < 2 ? 600 : 400}
               color={visible ? "text.primary" : "text.disabled"}
             >
               <HighlightedText text={settings.label ?? t("general")} highlight={filter} />

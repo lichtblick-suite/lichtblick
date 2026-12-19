@@ -33,9 +33,7 @@ export const MuiInput: OverrideComponentReturn<"MuiInput"> = {
     }),
     input: ({ theme }) => ({
       padding: theme.spacing(1, 1.125),
-    }),
-    inputSizeSmall: ({ theme }) => ({
-      padding: theme.spacing(0.75, 1),
+      [`.${inputClasses.sizeSmall} > &`]: { padding: theme.spacing(0.75, 1) },
     }),
   },
 };

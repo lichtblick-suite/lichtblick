@@ -14,7 +14,7 @@
 //   found at http://www.apache.org/licenses/LICENSE-2.0
 //   You may not use this file except in compliance with the License.
 
-import { Stack } from "@mui/material";
+import { Stack, useTheme } from "@mui/material";
 import { StoryObj } from "@storybook/react-webpack5";
 import { fireEvent, screen, userEvent, waitFor, within } from "@storybook/testing-library";
 import { useState } from "react";
@@ -57,10 +57,11 @@ function MessagePathInputStory(props: {
   heavy?: boolean;
 }): React.JSX.Element {
   const [path, setPath] = useState(props.path);
+  const theme = useTheme();
 
   return (
     <PanelSetup fixture={(props.heavy ?? false) ? heavyFixture : MessagePathInputStoryFixture}>
-      <Stack direction="row" flex="auto" margin={1.25}>
+      <Stack direction="row" style={{ flex: "auto", margin: theme.spacing(1.25) }}>
         <MessagePathInput
           path={path}
           validTypes={props.validTypes}

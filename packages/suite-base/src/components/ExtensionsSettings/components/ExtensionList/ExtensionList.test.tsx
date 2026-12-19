@@ -201,7 +201,7 @@ describe("ExtensionList Component", () => {
       });
     });
 
-    it("uninstalls selected extensions", async () => {
+    it("uninstalls all installed extensions when selecting all rows", async () => {
       // Given
       render(
         <ExtensionList
@@ -213,9 +213,7 @@ describe("ExtensionList Component", () => {
       );
 
       // When
-      const checkboxes = screen.getAllByRole("checkbox", { name: /select row/i });
-      fireEvent.click(checkboxes[0]!); // Select first extension
-      fireEvent.click(checkboxes[1]!); // Select second extension
+      fireEvent.click(screen.getByRole("checkbox", { name: /select all rows/i }));
 
       // Then
       const uninstallButton = await screen.findByRole("button", { name: "Uninstall 2" });

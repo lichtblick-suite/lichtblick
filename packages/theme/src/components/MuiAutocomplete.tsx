@@ -13,7 +13,7 @@ import { OverrideComponentReturn } from "../types";
 export const MuiAutocomplete: OverrideComponentReturn<"MuiAutocomplete"> = {
   defaultProps: {
     clearIcon: <CancelIcon fontSize="inherit" />,
-    componentsProps: {
+    slotProps: {
       clearIndicator: {
         size: "small",
       },
@@ -34,7 +34,7 @@ export const MuiAutocomplete: OverrideComponentReturn<"MuiAutocomplete"> = {
           padding: theme.spacing(0.75, 1),
         },
       },
-      [`.${autocompleteClasses.input}.${inputClasses.input}.MuiInputBase-adornedEnd`]: {
+      [`&.${inputBaseClasses.adornedEnd} > .${autocompleteClasses.input}.${inputClasses.input}`]: {
         paddingRight: theme.spacing(2),
       },
     }),
