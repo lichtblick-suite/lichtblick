@@ -22,6 +22,7 @@ import {
   MessageEvent,
   Immutable,
   Subscription,
+  Topic,
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
@@ -965,6 +966,98 @@ describe("PanelExtensionAdapter", () => {
     expect(mockSetSubscriptions.mock.calls).toEqual([
       [expect.any(String), [{ preloadType: "full", topic: "x" }]],
       [expect.any(String), []],
+    ]);
+  });
+
+  it("keeps a re-initialized panel rendering and subscribed when the previous instance tears down late", async () => {
+    // GIVEN - a panel that, like the panels mounted with createSyncRoot, finishes tearing down in a
+    // microtask after its cleanup function returns, and clears its render handler and its
+    // subscriptions when it does
+    const renders: { instance: number; topics?: readonly Topic[] }[] = [];
+    let instanceCount = 0;
+    const initPanel = (context: PanelExtensionContext) => {
+      const instance = ++instanceCount;
+      context.watch("topics");
+      context.subscribe([{ topic: "/fix", preload: false }]);
+      context.onRender = (renderState, done) => {
+        renders.push({ instance, topics: renderState.topics });
+        done();
+      };
+      return () => {
+        queueMicrotask(() => {
+          context.onRender = undefined;
+          context.unsubscribeAll();
+        });
+      };
+    };
+    const config = {};
+    const saveConfig = () => {};
+    const mockSetSubscriptions = jest.fn();
+    const firstTopics = [{ name: "/fix", schemaName: "sensor_msgs/msg/NavSatFix" }];
+    const Wrapper = ({ profile, topics }: { profile?: string; topics: Topic[] }) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={{ profile, topics, setSubscriptions: mockSetSubscriptions }}>
+            <PanelExtensionAdapter config={config} saveConfig={saveConfig} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const handle = render(<Wrapper topics={firstTopics} />);
+    await act(async () => undefined);
+    expect(instanceCount).toBe(1);
+
+    // WHEN - the data source profile arrives after the panel was initialized, which makes the
+    // adapter initialize a new panel instance, and the first instance then finishes tearing down
+    handle.rerender(<Wrapper profile="ros2" topics={firstTopics} />);
+    await act(async () => undefined);
+    expect(instanceCount).toBe(2);
+
+    // THEN - the new instance keeps its subscription
+    expect(mockSetSubscriptions).toHaveBeenLastCalledWith(expect.any(String), [
+      { topic: "/fix", preloadType: "partial" },
+    ]);
+
+    // THEN - and keeps receiving renders
+    const nextTopics = [...firstTopics, { name: "/fix2", schemaName: "sensor_msgs/msg/NavSatFix" }];
+    handle.rerender(<Wrapper profile="ros2" topics={nextTopics} />);
+    await act(async () => undefined);
+    expect(renders.at(-1)).toEqual({ instance: 2, topics: nextTopics });
+  });
+
+  it("ignores subscriptions from a panel instance after it was torn down", async () => {
+    // GIVEN - a panel instance that the adapter replaced with a new one
+    const contexts: PanelExtensionContext[] = [];
+    const initPanel = (context: PanelExtensionContext) => {
+      contexts.push(context);
+      context.subscribe([{ topic: `/instance${contexts.length}`, preload: false }]);
+    };
+    const config = {};
+    const saveConfig = () => {};
+    const mockSetSubscriptions = jest.fn();
+    const Wrapper = ({ profile }: { profile?: string }) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={{ profile, setSubscriptions: mockSetSubscriptions }}>
+            <PanelExtensionAdapter config={config} saveConfig={saveConfig} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const handle = render(<Wrapper />);
+    await act(async () => undefined);
+    handle.rerender(<Wrapper profile="ros2" />);
+    await act(async () => undefined);
+    expect(contexts).toHaveLength(2);
+
+    // WHEN - the torn-down instance subscribes again
+    act(() => {
+      contexts[0]!.subscribe([{ topic: "/stale", preload: false }]);
+    });
+
+    // THEN - the subscriptions of the current instance are kept
+    expect(mockSetSubscriptions).toHaveBeenLastCalledWith(expect.any(String), [
+      { topic: "/instance2", preloadType: "partial" },
     ]);
   });
 
