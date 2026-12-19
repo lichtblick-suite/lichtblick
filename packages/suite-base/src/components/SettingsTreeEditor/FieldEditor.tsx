@@ -9,9 +9,8 @@ import CancelIcon from "@mui/icons-material/Cancel";
 import ErrorIcon from "@mui/icons-material/Error";
 import {
   Autocomplete,
+  ListItemButton,
   MenuItem,
-  MenuList,
-  MenuListProps,
   Select,
   Slider,
   TextField,
@@ -70,17 +69,16 @@ function FieldInput({
           value={field.value}
           disabled={field.disabled}
           readOnly={field.readonly}
-          renderOption={(props, option, { selected }) => (
-            <MenuItem selected={selected} {...props}>
+          renderOption={({ key, ...props }, option, { selected }) => (
+            <ListItemButton key={key} component="li" dense selected={selected} {...props}>
               {option}
-            </MenuItem>
+            </ListItemButton>
           )}
           slotProps={{
             clearIndicator: {
               size: "small",
               className: classes.clearIndicator,
             },
-            listbox: { dense: true, component: MenuList } as Partial<MenuListProps>,
           }}
           clearIcon={<CancelIcon fontSize="small" />}
           renderInput={(params) => (
@@ -295,7 +293,7 @@ function FieldInput({
               },
             });
           }}
-          MenuProps={{ MenuListProps: { dense: true } }}
+          MenuProps={{ slotProps: { list: { dense: true } } }}
         >
           {field.options.map(({ label, value = UNDEFINED_SENTINEL_VALUE, disabled }) => (
             <MenuItem key={value} value={value} disabled={disabled}>
@@ -389,7 +387,7 @@ function FieldLabel({
           variant="subtitle2"
           color="text.secondary"
           noWrap
-          flex="auto"
+          style={{ flex: "auto" }}
         >
           {field.label}
         </Typography>
@@ -400,8 +398,7 @@ function FieldLabel({
             variant="subtitle2"
             color="text.secondary"
             noWrap
-            style={{ gridColumn: index === 0 ? "span 1" : "2 / span 1" }}
-            flex="auto"
+            style={{ gridColumn: index === 0 ? "span 1" : "2 / span 1", flex: "auto" }}
           >
             {label}
           </Typography>
@@ -417,7 +414,7 @@ function FieldLabel({
           variant="subtitle2"
           color="text.secondary"
           noWrap
-          flex="auto"
+          style={{ flex: "auto" }}
         >
           {field.label}
         </Typography>
@@ -428,8 +425,7 @@ function FieldLabel({
             variant="subtitle2"
             color="text.secondary"
             noWrap
-            style={{ gridColumn: index === 0 ? "span 1" : "2 / span 1" }}
-            flex="auto"
+            style={{ gridColumn: index === 0 ? "span 1" : "2 / span 1", flex: "auto" }}
           >
             {label}
           </Typography>

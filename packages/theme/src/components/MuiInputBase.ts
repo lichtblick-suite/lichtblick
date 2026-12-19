@@ -18,10 +18,10 @@ export const MuiInputBase: OverrideComponentReturn<"MuiInputBase"> = {
       [`&.${inputBaseClasses.adornedEnd}`]: {
         paddingInlineEnd: theme.spacing(1.25),
       },
-      [`.${inputBaseClasses.input}.MuiInputBase-adornedStart`]: {
+      [`&.${inputBaseClasses.adornedStart} > .${inputBaseClasses.input}`]: {
         paddingInlineStart: theme.spacing(1),
       },
-      [`.${inputBaseClasses.input}.MuiInputBase-adornedEnd`]: {
+      [`&.${inputBaseClasses.adornedEnd} > .${inputBaseClasses.input}`]: {
         paddingInlineEnd: theme.spacing(1),
       },
     }),
@@ -32,21 +32,19 @@ export const MuiInputBase: OverrideComponentReturn<"MuiInputBase"> = {
       [`&.${inputBaseClasses.adornedEnd}`]: {
         paddingInlineEnd: theme.spacing(1),
       },
-      [`.${inputBaseClasses.input}.MuiInputBase-adornedStart`]: {
+      [`&.${inputBaseClasses.adornedStart} > .${inputBaseClasses.input}`]: {
         paddingInlineStart: theme.spacing(0.75),
       },
-      [`.${inputBaseClasses.input}.MuiInputBase-adornedEnd`]: {
+      [`&.${inputBaseClasses.adornedEnd} > .${inputBaseClasses.input}`]: {
         paddingInlineEnd: theme.spacing(0.75),
       },
     }),
-    input: {
+    input: ({ theme }) => ({
       "::placeholder": {
         transition: "none",
         opacity: 0.6,
       },
-    },
-    inputSizeSmall: ({ theme }) => ({
-      fontSize: theme.typography.body2.fontSize,
+      [`.${inputBaseClasses.sizeSmall} > &`]: { fontSize: theme.typography.body2.fontSize },
     }),
   },
 };

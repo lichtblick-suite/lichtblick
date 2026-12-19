@@ -14,7 +14,7 @@ import {
   Fingerprint20Regular,
   ShoppingBag20Regular,
 } from "@fluentui/react-icons";
-import { IconButtonProps, IconButton as MuiIconButton, Stack } from "@mui/material";
+import { IconButtonProps, IconButton as MuiIconButton, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 
 const colors: IconButtonProps["color"][] = [
@@ -31,11 +31,24 @@ export default {
   component: MuiIconButton,
   title: "Theme/Inputs/Icon Button",
   args: {},
+  decorators: [
+    function Decorator(Story) {
+      const { spacing } = useTheme();
+      return (
+        <Stack
+          direction="row"
+          style={{ padding: spacing(2), justifyContent: "center", alignItems: "center" }}
+        >
+          <Story />
+        </Stack>
+      );
+    },
+  ],
 } as Meta<typeof MuiIconButton>;
 
 export const Default: StoryObj = {
   render: () => (
-    <Stack direction="row" justifyContent="center" alignItems="center" padding={2}>
+    <>
       <MuiIconButton aria-label="delete">
         <Delete20Regular />
       </MuiIconButton>
@@ -48,13 +61,13 @@ export const Default: StoryObj = {
       <MuiIconButton color="primary" aria-label="add to shopping cart">
         <ShoppingBag20Regular />
       </MuiIconButton>
-    </Stack>
+    </>
   ),
 };
 
 export const Sizes: StoryObj = {
   render: () => (
-    <Stack direction="row" justifyContent="center" alignItems="center" padding={2}>
+    <>
       <MuiIconButton aria-label="delete" size="small">
         <Delete12Regular />
       </MuiIconButton>
@@ -67,18 +80,18 @@ export const Sizes: StoryObj = {
       <MuiIconButton aria-label="delete" size="large">
         <Delete28Regular />
       </MuiIconButton>
-    </Stack>
+    </>
   ),
 };
 
 export const Color: StoryObj = {
   render: () => (
-    <Stack direction="row" justifyContent="center" alignItems="center" padding={2}>
+    <>
       {colors.map((color) => (
         <MuiIconButton {...{ color }} key={color}>
           <Fingerprint20Regular />
         </MuiIconButton>
       ))}
-    </Stack>
+    </>
   ),
 };

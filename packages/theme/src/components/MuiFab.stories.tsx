@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { Add20Filled, Edit20Filled, Heart20Filled, Toolbox20Filled } from "@fluentui/react-icons";
-import { Fab, FabProps, Stack } from "@mui/material";
+import { Fab, FabProps, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 
 const variants: FabProps["variant"][] = ["circular", "extended"];
@@ -25,9 +25,15 @@ export default {
   component: Fab,
   title: "Theme/Inputs/Floating Action Button",
   decorators: [
-    (Story) => {
+    function Decorator(Story) {
+      const { spacing } = useTheme();
       return (
-        <Stack direction="row" padding={2} gap={2} justifyContent="center" alignItems="center">
+        <Stack
+          direction="row"
+          spacing={2}
+          useFlexGap
+          style={{ padding: spacing(2), justifyContent: "center", alignItems: "center" }}
+        >
           <Story />
         </Stack>
       );
@@ -72,9 +78,15 @@ export const Colors: StoryObj = {
 
 export const SizesAndVariants: StoryObj = {
   render: () => (
-    <Stack gap={2} alignItems="center">
+    <Stack spacing={2} useFlexGap style={{ alignItems: "center" }}>
       {variants.map((variant) => (
-        <Stack key={variant} direction="row" alignItems="center" gap={2}>
+        <Stack
+          key={variant}
+          direction="row"
+          spacing={2}
+          useFlexGap
+          style={{ alignItems: "center" }}
+        >
           {sizes.map((size) => (
             <Fab color="primary" key={size} {...{ size, variant }}>
               <Add20Filled />

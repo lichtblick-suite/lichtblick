@@ -224,7 +224,7 @@ export const PlotLegendRow = memo(function PlotLegendRowComponent({
       >
         <Typography
           noWrap={showPlotValuesInLegend}
-          flex="auto"
+          style={{ flex: "auto" }}
           variant="body2"
           className={cx({ [classes.disabledPathLabel]: !path.enabled })}
           data-testid="plot-legend-row-path-label"

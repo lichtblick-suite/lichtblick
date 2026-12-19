@@ -176,9 +176,7 @@ function RawMessages(props: PropsRawMessages) {
         {shouldDisplaySingleVal ? (
           <Typography
             variant="body1"
-            fontSize={fontSize}
-            whiteSpace="pre-wrap"
-            style={{ wordWrap: "break-word" }}
+            style={{ fontSize, whiteSpace: "pre-wrap", wordWrap: "break-word" }}
           >
             <MaybeCollapsedValue itemLabel={String(singleVal)} />
           </Typography>

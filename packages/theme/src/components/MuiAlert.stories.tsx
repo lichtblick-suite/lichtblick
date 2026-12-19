@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { AlertProps, AlertTitle, Alert as MuiAlert, Stack } from "@mui/material";
+import { AlertProps, AlertTitle, Alert as MuiAlert, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 
 const severities = ["error", "info", "success", "warning", "primary"] as AlertProps["severity"][];
@@ -17,16 +17,19 @@ export default {
     showTitle: false,
   },
   decorators: [
-    (_, { args: { showTitle, ...args } }) => (
-      <Stack gap={2} padding={2}>
-        {severities.map((severity) => (
-          <MuiAlert key={severity} variant={args.variant} severity={severity}>
-            {showTitle === true && <AlertTitle>{severity}</AlertTitle>}
-            This is a {severity} alert — check it out!
-          </MuiAlert>
-        ))}
-      </Stack>
-    ),
+    function Decorator(_, { args: { showTitle, ...args } }) {
+      const { spacing } = useTheme();
+      return (
+        <Stack spacing={2} useFlexGap style={{ padding: spacing(2) }}>
+          {severities.map((severity) => (
+            <MuiAlert key={severity} variant={args.variant} severity={severity}>
+              {showTitle === true && <AlertTitle>{severity}</AlertTitle>}
+              This is a {severity} alert — check it out!
+            </MuiAlert>
+          ))}
+        </Stack>
+      );
+    },
   ],
 } as Meta<AlertProps & { showTitle?: boolean }>;
 
