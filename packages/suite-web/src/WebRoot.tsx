@@ -14,6 +14,7 @@ import {
   FoxgloveWebSocketDataSourceFactory,
   IDataSourceFactory,
   IdbExtensionLoader,
+  createBuiltinExtensionLoader,
   McapLocalDataSourceFactory,
   RemoteDataSourceFactory,
   RemoteExtensionLoader,
@@ -48,6 +49,7 @@ export function WebRoot(props: {
   );
 
   const defaultExtensionLoaders: IExtensionLoader[] = [
+    createBuiltinExtensionLoader(),
     new IdbExtensionLoader("org"),
     new IdbExtensionLoader("local"),
   ];

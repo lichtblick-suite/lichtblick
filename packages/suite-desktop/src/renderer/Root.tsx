@@ -14,6 +14,7 @@ import {
   IAppConfiguration,
   IDataSourceFactory,
   IdbExtensionLoader,
+  createBuiltinExtensionLoader,
   McapLocalDataSourceFactory,
   OsContext,
   RemoteDataSourceFactory,
@@ -72,6 +73,7 @@ export default function Root(props: RootProps): React.JSX.Element {
   }, [appConfiguration]);
 
   const [extensionLoaders] = useState(() => [
+    createBuiltinExtensionLoader(),
     new IdbExtensionLoader("org"),
     new DesktopExtensionLoader(desktopBridge),
   ]);

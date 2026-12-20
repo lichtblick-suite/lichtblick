@@ -45,6 +45,23 @@ function createExtensionRegistryStore(
     (extensionLoader) => extensionLoader.namespace === "org" && extensionLoader.type === "browser",
   );
 
+  const builtinLoaders = loaders.filter((loader) => loader.type === "builtin");
+  const normalizeInfo = (info: ExtensionInfo, loader: IExtensionLoader): ExtensionInfo => {
+    const { source: _untrustedSource, ...metadata } = info;
+    return loader.type === "builtin" ? { ...metadata, source: "builtin" } : metadata;
+  };
+  // Populated only from the contributions produced by the normal refresh activation.
+  let builtinSnapshot: { extensionKeys: Set<string>; panelIds: Set<string> } | undefined;
+  let activeRefresh: Promise<void> | undefined;
+  const conflictsWithBuiltin = (info: ExtensionInfo, panels: Record<string, unknown>): boolean => {
+    if (!builtinSnapshot) {
+      return false;
+    }
+    const key = extensionUniqueKey(info);
+    return builtinSnapshot.extensionKeys.has(key) ||
+      Object.keys(panels).some((panelId) => builtinSnapshot?.panelIds.has(panelId) === true);
+  };
+
   return createStore((set, get) => {
     const isExtensionInstalled = (extensionId: string) => {
       return get().loadedExtensions.has(extensionId);
@@ -68,7 +85,13 @@ function createExtensionRegistryStore(
     };
 
     const installExtensions = async (namespace: Namespace, extensions: ExtensionData[]) => {
-      const namespaceLoaders = loaders.filter((loader) => loader.namespace === namespace);
+      if (activeRefresh) {
+        await activeRefresh;
+      }
+      if (!builtinSnapshot) {
+        await refreshAllExtensions();
+      }
+      const namespaceLoaders = loaders.filter((loader) => loader.namespace === namespace && loader.type !== "builtin");
       if (namespaceLoaders.length === 0) {
         throw new Error(`No extension loader found for namespace ${namespace}`);
       }
@@ -99,9 +122,14 @@ function createExtensionRegistryStore(
 
           // Only merge state once for the first successful installation
           if (!hasAnySuccess) {
-            get().mergeState(result.info, result.contributionPoints);
+            const normalizedInfo = normalizeInfo(result.info, loader);
+            if (conflictsWithBuiltin(normalizedInfo, result.contributionPoints.panels)) {
+              loaderResults.push({ loaderType: loader.type, success: false, error: new Error("Conflicts with a built-in extension") });
+              continue;
+            }
+            get().mergeState(normalizedInfo, result.contributionPoints);
             get().markExtensionAsInstalled(result.info.id);
-            mergedInfo = result.info;
+            mergedInfo = normalizedInfo;
             hasAnySuccess = true;
           }
         }
@@ -183,17 +211,27 @@ function createExtensionRegistryStore(
       contributionPoints: ContributionPoints,
     ): Promise<void> {
       try {
-        installedExtensions.push(extension);
+        const info = normalizeInfo(extension, loader);
+        if (loader.type !== "builtin" && conflictsWithBuiltin(info, {})) {
+          log.warn(`Skipping conflicting external extension ${info.id}`);
+          return;
+        }
 
+        installedExtensions.push(info);
         const { messageConverters, panelSettings, panels, topicAliasFunctions, cameraModels } =
           contributionPoints;
-        const unwrappedExtensionSource = await loadSingleExtension(
-          extension,
-          loader,
-          orgCacheLoader,
-        );
-        const newContributionPoints = buildContributionPoints(extension, unwrappedExtensionSource);
-
+        const unwrappedExtensionSource = loader.getModule
+          ? loader.getModule(extension.id)
+          : await loadSingleExtension(extension, loader, orgCacheLoader);
+        const newContributionPoints = buildContributionPoints(info, unwrappedExtensionSource);
+        if (loader.type !== "builtin" && conflictsWithBuiltin(info, newContributionPoints.panels)) {
+          const index = installedExtensions.indexOf(info);
+          if (index >= 0) {
+            installedExtensions.splice(index, 1);
+          }
+          log.warn(`Skipping conflicting external contributions from ${info.id}`);
+          return;
+        }
         _.assign(panels, newContributionPoints.panels);
         _.merge(panelSettings, newContributionPoints.panelSettings);
         messageConverters.push(...newContributionPoints.messageConverters);
@@ -236,7 +274,12 @@ function createExtensionRegistryStore(
       );
     }
 
-    const refreshAllExtensions = async () => {
+    const refreshAllExtensions = async (): Promise<void> => {
+      if (activeRefresh) {
+        await activeRefresh;
+        return;
+      }
+      const runRefresh = async () => {
       log.debug("Refreshing all extensions");
       if (loaders.length === 0) {
         return;
@@ -267,9 +310,14 @@ function createExtensionRegistryStore(
       };
 
       const localAndRemoteLoaders = loaders.filter(
-        (loader) => loader.namespace === "local" || loader.type === "server",
+        (loader) => loader.namespace === "local" || loader.type === "server" || loader.type === "builtin",
       );
-      await Promise.all(localAndRemoteLoaders.map(processLoader));
+      await Promise.all(builtinLoaders.map(processLoader));
+      builtinSnapshot = {
+        extensionKeys: new Set(installedExtensions.filter((info) => info.source === "builtin").map(extensionUniqueKey)),
+        panelIds: new Set(Object.keys(contributionPoints.panels)),
+      };
+      await Promise.all(localAndRemoteLoaders.filter((loader) => loader.type !== "builtin").map(processLoader));
 
       log.info(
         `Loaded ${installedExtensions.length} extensions in ${(performance.now() - start).toFixed(1)}ms`,
@@ -283,9 +331,19 @@ function createExtensionRegistryStore(
         installedCameraModels: contributionPoints.cameraModels,
         panelSettings: contributionPoints.panelSettings,
       });
+      };
+      activeRefresh = runRefresh();
+      try {
+        await activeRefresh;
+      } finally {
+        activeRefresh = undefined;
+      }
     };
 
     const uninstallExtension = async (namespace: Namespace, id: string) => {
+      if (get().installedExtensions?.some((ext) => ext.id === id && ext.namespace === namespace && ext.source === "builtin") === true) {
+        throw new Error("Built-in extensions cannot be uninstalled");
+      }
       const localLoaderType = isDesktopApp() ? "filesystem" : "browser";
       const loaderType: TypeExtensionLoader = namespace === "local" ? localLoaderType : "server";
 

@@ -30,6 +30,7 @@ export function useExtensionOperations(
   const downloadExtension = useExtensionCatalog((state) => state.downloadExtension);
   const installExtensions = useExtensionCatalog((state) => state.installExtensions);
   const uninstallExtension = useExtensionCatalog((state) => state.uninstallExtension);
+  const installedExtensions = useExtensionCatalog((state) => state.installedExtensions);
   const { enqueueSnackbar } = useSnackbar();
   const analytics = useAnalytics();
   const [operatingExtensionId, setOperatingExtensionId] = useState<string | undefined>();
@@ -57,7 +58,12 @@ export function useExtensionOperations(
 
       try {
         const extensionBuffer = await downloadExtension(url);
-        await installExtensions("local", [{ buffer: extensionBuffer }]);
+        const results = await installExtensions("local", [{ buffer: extensionBuffer }]);
+        const failed = results.find((result) => !result.success || result.error != undefined);
+        if (failed) {
+          const error = failed.loaderResults.find((result) => !result.success)?.error ?? failed.error;
+          throw error instanceof Error ? error : new Error("Failed to install extension");
+        }
         enqueueSnackbar(`${extension.name} installed successfully`, { variant: "success" });
         analytics.logEvent(AppEvent.EXTENSION_INSTALL, { type: extension.id });
         onInstallSuccess?.(extension.id);
@@ -75,6 +81,9 @@ export function useExtensionOperations(
 
   const handleUninstall = useCallback(
     async (extension: Immutable<ExtensionMarketplaceDetail>) => {
+      if (installedExtensions?.some((installed) => installed.id === extension.id && installed.namespace === (extension.namespace ?? "local") && installed.source === "builtin") === true) {
+        return;
+      }
       setOperatingExtensionId(extension.id);
       setOperationStatus(OperationStatus.UNINSTALLING);
 
@@ -93,7 +102,7 @@ export function useExtensionOperations(
         setOperationStatus(OperationStatus.IDLE);
       }
     },
-    [analytics, enqueueSnackbar, onUninstallSuccess, uninstallExtension],
+    [analytics, enqueueSnackbar, installedExtensions, onUninstallSuccess, uninstallExtension],
   );
 
   const isOperating = useCallback(

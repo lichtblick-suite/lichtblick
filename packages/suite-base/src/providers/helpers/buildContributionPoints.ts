@@ -26,7 +26,7 @@ const log = Logger.getLogger(__filename);
 
 export function buildContributionPoints(
   extension: ExtensionInfo,
-  unwrappedExtensionSource: string,
+  unwrappedExtensionSource: string | ExtensionModule,
 ): ContributionPoints {
   // registered panels stored by their fully qualified id
   // the fully qualified id is the extension name + panel name
@@ -100,12 +100,14 @@ export function buildContributionPoints(
   };
 
   try {
-    // eslint-disable-next-line no-new-func, @typescript-eslint/no-implied-eval
-    const fn = new Function("module", "require", unwrappedExtensionSource);
-
-    // load the extension module exports
-    fn(module, require, {});
-    const wrappedExtensionModule = module.exports as ExtensionModule;
+    if (typeof unwrappedExtensionSource === "string") {
+      // eslint-disable-next-line no-new-func, @typescript-eslint/no-implied-eval
+      const fn = new Function("module", "require", unwrappedExtensionSource);
+      fn(module, require, {});
+    }
+    const wrappedExtensionModule = typeof unwrappedExtensionSource === "string"
+      ? module.exports as ExtensionModule
+      : unwrappedExtensionSource;
 
     wrappedExtensionModule.activate(ctx);
   } catch (err: unknown) {

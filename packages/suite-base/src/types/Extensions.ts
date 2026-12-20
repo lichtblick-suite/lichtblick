@@ -11,6 +11,7 @@ import { Namespace } from "@lichtblick/suite-base/types";
  */
 export type ExtensionInfo = {
   id: string;
+  readonly source?: "builtin";
   description: string;
   displayName: string;
   homepage: string;

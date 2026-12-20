@@ -54,7 +54,7 @@ export default function ExtensionList({
 
   const handleBulkUninstall = useCallback(async () => {
     const selectedExtensions = entries.filter((entry) => selectedExtensionIds.includes(entry.id));
-    const extensionsToUninstall = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id));
+    const extensionsToUninstall = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id) && installedExtensions?.some((installed) => installed.id === ext.id && installed.namespace === namespace && installed.source === "builtin") !== true);
 
     if (extensionsToUninstall.length === 0) {
       enqueueSnackbar("No installed extensions to uninstall from selection", { variant: "info" });
@@ -94,6 +94,8 @@ export default function ExtensionList({
     enqueueSnackbar,
     entries,
     isExtensionInstalled,
+    installedExtensions,
+    namespace,
     selectedExtensionIds,
     uninstallExtension,
   ]);
@@ -113,6 +115,9 @@ export default function ExtensionList({
         const isInstalled = isExtensionInstalled(extension.id);
         const isExtensionOperating = isOperating(extension.id);
 
+        if (isInstalled && installedExtensions?.some((installed) => installed.id === extension.id && installed.namespace === namespace && installed.source === "builtin") === true) {
+          return undefined;
+        }
         if (isInstalled) {
           return (
             <UninstallButton
@@ -150,7 +155,7 @@ export default function ExtensionList({
     }
 
     const selectedExtensions = entries.filter((entry) => selectedExtensionIds.includes(entry.id));
-    const selectedInstalled = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id));
+    const selectedInstalled = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id) && installedExtensions?.some((info) => info.id === ext.id && info.namespace === namespace && info.source === "builtin") !== true);
 
     return (
       <Stack gap={1}>
