@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ExtensionModule } from "@lichtblick/suite";
-import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
 import { BuiltinExtensionLoader } from "@lichtblick/suite-base/services/extension/BuiltinExtensionLoader";
+import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
+
 import HelloWorld from "./HelloWorld";
 
 const extensions: readonly { info: ExtensionInfo; module: ExtensionModule }[] = [

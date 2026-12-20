@@ -284,7 +284,7 @@ function createExtensionRegistryStore(
     };
 
     const uninstallExtension = async (namespace: Namespace, id: string) => {
-      if (get().installedExtensions?.some((ext) => ext.id === id && ext.namespace === namespace && ext.source === "builtin")) {
+      if (get().installedExtensions?.some((ext) => ext.id === id && ext.namespace === namespace && ext.source === "builtin") === true) {
         throw new Error("Built-in extensions cannot be uninstalled");
       }
       const localLoaderType = isDesktopApp() ? "filesystem" : "browser";

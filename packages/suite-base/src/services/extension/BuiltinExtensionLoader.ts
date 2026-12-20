@@ -3,6 +3,7 @@
 
 import { ExtensionModule } from "@lichtblick/suite";
 import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
+
 import { IExtensionLoader, InstallExtensionProps, LoadedExtension } from "./IExtensionLoader";
 
 export class BuiltinExtensionLoader implements IExtensionLoader {
