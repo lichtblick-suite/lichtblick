@@ -61,4 +61,4 @@ export { IdbExtensionLoader } from "./services/extension/IdbExtensionLoader";
 export { LOCAL_STORAGE_APP_CONFIGURATION } from "./constants/browserStorageKeys";
 
 export { BuiltinExtensionLoader } from "./services/extension/BuiltinExtensionLoader";
-export { default as HelloWorldExtension } from "./builtinExtensions/HelloWorld";
+export { createBuiltinExtensionLoader } from "./builtinExtensions";

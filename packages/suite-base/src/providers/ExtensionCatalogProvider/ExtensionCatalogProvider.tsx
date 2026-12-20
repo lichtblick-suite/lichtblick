@@ -68,7 +68,7 @@ function createExtensionRegistryStore(
     };
 
     const installExtensions = async (namespace: Namespace, extensions: ExtensionData[]) => {
-      const namespaceLoaders = loaders.filter((loader) => loader.namespace === namespace);
+      const namespaceLoaders = loaders.filter((loader) => loader.namespace === namespace && loader.type !== "builtin");
       if (namespaceLoaders.length === 0) {
         throw new Error(`No extension loader found for namespace ${namespace}`);
       }
@@ -284,6 +284,9 @@ function createExtensionRegistryStore(
     };
 
     const uninstallExtension = async (namespace: Namespace, id: string) => {
+      if (get().installedExtensions?.some((ext) => ext.id === id && ext.namespace === namespace && ext.source === "builtin")) {
+        throw new Error("Built-in extensions cannot be uninstalled");
+      }
       const localLoaderType = isDesktopApp() ? "filesystem" : "browser";
       const loaderType: TypeExtensionLoader = namespace === "local" ? localLoaderType : "server";
 

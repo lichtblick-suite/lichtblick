@@ -54,7 +54,7 @@ export default function ExtensionList({
 
   const handleBulkUninstall = useCallback(async () => {
     const selectedExtensions = entries.filter((entry) => selectedExtensionIds.includes(entry.id));
-    const extensionsToUninstall = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id));
+    const extensionsToUninstall = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id) && !installedExtensions?.some((installed) => installed.id === ext.id && installed.source === "builtin"));
 
     if (extensionsToUninstall.length === 0) {
       enqueueSnackbar("No installed extensions to uninstall from selection", { variant: "info" });
@@ -113,6 +113,9 @@ export default function ExtensionList({
         const isInstalled = isExtensionInstalled(extension.id);
         const isExtensionOperating = isOperating(extension.id);
 
+        if (isInstalled && installedExtensions?.some((installed) => installed.id === extension.id && installed.source === "builtin")) {
+          return undefined;
+        }
         if (isInstalled) {
           return (
             <UninstallButton

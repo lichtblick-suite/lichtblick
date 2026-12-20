@@ -30,6 +30,7 @@ export function useExtensionOperations(
   const downloadExtension = useExtensionCatalog((state) => state.downloadExtension);
   const installExtensions = useExtensionCatalog((state) => state.installExtensions);
   const uninstallExtension = useExtensionCatalog((state) => state.uninstallExtension);
+  const installedExtensions = useExtensionCatalog((state) => state.installedExtensions);
   const { enqueueSnackbar } = useSnackbar();
   const analytics = useAnalytics();
   const [operatingExtensionId, setOperatingExtensionId] = useState<string | undefined>();
@@ -75,6 +76,9 @@ export function useExtensionOperations(
 
   const handleUninstall = useCallback(
     async (extension: Immutable<ExtensionMarketplaceDetail>) => {
+      if (installedExtensions?.some((installed) => installed.id === extension.id && installed.source === "builtin")) {
+        return;
+      }
       setOperatingExtensionId(extension.id);
       setOperationStatus(OperationStatus.UNINSTALLING);
 
@@ -93,7 +97,7 @@ export function useExtensionOperations(
         setOperationStatus(OperationStatus.IDLE);
       }
     },
-    [analytics, enqueueSnackbar, onUninstallSuccess, uninstallExtension],
+    [analytics, enqueueSnackbar, installedExtensions, onUninstallSuccess, uninstallExtension],
   );
 
   const isOperating = useCallback(

@@ -22,6 +22,7 @@ import {
   IExtensionLoader,
   LoadedExtension,
 } from "@lichtblick/suite-base/services/extension/IExtensionLoader";
+import { BuiltinExtensionLoader } from "@lichtblick/suite-base/services/extension/BuiltinExtensionLoader";
 import PanelSetup from "@lichtblick/suite-base/stories/PanelSetup";
 import ExtensionBuilder from "@lichtblick/suite-base/testing/builders/ExtensionBuilder";
 import { Namespace } from "@lichtblick/suite-base/types";
@@ -153,6 +154,32 @@ describe("ExtensionCatalogProvider", () => {
 
     return { result, extensionInfo, loadExtension };
   }
+
+  it("keeps built-ins across refresh and routes local FOXE operations to the writable loader", async () => {
+    (isDesktopApp as jest.Mock).mockReturnValue(false);
+    const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.test", namespace: "local" });
+    const localInfo = ExtensionBuilder.extensionInfo({ id: "external.test", namespace: "local" });
+    const builtin = new BuiltinExtensionLoader([{ info: builtinInfo, module: {
+      activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel: () => undefined }); },
+    } }]);
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      getExtensions: jest.fn().mockResolvedValue([localInfo]),
+      installExtension: jest.fn().mockResolvedValue(localInfo),
+    });
+    const { result } = await setup({ loadersOverride: [builtin, local] });
+    expect(result.current.installedPanels[`${builtinInfo.qualifiedName}.Hello`]).toBeDefined();
+    await act(async () => { await result.current.refreshAllExtensions(); });
+    expect(Object.keys(result.current.installedPanels).filter((key) => key.endsWith(".Hello"))).toHaveLength(1);
+    await act(async () => {
+      const installed = await result.current.installExtensions("local", [{ buffer: new Uint8Array() }]);
+      expect(installed[0]?.error).toBeUndefined();
+    });
+    expect(local.installExtension).toHaveBeenCalledTimes(1);
+    await expect(result.current.uninstallExtension("local", builtinInfo.id)).rejects.toThrow("Built-in");
+    expect(result.current.installedExtensions?.some((info) => info.id === builtinInfo.id)).toBe(true);
+    await act(async () => { await result.current.uninstallExtension("local", localInfo.id); });
+    expect(local.uninstallExtension).toHaveBeenCalledWith(localInfo.id);
+  });
 
   it("should load an extension from the loaders", async () => {
     const { loadExtension, result, extensionInfo } = await setup();

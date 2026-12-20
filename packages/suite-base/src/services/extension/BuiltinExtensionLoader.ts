@@ -12,11 +12,12 @@ export class BuiltinExtensionLoader implements IExtensionLoader {
   public constructor(private readonly extensions: readonly { info: ExtensionInfo; module: ExtensionModule }[]) {}
 
   public async getExtensions(): Promise<ExtensionInfo[]> {
-    return this.extensions.map(({ info }) => info);
+    return this.extensions.map(({ info }) => ({ ...info, source: "builtin" }));
   }
 
   public async getExtension(id: string): Promise<ExtensionInfo | undefined> {
-    return this.extensions.find(({ info }) => info.id === id)?.info;
+    const info = this.extensions.find(({ info: entry }) => entry.id === id)?.info;
+    return info ? { ...info, source: "builtin" } : undefined;
   }
 
   public getModule(id: string): ExtensionModule {
