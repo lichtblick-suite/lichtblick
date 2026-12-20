@@ -155,6 +155,56 @@ describe("ExtensionCatalogProvider", () => {
     return { result, extensionInfo, loadExtension };
   }
 
+  it("activates each builtin once per refresh, regardless of external queries or installs", async () => {
+    const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.lifecycle", namespace: "local" });
+    const externals = ["one", "two", "three"].map((id) =>
+      ExtensionBuilder.extensionInfo({ id: `external.${id}`, namespace: "local" }),
+    );
+    const activate = jest.fn();
+    // Use a real module so the counter observes the catalog's actual activation path.
+    const builtin = new BuiltinExtensionLoader([{ info: builtinInfo, module: {
+      activate: (ctx) => {
+        activate();
+        ctx.registerPanel({ name: "Hello", initPanel: () => undefined });
+      },
+    } }]);
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      getExtensions: jest.fn().mockResolvedValue(externals),
+      getExtension: jest.fn().mockResolvedValue(externals[0]),
+      installExtension: jest.fn().mockResolvedValue(externals[0]),
+    });
+    const { result } = await setup({ loadersOverride: [builtin, local] });
+    expect(activate).toHaveBeenCalledTimes(1);
+    await builtin.getExtensions();
+    await builtin.getExtension(builtinInfo.id);
+    await act(async () => {
+      await result.current.installExtensions("local", [{ buffer: new Uint8Array() }]);
+    });
+    expect(activate).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.refreshAllExtensions(); });
+    expect(activate).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the initial refresh before an immediate install without reactivating builtins", async () => {
+    const info = ExtensionBuilder.extensionInfo({ id: "builtin.initial", namespace: "local" });
+    const activate = jest.fn();
+    const builtin = new BuiltinExtensionLoader([{ info, module: { activate } }]);
+    const external = ExtensionBuilder.extensionInfo({ id: "external.initial", namespace: "local" });
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      installExtension: jest.fn().mockResolvedValue(external),
+    });
+    const { result } = renderHook(() => useExtensionCatalog((state) => state), {
+      wrapper: ({ children }) => (
+        <ExtensionCatalogProvider loaders={[builtin, local]}>{children}</ExtensionCatalogProvider>
+      ),
+    });
+    await act(async () => {
+      const outcomes = await result.current.installExtensions("local", [{ buffer: new Uint8Array() }]);
+      expect(outcomes[0]?.success).toBe(true);
+    });
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps built-ins across refresh and routes local FOXE operations to the writable loader", async () => {
     (isDesktopApp as jest.Mock).mockReturnValue(false);
     const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.test", namespace: "local" });

@@ -58,7 +58,12 @@ export function useExtensionOperations(
 
       try {
         const extensionBuffer = await downloadExtension(url);
-        await installExtensions("local", [{ buffer: extensionBuffer }]);
+        const results = await installExtensions("local", [{ buffer: extensionBuffer }]);
+        const failed = results.find((result) => !result.success || result.error != undefined);
+        if (failed) {
+          const error = failed.loaderResults.find((result) => !result.success)?.error ?? failed.error;
+          throw error instanceof Error ? error : new Error("Failed to install extension");
+        }
         enqueueSnackbar(`${extension.name} installed successfully`, { variant: "success" });
         analytics.logEvent(AppEvent.EXTENSION_INSTALL, { type: extension.id });
         onInstallSuccess?.(extension.id);

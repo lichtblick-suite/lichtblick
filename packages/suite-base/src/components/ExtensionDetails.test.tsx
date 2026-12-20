@@ -105,7 +105,7 @@ describe("ExtensionDetails Component", () => {
       (isDesktopApp as jest.Mock).mockReturnValue(true);
 
       mockDownloadExtension.mockResolvedValue(new Uint8Array());
-      mockInstallExtensions.mockResolvedValue({});
+      mockInstallExtensions.mockResolvedValue([{ success: true }]);
 
       render(<ExtensionDetails extension={mockExtension} onClose={() => {}} installed={false} />);
 
@@ -125,6 +125,26 @@ describe("ExtensionDetails Component", () => {
           type: mockExtension.id,
         });
       });
+    });
+
+    it("reports a resolved installation conflict instead of success", async () => {
+      (isDesktopApp as jest.Mock).mockReturnValue(true);
+      mockDownloadExtension.mockResolvedValue(new Uint8Array());
+      mockInstallExtensions.mockResolvedValue([{ success: false,
+        error: new Error("All loaders failed"),
+        loaderResults: [{ success: false, error: new Error("Conflicts with a built-in extension") }],
+      }]);
+      render(<ExtensionDetails extension={mockExtension} onClose={() => {}} installed={false} />);
+      fireEvent.click(screen.getByText("Install"));
+      await waitFor(() => {
+        expect(mockEnqueueSnackbar).toHaveBeenCalledWith("Conflicts with a built-in extension", {
+          variant: "error",
+        });
+      });
+      expect(mockEnqueueSnackbar).not.toHaveBeenCalledWith(
+        `${mockExtension.name} installed successfully`, { variant: "success" },
+      );
+      expect(mockLogEvent).not.toHaveBeenCalled();
     });
 
     it("displays an error message when not on desktop app", async () => {

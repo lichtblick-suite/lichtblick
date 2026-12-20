@@ -50,18 +50,16 @@ function createExtensionRegistryStore(
     const { source: _untrustedSource, ...metadata } = info;
     return loader.type === "builtin" ? { ...metadata, source: "builtin" } : metadata;
   };
-  const builtinEntries = async () => (await Promise.all(builtinLoaders.map(async (loader) =>
-    (await loader.getExtensions()).map((info) => ({ info: normalizeInfo(info, loader), loader })),
-  ))).flat();
-  const conflictsWithBuiltin = async (info: ExtensionInfo, panels: Record<string, unknown>) => {
-    const entries = await builtinEntries();
-    return entries.some(({ info: builtin, loader }) => {
-      if (info.id === builtin.id && info.namespace === builtin.namespace) {
-        return true;
-      }
-      const builtinPanels = buildContributionPoints(builtin, loader.getModule!(builtin.id)).panels;
-      return Object.keys(panels).some((panelId) => panelId in builtinPanels);
-    });
+  // Populated only from the contributions produced by the normal refresh activation.
+  let builtinSnapshot: { extensionKeys: Set<string>; panelIds: Set<string> } | undefined;
+  let activeRefresh: Promise<void> | undefined;
+  const conflictsWithBuiltin = (info: ExtensionInfo, panels: Record<string, unknown>): boolean => {
+    if (!builtinSnapshot) {
+      return false;
+    }
+    const key = extensionUniqueKey(info);
+    return builtinSnapshot.extensionKeys.has(key) ||
+      Object.keys(panels).some((panelId) => builtinSnapshot?.panelIds.has(panelId) === true);
   };
 
   return createStore((set, get) => {
@@ -87,6 +85,12 @@ function createExtensionRegistryStore(
     };
 
     const installExtensions = async (namespace: Namespace, extensions: ExtensionData[]) => {
+      if (activeRefresh) {
+        await activeRefresh;
+      }
+      if (!builtinSnapshot) {
+        await refreshAllExtensions();
+      }
       const namespaceLoaders = loaders.filter((loader) => loader.namespace === namespace && loader.type !== "builtin");
       if (namespaceLoaders.length === 0) {
         throw new Error(`No extension loader found for namespace ${namespace}`);
@@ -119,7 +123,7 @@ function createExtensionRegistryStore(
           // Only merge state once for the first successful installation
           if (!hasAnySuccess) {
             const normalizedInfo = normalizeInfo(result.info, loader);
-            if (await conflictsWithBuiltin(normalizedInfo, result.contributionPoints.panels)) {
+            if (conflictsWithBuiltin(normalizedInfo, result.contributionPoints.panels)) {
               loaderResults.push({ loaderType: loader.type, success: false, error: new Error("Conflicts with a built-in extension") });
               continue;
             }
@@ -208,7 +212,7 @@ function createExtensionRegistryStore(
     ): Promise<void> {
       try {
         const info = normalizeInfo(extension, loader);
-        if (loader.type !== "builtin" && await conflictsWithBuiltin(info, {})) {
+        if (loader.type !== "builtin" && conflictsWithBuiltin(info, {})) {
           log.warn(`Skipping conflicting external extension ${info.id}`);
           return;
         }
@@ -220,7 +224,7 @@ function createExtensionRegistryStore(
           ? loader.getModule(extension.id)
           : await loadSingleExtension(extension, loader, orgCacheLoader);
         const newContributionPoints = buildContributionPoints(info, unwrappedExtensionSource);
-        if (loader.type !== "builtin" && await conflictsWithBuiltin(info, newContributionPoints.panels)) {
+        if (loader.type !== "builtin" && conflictsWithBuiltin(info, newContributionPoints.panels)) {
           const index = installedExtensions.indexOf(info);
           if (index >= 0) {
             installedExtensions.splice(index, 1);
@@ -270,7 +274,12 @@ function createExtensionRegistryStore(
       );
     }
 
-    const refreshAllExtensions = async () => {
+    const refreshAllExtensions = async (): Promise<void> => {
+      if (activeRefresh) {
+        await activeRefresh;
+        return;
+      }
+      const runRefresh = async () => {
       log.debug("Refreshing all extensions");
       if (loaders.length === 0) {
         return;
@@ -304,6 +313,10 @@ function createExtensionRegistryStore(
         (loader) => loader.namespace === "local" || loader.type === "server" || loader.type === "builtin",
       );
       await Promise.all(builtinLoaders.map(processLoader));
+      builtinSnapshot = {
+        extensionKeys: new Set(installedExtensions.filter((info) => info.source === "builtin").map(extensionUniqueKey)),
+        panelIds: new Set(Object.keys(contributionPoints.panels)),
+      };
       await Promise.all(localAndRemoteLoaders.filter((loader) => loader.type !== "builtin").map(processLoader));
 
       log.info(
@@ -318,6 +331,13 @@ function createExtensionRegistryStore(
         installedCameraModels: contributionPoints.cameraModels,
         panelSettings: contributionPoints.panelSettings,
       });
+      };
+      activeRefresh = runRefresh();
+      try {
+        await activeRefresh;
+      } finally {
+        activeRefresh = undefined;
+      }
     };
 
     const uninstallExtension = async (namespace: Namespace, id: string) => {
