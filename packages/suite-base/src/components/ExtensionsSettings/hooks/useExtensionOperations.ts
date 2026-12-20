@@ -61,7 +61,8 @@ export function useExtensionOperations(
         const results = await installExtensions("local", [{ buffer: extensionBuffer }]);
         const failed = results.find((result) => !result.success || result.error != undefined);
         if (failed) {
-          const error = failed.loaderResults.find((result) => !result.success)?.error ?? failed.error;
+          const error =
+            failed.loaderResults?.find((result) => !result.success)?.error ?? failed.error;
           throw error instanceof Error ? error : new Error("Failed to install extension");
         }
         enqueueSnackbar(`${extension.name} installed successfully`, { variant: "success" });

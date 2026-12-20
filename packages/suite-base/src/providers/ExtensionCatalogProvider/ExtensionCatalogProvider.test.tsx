@@ -220,9 +220,9 @@ describe("ExtensionCatalogProvider", () => {
       uninstallExtension: uninstallMock,
     });
     const { result } = await setup({ loadersOverride: [builtin, local] });
-    expect(result.current.installedPanels[`${builtinInfo.qualifiedName}.Hello`]).toBeDefined();
+    expect(result.current.installedPanels?.[`${builtinInfo.qualifiedName}.Hello`]).toBeDefined();
     await act(async () => { await result.current.refreshAllExtensions(); });
-    expect(Object.keys(result.current.installedPanels).filter((key) => key.endsWith(".Hello"))).toHaveLength(1);
+    expect(Object.keys(result.current.installedPanels ?? {}).filter((key) => key.endsWith(".Hello"))).toHaveLength(1);
     await act(async () => {
       const installed = await result.current.installExtensions("local", [{ buffer: new Uint8Array() }]);
       expect(installed[0]?.error).toBeUndefined();
@@ -264,7 +264,7 @@ describe("ExtensionCatalogProvider", () => {
     const { result } = await setup({ loadersOverride: [builtin, local] });
     expect(result.current.installedExtensions).toHaveLength(1);
     expect(result.current.installedExtensions?.[0]?.source).toBe("builtin");
-    expect(result.current.installedPanels["builtin.test.Hello"]).toBeDefined();
+    expect(result.current.installedPanels?.["builtin.test.Hello"]).toBeDefined();
     await act(async () => { await result.current.refreshAllExtensions(); });
     expect(result.current.installedExtensions).toHaveLength(1);
     expect(uninstallMock).not.toHaveBeenCalled();
@@ -285,7 +285,7 @@ describe("ExtensionCatalogProvider", () => {
       loadExtension: jest.fn().mockResolvedValue({ raw: `module.exports = { activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel() {} }); } }` }),
     });
     const { result } = await setup({ loadersOverride: [builtin, local] });
-    expect(result.current.installedPanels["shared.panel.Hello"]?.extensionId).toBe(builtinInfo.id);
+    expect(result.current.installedPanels?.["shared.panel.Hello"]?.extensionId).toBe(builtinInfo.id);
     expect(result.current.installedExtensions?.map((info) => info.id)).toEqual([builtinInfo.id]);
     warn.mockRestore();
   });

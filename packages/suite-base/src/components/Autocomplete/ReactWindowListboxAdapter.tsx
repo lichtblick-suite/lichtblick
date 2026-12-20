@@ -42,7 +42,7 @@ const useStyles = makeStyles()((theme) => ({
 
 /** The type of each child component from the Autocomplete */
 export type ListboxAdapterChild = [
-  React.HTMLAttributes<HTMLLIElement>,
+  React.HTMLAttributes<HTMLLIElement> & { key: React.Key },
   FzfResultItem,
   AutocompleteRenderOptionState,
 ];
@@ -111,15 +111,17 @@ function FixedSizeListRenderRow(
 
   const inlineStyle = {
     ...style,
-    top: (style.top as number) + Constants.LISTBOX_PADDING,
+    // react-window positions rows with translateY. Only apply the list padding here.
+    top: Constants.LISTBOX_PADDING,
   };
 
-  const [optProps, item, opt] = dataSet;
+  const [{ key, ...optProps }, item, opt] = dataSet;
   const itemValue = item.item;
 
   return (
     <div style={inlineStyle} key={itemValue}>
       <MenuItem
+        key={key}
         {...optProps}
         dense
         component="span"

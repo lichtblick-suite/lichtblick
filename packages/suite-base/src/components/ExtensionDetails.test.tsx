@@ -127,6 +127,24 @@ describe("ExtensionDetails Component", () => {
       });
     });
 
+    it("shows the installation error when loader results are absent", async () => {
+      (isDesktopApp as jest.Mock).mockReturnValue(true);
+      mockDownloadExtension.mockResolvedValue(new Uint8Array());
+      mockInstallExtensions.mockResolvedValue([
+        { success: false, error: new Error("Extension archive is invalid") },
+      ]);
+
+      render(<ExtensionDetails extension={mockExtension} onClose={() => {}} installed={false} />);
+      fireEvent.click(screen.getByText("Install"));
+
+      await waitFor(() => {
+        expect(mockEnqueueSnackbar).toHaveBeenCalledWith("Extension archive is invalid", {
+          variant: "error",
+        });
+      });
+      expect(mockLogEvent).not.toHaveBeenCalled();
+    });
+
     it("reports a resolved installation conflict instead of success", async () => {
       (isDesktopApp as jest.Mock).mockReturnValue(true);
       mockDownloadExtension.mockResolvedValue(new Uint8Array());
