@@ -5,7 +5,12 @@ This file helps AI coding agents work effectively in the Lichtblick monorepo.
 ## Quick Start
 
 - Use Node.js 24+ (see `.nvmrc`).
-- Enable Corepack and install dependencies with Yarn 3.6.3:
+- Use the Yarn version pinned in `package.json` through Corepack.
+- In Codex Cloud, use `./ci/yarn-cloud.sh` in place of `yarn` for every command.
+  It uses workspace caches, inherits proxy settings and defaults to registry.npmjs.org
+  for both Corepack and Yarn. For unit tests in a fresh checkout, start with
+  `./ci/yarn-cloud.sh install --immutable --mode=skip-build` to skip desktop binary downloads.
+- For local development, enable Corepack and install dependencies with Yarn.
 
 ```sh
 corepack enable
