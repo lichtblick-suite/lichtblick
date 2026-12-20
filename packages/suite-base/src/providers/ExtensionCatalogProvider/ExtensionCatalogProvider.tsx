@@ -187,11 +187,9 @@ function createExtensionRegistryStore(
 
         const { messageConverters, panelSettings, panels, topicAliasFunctions, cameraModels } =
           contributionPoints;
-        const unwrappedExtensionSource = await loadSingleExtension(
-          extension,
-          loader,
-          orgCacheLoader,
-        );
+        const unwrappedExtensionSource = loader.getModule
+          ? loader.getModule(extension.id)
+          : await loadSingleExtension(extension, loader, orgCacheLoader);
         const newContributionPoints = buildContributionPoints(extension, unwrappedExtensionSource);
 
         _.assign(panels, newContributionPoints.panels);
@@ -267,7 +265,7 @@ function createExtensionRegistryStore(
       };
 
       const localAndRemoteLoaders = loaders.filter(
-        (loader) => loader.namespace === "local" || loader.type === "server",
+        (loader) => loader.namespace === "local" || loader.type === "server" || loader.type === "builtin",
       );
       await Promise.all(localAndRemoteLoaders.map(processLoader));
 

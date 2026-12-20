@@ -14,6 +14,8 @@ import {
   IAppConfiguration,
   IDataSourceFactory,
   IdbExtensionLoader,
+  BuiltinExtensionLoader,
+  HelloWorldExtension,
   McapLocalDataSourceFactory,
   OsContext,
   RemoteDataSourceFactory,
@@ -72,6 +74,7 @@ export default function Root(props: RootProps): React.JSX.Element {
   }, [appConfiguration]);
 
   const [extensionLoaders] = useState(() => [
+    new BuiltinExtensionLoader([{ info: { id: "builtin.hello-world", name: "hello-world", qualifiedName: "builtin.hello-world", displayName: "Hello World", description: "Built-in example panel", homepage: "", keywords: [], license: "MPL-2.0", namespace: "local", publisher: "Lichtblick", version: "1.0.0" }, module: HelloWorldExtension }]),
     new IdbExtensionLoader("org"),
     new DesktopExtensionLoader(desktopBridge),
   ]);

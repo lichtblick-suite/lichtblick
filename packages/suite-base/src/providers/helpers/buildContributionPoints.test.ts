@@ -191,3 +191,15 @@ describe("buildContributionPoints", () => {
     delete (globalThis as any).topicAliasFunction;
   });
 });
+
+test("activates a directly imported built-in module", () => {
+  const info = {
+    id: "builtin.test", name: "test", qualifiedName: "builtin.test", displayName: "Test",
+    description: "", homepage: "", keywords: [], license: "MPL-2.0", namespace: "local" as const,
+    publisher: "Lichtblick", version: "1.0.0",
+  };
+  const points = buildContributionPoints(info, {
+    activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel: () => undefined }); },
+  });
+  expect(points.panels["builtin.test.Hello"]).toBeDefined();
+});
