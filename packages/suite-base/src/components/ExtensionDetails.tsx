@@ -23,6 +23,7 @@ import {
 import Stack from "@lichtblick/suite-base/components/Stack";
 import TextContent from "@lichtblick/suite-base/components/TextContent";
 import { ExtensionDetailsProps, OperationStatus } from "@lichtblick/suite-base/components/types";
+import { useExtensionCatalog } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { useExtensionMarketplace } from "@lichtblick/suite-base/context/ExtensionMarketplaceContext";
 import { isValidUrl } from "@lichtblick/suite-base/util/isValidURL";
 
@@ -43,6 +44,9 @@ export function ExtensionDetails({
 }: Readonly<ExtensionDetailsProps>): React.ReactElement {
   const { classes } = useStylesExtensionDetails();
   const [isInstalled, setIsInstalled] = useState(installed);
+  const isBuiltin = useExtensionCatalog((state) => state.installedExtensions?.some(
+    (info) => info.id === extension.id && info.namespace === (extension.namespace ?? "local") && info.source === "builtin",
+  ) === true);
   const [activeTab, setActiveTab] = useState<number>(0);
   const isMounted = useMountedState();
   const marketplace = useExtensionMarketplace();
@@ -125,7 +129,7 @@ export function ExtensionDetails({
             {extension.description}
           </Typography>
         </Stack>
-        {isInstalled ? (
+        {isInstalled && isBuiltin ? undefined : isInstalled ? (
           <UninstallButton
             extension={extension}
             onAction={handleUninstall}

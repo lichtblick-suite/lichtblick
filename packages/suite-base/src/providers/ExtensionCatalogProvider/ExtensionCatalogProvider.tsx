@@ -45,6 +45,25 @@ function createExtensionRegistryStore(
     (extensionLoader) => extensionLoader.namespace === "org" && extensionLoader.type === "browser",
   );
 
+  const builtinLoaders = loaders.filter((loader) => loader.type === "builtin");
+  const normalizeInfo = (info: ExtensionInfo, loader: IExtensionLoader): ExtensionInfo => {
+    const { source: _untrustedSource, ...metadata } = info;
+    return loader.type === "builtin" ? { ...metadata, source: "builtin" } : metadata;
+  };
+  const builtinEntries = async () => (await Promise.all(builtinLoaders.map(async (loader) =>
+    (await loader.getExtensions()).map((info) => ({ info: normalizeInfo(info, loader), loader })),
+  ))).flat();
+  const conflictsWithBuiltin = async (info: ExtensionInfo, panels: Record<string, unknown>) => {
+    const entries = await builtinEntries();
+    return entries.some(({ info: builtin, loader }) => {
+      if (info.id === builtin.id && info.namespace === builtin.namespace) {
+        return true;
+      }
+      const builtinPanels = buildContributionPoints(builtin, loader.getModule!(builtin.id)).panels;
+      return Object.keys(panels).some((panelId) => panelId in builtinPanels);
+    });
+  };
+
   return createStore((set, get) => {
     const isExtensionInstalled = (extensionId: string) => {
       return get().loadedExtensions.has(extensionId);
@@ -99,9 +118,14 @@ function createExtensionRegistryStore(
 
           // Only merge state once for the first successful installation
           if (!hasAnySuccess) {
-            get().mergeState(result.info, result.contributionPoints);
+            const normalizedInfo = normalizeInfo(result.info, loader);
+            if (await conflictsWithBuiltin(normalizedInfo, result.contributionPoints.panels)) {
+              loaderResults.push({ loaderType: loader.type, success: false, error: new Error("Conflicts with a built-in extension") });
+              continue;
+            }
+            get().mergeState(normalizedInfo, result.contributionPoints);
             get().markExtensionAsInstalled(result.info.id);
-            mergedInfo = result.info;
+            mergedInfo = normalizedInfo;
             hasAnySuccess = true;
           }
         }
@@ -183,15 +207,27 @@ function createExtensionRegistryStore(
       contributionPoints: ContributionPoints,
     ): Promise<void> {
       try {
-        installedExtensions.push(extension);
+        const info = normalizeInfo(extension, loader);
+        if (loader.type !== "builtin" && await conflictsWithBuiltin(info, {})) {
+          log.warn(`Skipping conflicting external extension ${info.id}`);
+          return;
+        }
 
+        installedExtensions.push(info);
         const { messageConverters, panelSettings, panels, topicAliasFunctions, cameraModels } =
           contributionPoints;
         const unwrappedExtensionSource = loader.getModule
           ? loader.getModule(extension.id)
           : await loadSingleExtension(extension, loader, orgCacheLoader);
-        const newContributionPoints = buildContributionPoints(extension, unwrappedExtensionSource);
-
+        const newContributionPoints = buildContributionPoints(info, unwrappedExtensionSource);
+        if (loader.type !== "builtin" && await conflictsWithBuiltin(info, newContributionPoints.panels)) {
+          const index = installedExtensions.indexOf(info);
+          if (index >= 0) {
+            installedExtensions.splice(index, 1);
+          }
+          log.warn(`Skipping conflicting external contributions from ${info.id}`);
+          return;
+        }
         _.assign(panels, newContributionPoints.panels);
         _.merge(panelSettings, newContributionPoints.panelSettings);
         messageConverters.push(...newContributionPoints.messageConverters);
@@ -267,7 +303,8 @@ function createExtensionRegistryStore(
       const localAndRemoteLoaders = loaders.filter(
         (loader) => loader.namespace === "local" || loader.type === "server" || loader.type === "builtin",
       );
-      await Promise.all(localAndRemoteLoaders.map(processLoader));
+      await Promise.all(builtinLoaders.map(processLoader));
+      await Promise.all(localAndRemoteLoaders.filter((loader) => loader.type !== "builtin").map(processLoader));
 
       log.info(
         `Loaded ${installedExtensions.length} extensions in ${(performance.now() - start).toFixed(1)}ms`,

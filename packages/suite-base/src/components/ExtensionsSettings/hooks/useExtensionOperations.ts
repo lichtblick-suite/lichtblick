@@ -76,7 +76,7 @@ export function useExtensionOperations(
 
   const handleUninstall = useCallback(
     async (extension: Immutable<ExtensionMarketplaceDetail>) => {
-      if (installedExtensions?.some((installed) => installed.id === extension.id && installed.source === "builtin") === true) {
+      if (installedExtensions?.some((installed) => installed.id === extension.id && installed.namespace === (extension.namespace ?? "local") && installed.source === "builtin") === true) {
         return;
       }
       setOperatingExtensionId(extension.id);

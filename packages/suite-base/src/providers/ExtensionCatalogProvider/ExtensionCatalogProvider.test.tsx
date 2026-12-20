@@ -184,6 +184,82 @@ describe("ExtensionCatalogProvider", () => {
     expect(uninstallMock).toHaveBeenCalledWith(localInfo.id);
   });
 
+  it("ignores forged builtin metadata on external extensions", async () => {
+    (isDesktopApp as jest.Mock).mockReturnValue(false);
+    const external = ExtensionBuilder.extensionInfo({ namespace: "local", source: "builtin" });
+    const uninstallMock = jest.fn();
+    const loader = createMockLoader({ namespace: "local", type: "browser",
+      getExtensions: jest.fn().mockResolvedValue([external]), uninstallExtension: uninstallMock });
+    const { result } = await setup({ loadersOverride: [loader] });
+    expect(result.current.installedExtensions?.[0]?.source).toBeUndefined();
+    await act(async () => { await result.current.uninstallExtension("local", external.id); });
+    expect(uninstallMock).toHaveBeenCalledWith(external.id);
+  });
+
+  it("preserves builtin contributions when stored external identity collides", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.test", namespace: "local",
+      qualifiedName: "builtin.test" });
+    const external = ExtensionBuilder.extensionInfo({ id: builtinInfo.id, namespace: "local",
+      qualifiedName: "builtin.test", source: "builtin" });
+    const builtin = new BuiltinExtensionLoader([{ info: builtinInfo, module: {
+      activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel: () => undefined }); },
+    } }]);
+    const uninstallMock = jest.fn();
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      getExtensions: jest.fn().mockResolvedValue([external]),
+      uninstallExtension: uninstallMock,
+      loadExtension: jest.fn().mockResolvedValue({ raw: `module.exports = { activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel() {} }); } }` }),
+    });
+    const { result } = await setup({ loadersOverride: [builtin, local] });
+    expect(result.current.installedExtensions).toHaveLength(1);
+    expect(result.current.installedExtensions?.[0]?.source).toBe("builtin");
+    expect(result.current.installedPanels["builtin.test.Hello"]).toBeDefined();
+    await act(async () => { await result.current.refreshAllExtensions(); });
+    expect(result.current.installedExtensions).toHaveLength(1);
+    expect(uninstallMock).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("does not replace a builtin panel with an external panel of the same name", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.test", namespace: "local",
+      qualifiedName: "shared.panel" });
+    const external = ExtensionBuilder.extensionInfo({ id: "external.test", namespace: "local",
+      qualifiedName: "shared.panel" });
+    const builtin = new BuiltinExtensionLoader([{ info: builtinInfo, module: {
+      activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel: () => undefined }); },
+    } }]);
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      getExtensions: jest.fn().mockResolvedValue([external]),
+      loadExtension: jest.fn().mockResolvedValue({ raw: `module.exports = { activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel() {} }); } }` }),
+    });
+    const { result } = await setup({ loadersOverride: [builtin, local] });
+    expect(result.current.installedPanels["shared.panel.Hello"]?.extensionId).toBe(builtinInfo.id);
+    expect(result.current.installedExtensions?.map((info) => info.id)).toEqual([builtinInfo.id]);
+    warn.mockRestore();
+  });
+
+  it("reports an installed external collision without deleting its stored file", async () => {
+    const builtinInfo = ExtensionBuilder.extensionInfo({ id: "builtin.test", namespace: "local" });
+    const external = ExtensionBuilder.extensionInfo({ id: builtinInfo.id, namespace: "local",
+      source: "builtin" });
+    const builtin = new BuiltinExtensionLoader([{ info: builtinInfo, module: {
+      activate() { /* no contributions */ },
+    } }]);
+    const installMock = jest.fn().mockResolvedValue(external);
+    const uninstallMock = jest.fn();
+    const local = createMockLoader({ namespace: "local", type: "browser",
+      installExtension: installMock, uninstallExtension: uninstallMock });
+    const { result } = await setup({ loadersOverride: [builtin, local] });
+    let outcome: InstallExtensionsResult[] = [];
+    await act(async () => { outcome = await result.current.installExtensions("local", [{ buffer: new Uint8Array() }]); });
+    expect(outcome[0]?.success).toBe(false);
+    expect(installMock).toHaveBeenCalledTimes(1);
+    expect(uninstallMock).not.toHaveBeenCalled();
+    expect(result.current.installedExtensions?.[0]?.source).toBe("builtin");
+  });
+
   it("should load an extension from the loaders", async () => {
     const { loadExtension, result, extensionInfo } = await setup();
 
