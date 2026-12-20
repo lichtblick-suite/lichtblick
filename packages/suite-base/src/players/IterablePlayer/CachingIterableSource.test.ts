@@ -150,7 +150,7 @@ describe("CachingIterableSource", () => {
     }
   });
 
-  it("should purge the cache when topics change", async () => {
+  it("retains coverage without replaying messages when all topics are removed", async () => {
     const source = new TestSource();
     const bufferedSource = new CachingIterableSource(source);
 
@@ -189,8 +189,8 @@ describe("CachingIterableSource", () => {
         topics: new Map(),
       });
 
-      await messageIterator.next();
-      expect(bufferedSource.loadedRanges()).toEqual([{ start: 0, end: 0 }]);
+      expect((await messageIterator.next()).done).toBe(true);
+      expect(bufferedSource.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
     }
   });
 
@@ -607,7 +607,9 @@ describe("CachingIterableSource", () => {
 
   it("should getBackfillMessages from multiple cache blocks", async () => {
     const source = new TestSource();
-    const bufferedSource = new CachingIterableSource(source, { maxBlockSize: 100 });
+    const bufferedSource = new CachingIterableSource(source, {
+      maxBlockSize: 100,
+    });
 
     await bufferedSource.initialize();
 
@@ -766,24 +768,20 @@ describe("CachingIterableSource", () => {
     }
   });
 
-  it("should clear the cache when topics change", async () => {
+  it("keeps every loaded range stable when toggling A off and on with B and C active", async () => {
     const source = new TestSource();
-    const bufferedSource = new CachingIterableSource(source, {
-      maxBlockSize: 1000,
-      maxTotalSize: 1000,
-    });
-
-    await bufferedSource.initialize();
-
-    source.messageIterator = async function* messageIterator(
-      _args: MessageIteratorArgs,
-    ): AsyncIterableIterator<Readonly<IteratorResult>> {
-      for (let i = 0; i < 10; ++i) {
+    const cache = new CachingIterableSource(source);
+    await cache.initialize();
+    const topics = mockTopicSelection("A", "B", "C");
+    const start = { sec: 2, nsec: 0 };
+    const end = { sec: 8, nsec: 0 };
+    source.messageIterator = async function* (): AsyncIterableIterator<IteratorResult> {
+      for (const topic of topics.keys()) {
         yield {
           type: "message-event",
           msgEvent: {
-            topic: "a",
-            receiveTime: { sec: i, nsec: 0 },
+            topic,
+            receiveTime: { sec: 4, nsec: 0 },
             message: undefined,
             sizeInBytes: 100,
             schemaName: "foo",
@@ -791,30 +789,134 @@ describe("CachingIterableSource", () => {
         };
       }
     };
-
-    {
-      const messageIterator = bufferedSource.messageIterator({
-        topics: mockTopicSelection("a"),
-      });
-
-      // load all the messages into cache
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      for await (const _ of messageIterator) {
-        // no-op
+    async function read(selection: MessageIteratorArgs["topics"]): Promise<string[]> {
+      const result: string[] = [];
+      for await (const item of cache.messageIterator({
+        topics: selection,
+        start,
+        end,
+      })) {
+        if (item.type === "message-event") {
+          result.push(item.msgEvent.topic);
+        }
       }
-
-      expect(bufferedSource.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
+      return result;
     }
 
-    {
-      const messageIterator = bufferedSource.messageIterator({
+    expect(await read(topics)).toEqual(["A", "B", "C"]);
+    const expected = [{ start: 0.2, end: 0.8 }];
+    expect(cache.loadedRanges()).toEqual(expected);
+    source.messageIterator = () => {
+      throw new Error("toggling A should not trigger another source read");
+    };
+    cache.on("loadedRangesChange", () => {
+      expect(cache.loadedRanges()).toEqual(expected);
+    });
+    for (const selection of [mockTopicSelection("B", "C"), topics]) {
+      expect(await read(selection)).toEqual([...selection.keys()]);
+      expect(cache.loadedRanges()).toEqual(expected);
+    }
+  });
+
+  it("reads only missing topics and reuses cached supersets", async () => {
+    const source = new TestSource();
+    const cache = new CachingIterableSource(source);
+    await cache.initialize();
+    const reads: string[][] = [];
+    source.messageIterator = async function* (args): AsyncIterableIterator<IteratorResult> {
+      reads.push([...args.topics.keys()]);
+      const messages = [
+        ["a", 1],
+        ["b", 2],
+        ["a", 3],
+        ["b", 3],
+      ] as const;
+      for (const [topic, sec] of messages) {
+        if (args.topics.has(topic)) {
+          yield {
+            type: "message-event",
+            msgEvent: {
+              topic,
+              receiveTime: { sec, nsec: 0 },
+              message: undefined,
+              sizeInBytes: 100,
+              schemaName: "foo",
+            },
+          };
+        }
+      }
+    };
+
+    async function read(topics: MessageIteratorArgs["topics"]): Promise<string[]> {
+      const events: string[] = [];
+      for await (const item of cache.messageIterator({ topics })) {
+        if (item.type === "message-event") {
+          events.push(item.msgEvent.topic);
+        }
+      }
+      return events;
+    }
+
+    expect(await read(mockTopicSelection("a"))).toEqual(["a", "a"]);
+    const both = mockTopicSelection("a", "b");
+    expect(await read(both)).toEqual(["a", "b", "a", "b"]);
+    const subset = mockTopicSelection("b");
+    subset.set("b", { topic: "b", preloadType: "full" });
+    expect(await read(subset)).toEqual(["b", "b"]);
+    expect(cache.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
+    expect(await read(both)).toEqual(["a", "b", "a", "b"]);
+    expect(reads).toEqual([["a"], ["b"]]);
+    expect(cache.getCacheSize()).toBe(400);
+
+    const changed = mockTopicSelection("a", "b");
+    changed.set("b", { topic: "b", fields: ["x"] });
+    source.getBackfillMessages = async ({ topics }) => {
+      expect([...topics.keys()]).toEqual(["b"]);
+      return [];
+    };
+    const backfill = await cache.getBackfillMessages({
+      topics: changed,
+      time: { sec: 4, nsec: 0 },
+    });
+    expect(backfill.map((event) => event.topic)).toEqual(["a"]);
+    expect(await read(changed)).toEqual(["a", "b", "a", "b"]);
+    expect(reads).toEqual([["a"], ["b"], ["b"]]);
+  });
+
+  it("preserves both sides of a bounded incremental read", async () => {
+    const source = new TestSource();
+    const cache = new CachingIterableSource(source);
+    await cache.initialize();
+    const topics = mockTopicSelection("a");
+    await cache.messageIterator({ topics }).next();
+    await cache
+      .messageIterator({
         topics: mockTopicSelection("a", "b"),
-      });
+        start: { sec: 3, nsec: 0 },
+        end: { sec: 6, nsec: 0 },
+      })
+      .next();
+    expect(cache.loadedRanges()).toEqual([{ start: 0.3, end: 0.6 }]);
+    source.messageIterator = () => {
+      throw new Error("all three blocks already cover a");
+    };
+    await cache.messageIterator({ topics }).next();
+    expect(cache.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
+  });
 
-      await messageIterator.next();
-
-      expect(bufferedSource.loadedRanges()).toEqual([{ start: 0, end: 0 }]);
-    }
+  it("reports only ranges that cover every requested topic", async () => {
+    const source = new TestSource();
+    const cache = new CachingIterableSource(source);
+    await cache.initialize();
+    const both = mockTopicSelection("a", "b");
+    const start = { sec: 5, nsec: 0 };
+    await cache.messageIterator({ topics: both, start }).next();
+    await cache.messageIterator({ topics: mockTopicSelection("a") }).next();
+    expect(cache.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
+    await cache.messageIterator({ topics: both, start }).next();
+    expect(cache.loadedRanges()).toEqual([{ start: 0.5, end: 1 }]);
+    await cache.messageIterator({ topics: both }).next();
+    expect(cache.loadedRanges()).toEqual([{ start: 0, end: 1 }]);
   });
 
   it("should produce messages that have the same timestamp", async () => {
@@ -1021,7 +1123,9 @@ describe("CachingIterableSource telemetry", () => {
 
   async function readAll(cachingSource: CachingIterableSource): Promise<number> {
     let messages = 0;
-    for await (const result of cachingSource.messageIterator({ topics: mockTopicSelection("a") })) {
+    for await (const result of cachingSource.messageIterator({
+      topics: mockTopicSelection("a"),
+    })) {
       if (result.type === "message-event") {
         messages++;
         // Lets the cache know which blocks are behind the read head and therefore evictable.
@@ -1055,7 +1159,10 @@ describe("CachingIterableSource telemetry", () => {
       scope: "pipeline",
       metricType: "counter",
     });
-    expect(samples.get("pipeline.sourceCache.hits")).toMatchObject({ value: 1, unit: "count" });
+    expect(samples.get("pipeline.sourceCache.hits")).toMatchObject({
+      value: 1,
+      unit: "count",
+    });
     expect(samples.get("pipeline.sourceCache.bytes")).toMatchObject({
       value: 80,
       unit: "bytes",

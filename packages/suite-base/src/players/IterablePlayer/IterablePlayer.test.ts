@@ -1165,7 +1165,7 @@ describe("IterablePlayer", () => {
     await player.isClosed;
   });
 
-  it("should make a new message iterator when topic subscriptions change", async () => {
+  it("reads only the added topic when the existing topic is cached", async () => {
     const source = new TestSource();
     const topic = BasicBuilder.string();
     const secondTopic = BasicBuilder.string();
@@ -1205,7 +1205,7 @@ describe("IterablePlayer", () => {
         {
           start: { sec: 0, nsec: 99000001 },
           end: { sec: 1, nsec: 0 },
-          topics: mockTopicSelection(secondTopic, topic),
+          topics: mockTopicSelection(secondTopic),
           consumptionType: "partial",
         },
       ],

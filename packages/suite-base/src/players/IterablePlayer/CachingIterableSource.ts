@@ -9,7 +9,6 @@ import EventEmitter from "eventemitter3";
 import * as _ from "lodash-es";
 
 import { minIndexBy, sortedIndexByTuple } from "@lichtblick/den/collection";
-import Log from "@lichtblick/log";
 import { add, compare, subtract, toNanoSec } from "@lichtblick/rostime";
 import { MessageEvent, Time } from "@lichtblick/suite";
 import { TopicSelection } from "@lichtblick/suite-base/players/types";
@@ -25,7 +24,17 @@ import {
 } from "./IIterableSource";
 import { SOURCE_CACHE_METRICS } from "./constants";
 
-const log = Log.getLogger(__filename);
+// Preloading and sampling are handled outside the raw message cache.
+function missingTopics(cached: TopicSelection, requested: TopicSelection): TopicSelection {
+  const missing: TopicSelection = new Map();
+  for (const [topic, subscription] of requested) {
+    const previous = cached.get(topic);
+    if (!previous || !_.isEqual(previous.fields, subscription.fields)) {
+      missing.set(topic, subscription);
+    }
+  }
+  return missing;
+}
 
 function countTelemetry(metric: string): void {
   const telemetry = getTelemetry();
@@ -36,6 +45,10 @@ function countTelemetry(metric: string): void {
 
 // An individual cache item represents a continuous range of CacheIteratorItems
 type CacheBlock<MessageType> = {
+  // Coverage includes topics with no events in this interval.
+  topics: TopicSelection;
+  missing: TopicSelection;
+
   // Unique id of the cache item.
   id: bigint;
 
@@ -87,8 +100,8 @@ class CachingIterableSource<MessageType = unknown>
 {
   #source: IIterableSource<MessageType>;
 
-  // Stores which topics we have been caching. See notes at usage site for why we store this.
-  #cachedTopics: TopicSelection = new Map();
+  // Selection used for reporting fully loaded ranges.
+  #activeTopics: TopicSelection = new Map();
 
   // The producer loads results into the cache and the consumer reads from the cache.
   #cache: CacheBlock<MessageType>[] = [];
@@ -127,7 +140,7 @@ class CachingIterableSource<MessageType = unknown>
 
   public async terminate(): Promise<void> {
     this.#cache.length = 0;
-    this.#cachedTopics.clear();
+    this.#activeTopics = new Map();
     // The cached blocks are released (the internal size counter is intentionally left untouched).
     const telemetry = getTelemetry();
     if (telemetry.isEnabled()) {
@@ -153,14 +166,13 @@ class CachingIterableSource<MessageType = unknown>
     const maxEnd = args.end ?? this.#initResult.end;
     const maxEndNanos = toNanoSec(maxEnd);
 
-    // When the list of topics we want changes we purge the entire cache and start again.
-    //
-    // This is heavy-handed but avoids dealing with how to handle disjoint cached ranges across topics.
-    if (!_.isEqual(args.topics, this.#cachedTopics)) {
-      log.debug("topics changed - clearing cache, resetting range");
-      this.#cachedTopics = args.topics;
-      this.#cache.length = 0;
-      this.#totalSizeBytes = 0;
+    if (!_.isEqual(args.topics, this.#activeTopics)) {
+      this.#activeTopics = new Map(args.topics);
+      for (const block of this.#cache) {
+        block.missing = missingTopics(block.topics, args.topics);
+      }
+      // An interrupted iterator may have counted pending items that were never committed.
+      this.#totalSizeBytes = _.sumBy(this.#cache, (block) => block.size);
       this.#recomputeLoadedRangeCache();
       this.#publishCacheBytes();
     }
@@ -202,7 +214,7 @@ class CachingIterableSource<MessageType = unknown>
       }
 
       // We've found a block containing our readHead, try reading items from the block
-      if (block) {
+      if (block?.missing.size === 0) {
         countTelemetry(SOURCE_CACHE_METRICS.hits);
         const cacheIndex = CachingIterableSource.#FindStartCacheItemIndex(
           block.items,
@@ -225,7 +237,10 @@ class CachingIterableSource<MessageType = unknown>
           // update the last time this block was accessed
           block.lastAccess = Date.now();
 
-          yield cachedItem[1];
+          const result = cachedItem[1];
+          if (result.type !== "message-event" || args.topics.has(result.msgEvent.topic)) {
+            yield result;
+          }
         }
 
         // We've read all the messages cached for the block, this means our next read can start
@@ -235,7 +250,7 @@ class CachingIterableSource<MessageType = unknown>
         continue;
       }
 
-      // We don't have a block for our readHead which meas we need to read from the source.
+      // No complete block covers the read head.
       // We start reading from the source where the readHead is. We end reading from the source
       // where the next block starts (or source.end if there is no next block)
 
@@ -262,12 +277,27 @@ class CachingIterableSource<MessageType = unknown>
         sourceReadEnd = maxEnd;
       }
 
-      const sourceMessageIterator = this.#source.messageIterator({
-        topics: this.#cachedTopics,
+      // Rebuild only the block being read. Feed the merged stream through the normal
+      // block writer so timestamp boundaries and size limits apply to both inputs.
+      const partial = block;
+      if (partial) {
+        if (compare(partial.end, sourceReadEnd) < 0) {
+          sourceReadEnd = partial.end;
+        }
+        this.#removeInterval(cacheBlockIndex, partial, sourceReadStart, sourceReadEnd);
+        block = undefined;
+      }
+
+      const sourceResults = this.#source.messageIterator({
+        topics: partial?.missing ?? args.topics,
         start: sourceReadStart,
         end: sourceReadEnd,
         consumptionType: args.consumptionType,
       });
+      const sourceMessageIterator =
+        partial && partial.items.length > 0 && partial.missing.size < args.topics.size
+          ? this.#mergeCachedMessages(partial, sourceResults, args.topics, readHead, sourceReadEnd)
+          : sourceResults;
 
       // The cache is indexed on time, but iterator results that are problems might not have a time.
       // For these we use the lastTime that we knew about (or had a message for).
@@ -281,6 +311,8 @@ class CachingIterableSource<MessageType = unknown>
         if (!block) {
           const newBlock: CacheBlock<MessageType> = {
             id: this.#nextBlockId++,
+            topics: this.#activeTopics,
+            missing: new Map(),
             start: readHead,
             end: readHead,
             items: [],
@@ -387,6 +419,8 @@ class CachingIterableSource<MessageType = unknown>
         // to sourceReadEnd because we know there's nothing else in that range.
         const newBlock: CacheBlock<MessageType> = {
           id: this.#nextBlockId++,
+          topics: this.#activeTopics,
+          missing: new Map(),
           start: readHead,
           end: sourceReadEnd,
           items: pendingIterResults,
@@ -416,6 +450,75 @@ class CachingIterableSource<MessageType = unknown>
     }
   }
 
+  // Keep the original coverage on either side of a bounded read or seek.
+  #removeInterval(index: number, block: CacheBlock<MessageType>, start: Time, end: Time): void {
+    const retained: CacheBlock<MessageType>[] = [];
+    const retain = (from: Time, to: Time, items: CacheBlock<MessageType>["items"]) => {
+      const size = _.sumBy(items, ([, item]) =>
+        item.type === "message-event" ? item.msgEvent.sizeInBytes : 0,
+      );
+      retained.push({
+        ...block,
+        id: this.#nextBlockId++,
+        start: from,
+        end: to,
+        items,
+        size,
+      });
+      this.#totalSizeBytes += size;
+    };
+
+    const tick = { sec: 0, nsec: 1 };
+    if (compare(block.start, start) < 0) {
+      const first = CachingIterableSource.#FindStartCacheItemIndex(block.items, toNanoSec(start));
+      retain(block.start, subtract(start, tick), block.items.slice(0, first));
+    }
+    if (compare(end, block.end) < 0) {
+      const after = CachingIterableSource.#FindStartCacheItemIndex(
+        block.items,
+        toNanoSec(end) + 1n,
+      );
+      retain(add(end, tick), block.end, block.items.slice(after));
+    }
+    this.#cache.splice(index, 1, ...retained);
+    this.#totalSizeBytes -= block.size;
+  }
+
+  async *#mergeCachedMessages(
+    block: CacheBlock<MessageType>,
+    source: AsyncIterable<IteratorResult<MessageType>>,
+    topics: TopicSelection,
+    start: Time,
+    end: Time,
+  ): AsyncIterableIterator<IteratorResult<MessageType>> {
+    let index = CachingIterableSource.#FindStartCacheItemIndex(block.items, toNanoSec(start));
+    function* drainThrough(time: bigint): IterableIterator<IteratorResult<MessageType>> {
+      while (index < block.items.length) {
+        const [timestamp, item] = block.items[index]!;
+        if (timestamp > time) {
+          break;
+        }
+        ++index;
+        if (
+          item.type === "message-event" &&
+          topics.has(item.msgEvent.topic) &&
+          !block.missing.has(item.msgEvent.topic)
+        ) {
+          yield item;
+        }
+      }
+    }
+
+    for await (const item of source) {
+      if (item.type !== "alert") {
+        const time = item.type === "stamp" ? item.stamp : item.msgEvent.receiveTime;
+        yield* drainThrough(toNanoSec(time));
+      }
+      yield item;
+    }
+    yield* drainThrough(toNanoSec(end));
+  }
+
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<MessageType>[]> {
@@ -432,6 +535,7 @@ class CachingIterableSource<MessageType = unknown>
 
     const out: MessageEvent<MessageType>[] = [];
     const needsTopics = new Map(args.topics);
+    const fallback: TopicSelection = new Map();
 
     // Starting at the block we found for args.time, work backwards through blocks until:
     // * we've loaded all the topics
@@ -443,6 +547,12 @@ class CachingIterableSource<MessageType = unknown>
       const cacheBlock = this.#cache[idx];
       if (!cacheBlock) {
         break;
+      }
+
+      // A coverage gap for one topic invalidates older backfill only for that topic.
+      for (const [topic, subscription] of missingTopics(cacheBlock.topics, needsTopics)) {
+        fallback.set(topic, subscription);
+        needsTopics.delete(topic);
       }
 
       const targetTime = toNanoSec(args.time);
@@ -491,6 +601,9 @@ class CachingIterableSource<MessageType = unknown>
     }
 
     // If we found all our topics from our cache then we don't need to fallback to the source
+    for (const [topic, subscription] of fallback) {
+      needsTopics.set(topic, subscription);
+    }
     if (needsTopics.size === 0) {
       return out;
     }
@@ -534,6 +647,9 @@ class CachingIterableSource<MessageType = unknown>
     const ranges: { start: number; end: number }[] = [];
     let prevRange: { start: bigint; end: bigint } | undefined;
     for (const block of this.#cache) {
+      if (block.missing.size > 0) {
+        continue;
+      }
       const range = {
         start: toNanoSec(block.start),
         end: toNanoSec(block.end),
@@ -557,7 +673,7 @@ class CachingIterableSource<MessageType = unknown>
       });
     }
 
-    this.#loadedRangesCache = ranges;
+    this.#loadedRangesCache = ranges.length > 0 ? ranges : [{ start: 0, end: 0 }];
     this.emit("loadedRangesChange");
   }
 
@@ -600,6 +716,7 @@ class CachingIterableSource<MessageType = unknown>
     // Create a light, mutable copy of the current cache.
     const mappedCache = this.#cache.map((block) => ({
       id: block.id,
+      incomplete: block.missing.size > 0,
       start: block.start,
       end: block.end,
     }));
@@ -631,6 +748,9 @@ class CachingIterableSource<MessageType = unknown>
     let idx = 0;
     for (idx = 0; idx < mappedCache.length; ++idx) {
       const block = mappedCache[idx]!;
+      if (block.incomplete) {
+        break;
+      }
       const start = toNanoSec(block.start);
       const end = toNanoSec(block.end);
       if (prevEnd == undefined || prevEnd + 1n === start) {
