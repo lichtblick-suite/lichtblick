@@ -8,6 +8,7 @@
 import * as Comlink from "@lichtblick/comlink";
 import { abortSignalTransferHandler } from "@lichtblick/comlink-transfer-handlers";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import {
   BufferedTelemetrySink,
   getTelemetry,
@@ -48,6 +49,10 @@ export class WorkerSerializedIterableSourceWorker implements ISerializedIterable
     args: MessageIteratorArgs,
   ): AsyncIterableIterator<Readonly<IteratorResult<Uint8Array>>> & Comlink.ProxyMarked {
     return Comlink.proxy(this.#source.messageIterator(args));
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    return await this.#source.fetchAsset?.(uri);
   }
 
   public async getBackfillMessages(
