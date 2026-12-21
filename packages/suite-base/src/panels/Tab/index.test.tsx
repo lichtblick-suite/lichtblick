@@ -9,6 +9,7 @@ import { MosaicNode } from "react-mosaic-component";
 
 import { useCurrentLayoutActions } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { PanelsActions } from "@lichtblick/suite-base/context/CurrentLayoutContext/actions";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import PanelSetup from "@lichtblick/suite-base/stories/PanelSetup";
 import { TabPanelConfig } from "@lichtblick/suite-base/types/layouts";
 
@@ -20,7 +21,9 @@ const mockUnmounted = jest.fn();
 // Stand-in for the real mosaic: records mounts/unmounts per initial layout and lets the test
 // trigger a layout change from inside a specific tab.
 jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
-  const { useEffect, useState } = jest.requireActual<typeof import("react")>("react");
+  const { useContext, useEffect, useState } = jest.requireActual<typeof import("react")>("react");
+  const { TabActiveContext: ActiveContext } =
+    jest.requireActual<typeof import("./TabActiveContext")>("./TabActiveContext");
   return {
     // Tests only use single-panel (string) layouts
     UnconnectedPanelLayout: function MockPanelLayout(props: {
@@ -28,6 +31,7 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
       onChange: (layout: MosaicNode<string> | undefined) => void;
     }) {
       const [initialLayout] = useState(props.layout);
+      const active = useContext(ActiveContext);
       const [count, setCount] = useState(0);
       useEffect(() => {
         mockMounted(initialLayout);
@@ -36,7 +40,7 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
         };
       }, [initialLayout]);
       return (
-        <div>
+        <div data-testid={`active-${props.layout}`} data-active={String(active)}>
           <span>{props.layout}</span>
           <button
             onClick={() => {
@@ -106,7 +110,7 @@ function ConfigControls() {
   );
 }
 
-function setup(config: Partial<TabPanelConfig> = {}) {
+function setup(config: Partial<TabPanelConfig> = {}, options: { parentActive?: boolean } = {}) {
   const fullConfig: TabPanelConfig = {
     activeTabIdx: 0,
     tabs: [
@@ -121,7 +125,9 @@ function setup(config: Partial<TabPanelConfig> = {}) {
       fixture={{ topics: [], frame: {}, layout: TAB_ID, savedProps: { [TAB_ID]: fullConfig } }}
       onLayoutAction={onLayoutAction}
     >
-      <Tab childId={TAB_ID} />
+      <TabActiveContext.Provider value={options.parentActive ?? true}>
+        <Tab childId={TAB_ID} />
+      </TabActiveContext.Provider>
       <ConfigControls />
     </PanelSetup>,
   );
@@ -143,6 +149,12 @@ describe("Tab panel", () => {
   beforeEach(() => {
     mockMounted.mockClear();
     mockUnmounted.mockClear();
+  });
+
+  it("propagates inactive state from a parent tab to nested layouts", async () => {
+    setup({ keepTabsMounted: true }, { parentActive: false });
+    expect(await screen.findByTestId("active-Plot!a")).toHaveAttribute("data-active", "false");
+    expect(screen.getByTestId("active-Plot!b")).toHaveAttribute("data-active", "false");
   });
 
   it("Given keepTabsMounted is off, When switching tabs, Then only the active tab is mounted", async () => {
@@ -208,6 +220,8 @@ describe("Tab panel", () => {
     expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByTestId("tab-layout-0")).not.toHaveAttribute("inert");
     expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("inert");
+    expect(screen.getByTestId("active-Plot!a")).toHaveAttribute("data-active", "true");
+    expect(screen.getByTestId("active-Plot!b")).toHaveAttribute("data-active", "false");
 
     // When
     selectTab(1);
@@ -215,6 +229,8 @@ describe("Tab panel", () => {
       expect(screen.getByTestId("tab-layout-1")).toHaveAttribute("aria-hidden", "false");
       expect(screen.getByTestId("tab-layout-1")).not.toHaveAttribute("inert");
       expect(screen.getByTestId("tab-layout-0")).toHaveAttribute("inert");
+      expect(screen.getByTestId("active-Plot!a")).toHaveAttribute("data-active", "false");
+      expect(screen.getByTestId("active-Plot!b")).toHaveAttribute("data-active", "true");
     });
     selectTab(0);
     await waitFor(() => {

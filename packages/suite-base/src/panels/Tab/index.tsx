@@ -14,7 +14,7 @@
 //   found at http://www.apache.org/licenses/LICENSE-2.0
 //   You may not use this file except in compliance with the License.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { MosaicNode } from "react-mosaic-component";
 import { makeStyles } from "tss-react/mui";
 
@@ -23,6 +23,7 @@ import Panel from "@lichtblick/suite-base/components/Panel";
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
 import { UnconnectedPanelLayout } from "@lichtblick/suite-base/components/PanelLayout";
 import Stack from "@lichtblick/suite-base/components/Stack";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import {
   DraggingTabPanelState,
   TabDndContext,
@@ -62,6 +63,7 @@ const useStyles = makeStyles()((theme) => ({
 type Props = { config: Config; saveConfig: SaveConfig<Config> };
 
 function Tab({ config, saveConfig }: Props) {
+  const parentTabActive = useContext(TabActiveContext);
   const panelId = usePanelContext().id;
   const { classes, cx } = useStyles();
 
@@ -182,15 +184,17 @@ function Tab({ config, saveConfig }: Props) {
                 aria-hidden={!isActive}
                 data-testid={`tab-layout-${idx}`}
               >
-                {tab.layout != undefined ? (
-                  <UnconnectedPanelLayout
-                    layout={tab.layout}
-                    onChange={layoutChangeHandlers[idx]!}
-                    tabId={panelId}
-                  />
-                ) : (
-                  <EmptyPanelLayout tabId={panelId} />
-                )}
+                <TabActiveContext.Provider value={parentTabActive && isActive}>
+                  {tab.layout != undefined ? (
+                    <UnconnectedPanelLayout
+                      layout={tab.layout}
+                      onChange={layoutChangeHandlers[idx]!}
+                      tabId={panelId}
+                    />
+                  ) : (
+                    <EmptyPanelLayout tabId={panelId} />
+                  )}
+                </TabActiveContext.Provider>
               </div>
             );
           })}
