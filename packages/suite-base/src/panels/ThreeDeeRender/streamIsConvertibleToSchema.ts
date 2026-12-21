@@ -5,18 +5,18 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { Topic } from "@lichtblick/suite";
+import { RenderStream } from "@lichtblick/suite-base/util/renderStreams";
 
 /**
- * Determines whether `topic` has a supported schema from the set of `supportedSchemaNames`, either
+ * Determines whether `stream` has a supported schema from the set of `supportedSchemaNames`, either
  * as the original schema or one of the `convertibleTo` schemas.
  */
-export function topicIsConvertibleToSchema(
-  topic: Topic,
+export function streamIsConvertibleToSchema(
+  stream: Pick<RenderStream, "schemaName" | "convertibleTo">,
   supportedSchemaNames: Set<string>,
 ): boolean {
   return (
-    supportedSchemaNames.has(topic.schemaName) ||
-    (topic.convertibleTo?.some((name) => supportedSchemaNames.has(name)) ?? false)
+    supportedSchemaNames.has(stream.schemaName) ||
+    (stream.convertibleTo?.some((name) => supportedSchemaNames.has(name)) ?? false)
   );
 }

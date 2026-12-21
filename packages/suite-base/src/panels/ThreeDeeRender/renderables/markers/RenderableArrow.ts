@@ -36,12 +36,12 @@ export class RenderableArrow extends RenderableMarker {
   #headOutline: THREE.LineSegments;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     const shaftGeometry = this.renderer.sharedGeometry.getGeometry(
       `${this.constructor.name}-shaft-${renderer.maxLod}`,

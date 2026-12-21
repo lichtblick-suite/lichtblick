@@ -27,13 +27,13 @@ import {
   PartialMessage,
   PartialMessageEvent,
   SceneExtension,
-  onlyLastByTopicMessage,
+  latestMessagePerStream,
 } from "../SceneExtension";
 import { SettingsTreeEntry, SettingsTreeNodeWithActionHandler } from "../SettingsManager";
 import { rgbaToCssString, rgbaToLinear, stringToRgba } from "../color";
 import { normalizeByteArray, normalizePose, normalizeTime } from "../normalizeMessages";
 import { BaseSettings } from "../settings";
-import { topicIsConvertibleToSchema } from "../topicIsConvertibleToSchema";
+import { streamIsConvertibleToSchema } from "../streamIsConvertibleToSchema";
 import { FieldReader, getReader } from "./pointClouds/fieldReaders";
 
 type GridColorModeSettings = ColorModeSettings & {
@@ -111,7 +111,7 @@ interface GridShaderMaterial extends THREE.ShaderMaterial {
 
 export type FoxgloveGridUserData = BaseUserData & {
   settings: LayerSettingsFoxgloveGrid;
-  topic: string;
+  streamId: string;
   foxgloveGrid: Grid;
   mesh: THREE.Mesh;
   texture: THREE.DataTexture;
@@ -202,7 +202,7 @@ export class FoxgloveGridRenderable extends Renderable<FoxgloveGridUserData> {
         if (!fieldReader) {
           const typeName = NumericType[type];
           const message = `Grid field "${name}" is invalid. type=${typeName}, offset=${offset}, stride=${cell_stride}`;
-          invalidFoxgloveGridError(this.renderer, this.userData.topic, message);
+          invalidFoxgloveGridError(this.renderer, this.userData.streamId, message);
           return undefined;
         }
         return fieldReader;
@@ -396,7 +396,7 @@ export class FoxgloveGridRenderable extends Renderable<FoxgloveGridUserData> {
 
 export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
   public static extensionId = "foxglove.Grid";
-  #fieldsByTopic = new Map<string, string[]>();
+  #fieldsByChannel = new Map<string, string[]>();
 
   public constructor(renderer: IRenderer, name: string = FoxgloveGrid.extensionId) {
     super(name, renderer);
@@ -407,30 +407,31 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
       {
         type: "schema",
         schemaNames: GRID_DATATYPES,
-        subscription: { handler: this.#handleFoxgloveGrid, filterQueue: onlyLastByTopicMessage },
+        subscription: { handler: this.#handleFoxgloveGrid, filterQueue: latestMessagePerStream },
       },
     ];
   }
 
   public override settingsNodes(): SettingsTreeEntry[] {
-    const configTopics = this.renderer.config.topics;
+    const settingsByChannel = this.renderer.getStreamSettingsByChannel();
     const handler = this.handleSettingsAction;
     const entries: SettingsTreeEntry[] = [];
-    for (const topic of this.renderer.topics ?? []) {
-      if (!topicIsConvertibleToSchema(topic, GRID_DATATYPES)) {
+    for (const stream of this.renderer.renderStreams) {
+      if (!streamIsConvertibleToSchema(stream, GRID_DATATYPES)) {
         continue;
       }
-      const config = (configTopics[topic.name] ?? {}) as Partial<LayerSettingsFoxgloveGrid>;
+      const config = (settingsByChannel.get(stream.channelId) ??
+        {}) as Partial<LayerSettingsFoxgloveGrid>;
 
       const colorModeFields = colorModeSettingsFields({
-        msgFields: this.#fieldsByTopic.get(topic.name),
+        msgFields: this.#fieldsByChannel.get(stream.channelId),
         config,
         defaults: DEFAULT_SETTINGS,
         modifiers: { supportsPackedRgbModes: false, supportsRgbaFieldsMode: true },
       });
 
       const node: SettingsTreeNodeWithActionHandler = {
-        order: topic.name.toLocaleLowerCase(),
+        order: stream.topic.toLocaleLowerCase(),
         icon: "Cells",
         visible: config.visible ?? DEFAULT_SETTINGS.visible,
         fields: {
@@ -444,36 +445,30 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
         handler,
       };
 
-      entries.push({
-        path: ["topics", topic.name],
-        node,
-      });
+      entries.push(this.renderer.streamSettingsEntry(stream.channelId, node));
     }
     return entries;
   }
 
   public override handleSettingsAction = (action: SettingsTreeAction): void => {
     const path = action.payload.path;
-    if (action.action !== "update" || path.length !== 3) {
+    const { channelId, fields } = this.renderer.parseStreamSettingsPath(path);
+    if (channelId == undefined || action.action !== "update" || fields.length !== 1) {
       return;
     }
 
     this.saveSetting(path, action.payload.value);
 
     // Update the renderable
-    const topicName = path[1]!;
-    const renderable = this.renderables.get(topicName);
+
+    const renderable = this.renderables.get(channelId);
     if (renderable) {
-      const settings = this.renderer.config.topics[topicName];
+      const settings = this.renderer.getStreamSettings(channelId);
       renderable.userData.settings = { ...DEFAULT_SETTINGS, ...settings };
 
       renderable.updateMaterial(renderable.userData.settings);
       renderable.updateUniforms(renderable.userData.foxgloveGrid, renderable.userData.settings);
-      if (
-        action.payload.path[2] === "colorMode" ||
-        action.payload.path[2] === "colorField" ||
-        action.payload.path[2] === "flatColor"
-      ) {
+      if (fields[0] === "colorMode" || fields[0] === "colorField" || fields[0] === "flatColor") {
         // needs to recalculate texture when colorMode or colorField changes
         // technically it doesn't if it's going between gradient and colorMap, but since it's an infrequent user-action it's not a big hit
         renderable.updateTexture(renderable.userData.foxgloveGrid, renderable.userData.settings);
@@ -483,24 +478,24 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
   };
 
   #handleFoxgloveGrid = (messageEvent: PartialMessageEvent<Grid>): void => {
-    const topic = messageEvent.topic;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const foxgloveGrid = normalizeFoxgloveGrid(messageEvent.message);
     const receiveTime = toNanoSec(messageEvent.receiveTime);
 
-    let renderable = this.renderables.get(topic);
+    let renderable = this.renderables.get(channelId);
 
-    if (!this.#validateFoxgloveGrid(foxgloveGrid, messageEvent.topic)) {
+    if (!this.#validateFoxgloveGrid(foxgloveGrid, this.renderer.getRenderStreamId(messageEvent))) {
       if (renderable) {
         renderable.visible = false;
       }
       return;
     }
 
-    let fields = this.#fieldsByTopic.get(topic);
+    let fields = this.#fieldsByChannel.get(channelId);
     let fieldsUpdated = false;
     if (fields?.length !== foxgloveGrid.fields.length) {
       fields = foxgloveGrid.fields.map((field) => field.name);
-      this.#fieldsByTopic.set(topic, fields);
+      this.#fieldsByChannel.set(channelId, fields);
       this.updateSettingsTree();
       fieldsUpdated = true;
     }
@@ -509,7 +504,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
       renderable.visible = true;
     } else {
       // Set the initial settings from default values merged with any user settings
-      const userSettings = (this.renderer.config.topics[topic] ??
+      const userSettings = (this.renderer.getStreamSettings(channelId) ??
         {}) as Partial<LayerSettingsFoxgloveGrid>;
       const settings = { ...DEFAULT_SETTINGS, ...userSettings };
       // only want to autoselect if it's in flatcolor mode (without colorfield) and previously didn't have fields
@@ -524,7 +519,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
           updatedUserSettings.colorField = settings.colorField;
           updatedUserSettings.colorMode = settings.colorMode;
           updatedUserSettings.colorMap = settings.colorMap;
-          draft.topics[topic] = updatedUserSettings;
+          this.renderer.setStreamSettings(draft, channelId, updatedUserSettings);
         });
         this.updateSettingsTree();
       }
@@ -535,19 +530,19 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
         this.constructor.name,
         createGridGeometry,
       );
-      const mesh = createMesh(topic, texture, geometry);
+      const mesh = createMesh(channelId, texture, geometry);
       const material = mesh.material as GridShaderMaterial;
       const pickingMaterial = mesh.userData.pickingMaterial as THREE.ShaderMaterial;
 
       // Create the renderable
-      renderable = new FoxgloveGridRenderable(topic, this.renderer, {
+      renderable = new FoxgloveGridRenderable(channelId, this.renderer, {
         receiveTime,
         messageTime: toNanoSec(foxgloveGrid.timestamp),
         frameId: this.renderer.normalizeFrameId(foxgloveGrid.frame_id),
         pose: foxgloveGrid.pose,
-        settingsPath: ["topics", topic],
+        settingsPath: this.renderer.getStreamSettingsPath(channelId),
         settings,
-        topic,
+        streamId: channelId,
         foxgloveGrid,
         mesh,
         texture,
@@ -557,7 +552,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
       renderable.add(mesh);
 
       this.add(renderable);
-      this.renderables.set(topic, renderable);
+      this.renderables.set(channelId, renderable);
     }
 
     this.#updateFoxgloveGridRenderable(
@@ -568,14 +563,14 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
     );
   };
 
-  #validateFoxgloveGrid(foxgloveGrid: Grid, topic: string): boolean {
+  #validateFoxgloveGrid(foxgloveGrid: Grid, channelId: string): boolean {
     const { cell_stride, row_stride, column_count: cols } = foxgloveGrid;
     const rows = foxgloveGrid.data.byteLength / row_stride;
 
     if (foxgloveGrid.fields.length === 0) {
       invalidFoxgloveGridError(
         this.renderer,
-        topic,
+        channelId,
         `Grid has no fields. At least one field is required for the Grid to be displayed.`,
       );
       return false;
@@ -583,7 +578,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
 
     if (Math.floor(cols) !== cols || Math.floor(rows) !== rows) {
       const message = `Grid column count (${foxgloveGrid.column_count}) or row count (${rows} = data.byteLength ${foxgloveGrid.data.byteLength} / row_stride ${row_stride}) is not an integer.`;
-      invalidFoxgloveGridError(this.renderer, topic, message);
+      invalidFoxgloveGridError(this.renderer, channelId, message);
       return false;
     }
 
@@ -591,7 +586,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
       const message = `Grid row_stride (${row_stride}) does not allow for requisite column_count (${cols}) with cell stride (${cell_stride}). Minimum requisite bytes in row_stride needed: (${
         cols * cell_stride
       }) `;
-      invalidFoxgloveGridError(this.renderer, topic, message);
+      invalidFoxgloveGridError(this.renderer, channelId, message);
       return false;
     }
 
@@ -613,7 +608,7 @@ export class FoxgloveGrid extends SceneExtension<FoxgloveGridRenderable> {
           maxField.type,
         )}, offset=${maxField.offset}`;
       }
-      invalidFoxgloveGridError(this.renderer, topic, message);
+      invalidFoxgloveGridError(this.renderer, channelId, message);
       return false;
     }
 
@@ -651,8 +646,12 @@ function createGridGeometry(): THREE.PlaneGeometry {
   return geometry;
 }
 
-function invalidFoxgloveGridError(renderer: IRenderer, topic: string, message: string): void {
-  renderer.settings.errors.addToTopic(topic, INVALID_LICHTBLICK_GRID, message);
+function invalidFoxgloveGridError(renderer: IRenderer, channelId: string, message: string): void {
+  renderer.settings.errors.add(
+    renderer.getStreamSettingsPath(channelId),
+    INVALID_LICHTBLICK_GRID,
+    message,
+  );
 }
 
 function createTexture(foxgloveGrid: Grid, settings: GridColorModeSettings): THREE.DataTexture {
@@ -682,12 +681,12 @@ function createTexture(foxgloveGrid: Grid, settings: GridColorModeSettings): THR
 }
 
 function createMesh(
-  topic: string,
+  channelId: string,
   texture: THREE.DataTexture,
   geometry: THREE.PlaneGeometry,
 ): THREE.Mesh {
   // Create the texture, material, and mesh
-  const material = createMaterial(texture, topic);
+  const material = createMaterial(texture, channelId);
   const pickingMaterial = createPickingMaterial(material);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
@@ -716,9 +715,9 @@ function numericTypeWidth(type: NumericType): number {
   }
 }
 
-function createMaterial(texture: THREE.DataTexture, topic: string): GridShaderMaterial {
+function createMaterial(texture: THREE.DataTexture, channelId: string): GridShaderMaterial {
   return new THREE.ShaderMaterial({
-    name: `${topic}:Material`,
+    name: `${channelId}:Material`,
     // Enable alpha clipping. Fully transparent (alpha=0) pixels are skipped
     // even when transparency is disabled
     alphaTest: 1e-4,

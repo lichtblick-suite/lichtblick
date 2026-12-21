@@ -121,7 +121,7 @@ type VideoFrameHistoryEntry = {
 };
 
 export type ImageUserData = BaseUserData & {
-  topic: string;
+  streamId: string;
   settings: ImageRenderableSettings;
   firstMessageTime: bigint | undefined;
   cameraInfo: CameraInfo | undefined;
@@ -181,8 +181,8 @@ export class ImageRenderable extends Renderable<ImageUserData> {
   readonly #codecByFormat = new Map<string, VideoCodec | undefined>();
   #codec: VideoCodec | undefined;
 
-  public constructor(topicName: string, renderer: IRenderer, userData: ImageUserData) {
-    super(topicName, renderer, userData);
+  public constructor(channelId: string, renderer: IRenderer, userData: ImageUserData) {
+    super(channelId, renderer, userData);
   }
 
   protected isDisposed(): boolean {
@@ -879,7 +879,7 @@ export class ImageRenderable extends Renderable<ImageUserData> {
       contrast: { value: clampContrast(contrast) },
     };
     this.userData.material = new THREE.ShaderMaterial({
-      name: `${this.userData.topic}:Material`,
+      name: `${this.userData.streamId}:Material`,
       uniforms,
       side: THREE.DoubleSide,
       opacity: tempColor.a,
@@ -915,12 +915,12 @@ export class ImageRenderable extends Renderable<ImageUserData> {
     }
     // must account for if the renderable is part of `ImageMode` or `Images` scene extension
     this.renderer.settings.errors.add(IMAGE_TOPIC_PATH, key, message);
-    this.renderer.settings.errors.addToTopic(this.userData.topic, key, message);
+    this.renderer.settings.errors.add(this.userData.settingsPath, key, message);
   }
 
   protected removeError(key: string): void {
     this.renderer.settings.errors.remove(IMAGE_TOPIC_PATH, key);
-    this.renderer.settings.errors.removeFromTopic(this.userData.topic, key);
+    this.renderer.settings.errors.remove(this.userData.settingsPath, key);
   }
 }
 

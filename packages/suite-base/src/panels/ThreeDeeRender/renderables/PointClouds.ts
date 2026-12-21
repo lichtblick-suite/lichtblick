@@ -51,7 +51,7 @@ import {
   PointField,
   PointFieldType,
 } from "../ros";
-import { topicIsConvertibleToSchema } from "../topicIsConvertibleToSchema";
+import { streamIsConvertibleToSchema } from "../streamIsConvertibleToSchema";
 import { makePose, Pose } from "../transforms";
 import { FieldReader, getReader, isSupportedField } from "./pointClouds/fieldReaders";
 
@@ -79,7 +79,7 @@ const DEFAULT_SETTINGS = {
 
 type PointCloudHistoryUserData = BaseUserData & {
   settings: LayerSettingsPointClouds;
-  topic: string;
+  streamId: string;
   latestPointCloud: PointCloud | PointCloud2;
   latestOriginalMessage: Record<string, RosValue> | undefined;
   material: THREE.PointsMaterial;
@@ -145,17 +145,17 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
   #pointsHistory: RenderObjectHistory<PointCloudRenderable>;
   #stixelsHistory: RenderObjectHistory<StixelsRenderable>;
 
-  public constructor(topic: string, renderer: IRenderer, userData: PointCloudHistoryUserData) {
-    super(topic, renderer, userData);
+  public constructor(channelId: string, renderer: IRenderer, userData: PointCloudHistoryUserData) {
+    super(channelId, renderer, userData);
 
     const isDecay = userData.settings.decayTime > 0;
     const geometry = createGeometry(
-      topic,
+      channelId,
       isDecay ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage,
     );
 
     const points = new PointCloudRenderable(
-      topic,
+      channelId,
       {
         receiveTime: -1n, // unused
         messageTime: -1n, // unused
@@ -163,7 +163,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
         pose: getPose(userData.latestPointCloud),
         settingsPath: [], //unused
         settings: { visible: true }, //unused
-        topic,
+        streamId: channelId,
         pointCloud: userData.latestPointCloud,
         originalMessage: userData.latestOriginalMessage,
       },
@@ -184,11 +184,11 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
     this.add(points);
 
     const stixelGeometry = createStixelGeometry(
-      topic,
+      channelId,
       isDecay ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage,
     );
     const stixels = new StixelsRenderable(
-      topic,
+      channelId,
       {
         receiveTime: -1n, // unused
         messageTime: -1n, // unused
@@ -196,7 +196,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
         pose: getPose(userData.latestPointCloud),
         settingsPath: [], //unused
         settings: { visible: true }, //unused
-        topic,
+        streamId: channelId,
       },
       stixelGeometry,
       userData.stixelMaterial,
@@ -336,9 +336,14 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
 
   public startFrame(currentTime: bigint, renderFrameId: string, fixedFrameId: string): void {
     this.#pointsHistory.updateHistoryFromCurrentTime(currentTime);
-    this.#pointsHistory.updatePoses(currentTime, renderFrameId, fixedFrameId);
     if (this.userData.settings.stixelsEnabled) {
       this.#stixelsHistory.updateHistoryFromCurrentTime(currentTime);
+    }
+    if (!this.visible) {
+      return;
+    }
+    this.#pointsHistory.updatePoses(currentTime, renderFrameId, fixedFrameId);
+    if (this.userData.settings.stixelsEnabled) {
       this.#stixelsHistory.updatePoses(currentTime, renderFrameId, fixedFrameId);
     }
   }
@@ -355,12 +360,12 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
     const stixelsHistory = this.#stixelsHistory;
     const material = this.userData.material;
     const stixelMaterial = this.userData.stixelMaterial;
-    const topic = this.userData.topic;
+    const channelId = this.userData.streamId;
 
     // Push a new (empty) entry to the history of points
-    const geometry = createGeometry(topic, THREE.StaticDrawUsage);
+    const geometry = createGeometry(channelId, THREE.StaticDrawUsage);
     const points = new PointCloudRenderable(
-      topic,
+      channelId,
       {
         receiveTime: -1n, // unused
         messageTime: -1n, // unused
@@ -368,7 +373,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
         pose: getPose(pointCloud),
         settingsPath: [], //unused
         settings: { visible: true }, //unused
-        topic,
+        streamId: channelId,
         pointCloud,
         originalMessage,
       },
@@ -381,9 +386,9 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
     this.add(points);
 
     if (settings.stixelsEnabled) {
-      const stixelGeometry = createStixelGeometry(topic, THREE.StaticDrawUsage);
+      const stixelGeometry = createStixelGeometry(channelId, THREE.StaticDrawUsage);
       const stixels = new StixelsRenderable(
-        topic,
+        channelId,
         {
           receiveTime: -1n, // unused
           messageTime: -1n, // unused
@@ -391,7 +396,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
           pose: getPose(pointCloud),
           settingsPath: [], //unused
           settings: { visible: true }, //unused
-          topic,
+          streamId: channelId,
         },
         stixelGeometry,
         stixelMaterial,
@@ -402,7 +407,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
   }
 
   #invalidError(message: string): void {
-    this.renderer.settings.errors.addToTopic(this.userData.topic, INVALID_POINTCLOUD, message);
+    this.renderer.settings.errors.add(this.userData.settingsPath, INVALID_POINTCLOUD, message);
     const lastEntry = this.#pointsHistory.latest();
     lastEntry.renderable.geometry.resize(0);
   }
@@ -455,13 +460,13 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
 
     if (data.length < pointCloud.height * pointCloud.row_step) {
       const message = `PointCloud2 data length ${data.length} is less than height ${pointCloud.height} * row_step ${pointCloud.row_step}`;
-      this.renderer.settings.errors.addToTopic(this.userData.topic, INVALID_POINTCLOUD, message);
+      this.renderer.settings.errors.add(this.userData.settingsPath, INVALID_POINTCLOUD, message);
       // Allow this error for now since we currently ignore row_step
     }
 
     if (pointCloud.width * pointCloud.point_step > pointCloud.row_step) {
       const message = `PointCloud2 width ${pointCloud.width} * point_step ${pointCloud.point_step} is greater than row_step ${pointCloud.row_step}`;
-      this.renderer.settings.errors.addToTopic(this.userData.topic, INVALID_POINTCLOUD, message);
+      this.renderer.settings.errors.add(this.userData.settingsPath, INVALID_POINTCLOUD, message);
       // Allow this error for now since we currently ignore row_step
     }
 
@@ -721,7 +726,7 @@ export class PointCloudHistoryRenderable extends Renderable<PointCloudHistoryUse
 
 export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
   public static extensionId = "foxglove.PointClouds";
-  #fieldsByTopic = new Map<string, string[]>();
+  #fieldsByChannel = new Map<string, string[]>();
 
   public constructor(renderer: IRenderer, name: string = PointClouds.extensionId) {
     super(name, renderer);
@@ -752,11 +757,11 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
     if (msgs.length === 0) {
       return msgs;
     }
-    const msgsByTopic = _.groupBy(msgs, (msg) => msg.topic);
+    const msgsByTopic = _.groupBy(msgs, (msg) => this.renderer.getRenderStreamId(msg));
     const finalQueue: MessageEvent<T>[] = [];
-    for (const topic in msgsByTopic) {
-      const topicMsgs = msgsByTopic[topic]!;
-      const userSettings = (this.renderer.config.topics[topic] ??
+    for (const channelId in msgsByTopic) {
+      const topicMsgs = msgsByTopic[channelId]!;
+      const userSettings = (this.renderer.getStreamSettings(channelId) ??
         {}) as Partial<LayerSettingsPointClouds>;
       // if the topic has a decaytime add all messages to queue for topic
       if ((userSettings.decayTime ?? DEFAULT_SETTINGS.decayTime) > 0) {
@@ -773,18 +778,20 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
   }
 
   public override settingsNodes(): SettingsTreeEntry[] {
-    const configTopics = this.renderer.config.topics;
+    const settingsByChannel = this.renderer.getStreamSettingsByChannel();
     const handler = this.handleSettingsAction;
     const entries: SettingsTreeEntry[] = [];
-    for (const topic of this.renderer.topics ?? []) {
-      const isPointCloud = topicIsConvertibleToSchema(topic, ALL_POINTCLOUD_DATATYPES);
+    for (const stream of this.renderer.renderStreams) {
+      const isPointCloud = streamIsConvertibleToSchema(stream, ALL_POINTCLOUD_DATATYPES);
       if (!isPointCloud) {
         continue;
       }
-      const config = (configTopics[topic.name] ?? {}) as Partial<LayerSettingsPointClouds>;
-      const messageFields = this.#fieldsByTopic.get(topic.name) ?? POINT_CLOUD_REQUIRED_FIELDS;
+      const config = (settingsByChannel.get(stream.channelId) ??
+        {}) as Partial<LayerSettingsPointClouds>;
+      const messageFields =
+        this.#fieldsByChannel.get(stream.channelId) ?? POINT_CLOUD_REQUIRED_FIELDS;
       const node: SettingsTreeNodeWithActionHandler = pointSettingsNode(
-        topic,
+        stream,
         messageFields,
         config,
       );
@@ -795,7 +802,7 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
       };
       node.handler = handler;
       node.icon = "Points";
-      entries.push({ path: ["topics", topic.name], node });
+      entries.push(this.renderer.streamSettingsEntry(stream.channelId, node));
     }
     return entries;
   }
@@ -810,12 +817,11 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
     // update the pose of each THREE.Points object in the pointsHistory of each
     // renderable
 
-    for (const [topic, renderable] of this.renderables) {
-      if (!renderable.userData.settings.visible) {
-        renderable.removeFromParent();
-        renderable.dispose();
-        this.renderables.delete(topic);
-        continue;
+    for (const renderable of this.renderables.values()) {
+      // Retain the latest cloud so showing it while paused does not require another message.
+      renderable.visible = renderable.userData.settings.visible;
+      if (!renderable.visible) {
+        this.renderer.settings.errors.clearPath(renderable.userData.settingsPath);
       }
       renderable.startFrame(currentTime, renderFrameId, fixedFrameId);
     }
@@ -823,17 +829,18 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
 
   public override handleSettingsAction = (action: SettingsTreeAction): void => {
     const path = action.payload.path;
-    if (action.action !== "update" || path.length !== 3) {
+    const { channelId, fields } = this.renderer.parseStreamSettingsPath(path);
+    if (channelId == undefined || action.action !== "update" || fields.length !== 1) {
       return;
     }
 
     this.saveSetting(path, action.payload.value);
 
     // Update the renderable
-    const topicName = path[1]!;
-    const renderable = this.renderables.get(topicName);
+
+    const renderable = this.renderables.get(channelId);
     if (renderable) {
-      const prevSettings = this.renderer.config.topics[topicName];
+      const prevSettings = this.renderer.getStreamSettings(channelId);
       const settings = { ...DEFAULT_SETTINGS, ...prevSettings };
       renderable.updatePointCloud(
         renderable.userData.latestPointCloud,
@@ -845,14 +852,15 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
   };
 
   #handleFoxglovePointCloud = (messageEvent: PartialMessageEvent<PointCloud>): void => {
-    const { topic, schemaName } = messageEvent;
+    const { schemaName } = messageEvent;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const pointCloud = normalizePointCloud(messageEvent.message);
     const receiveTime = toNanoSec(messageEvent.receiveTime);
     const messageTime = toNanoSec(pointCloud.timestamp);
     const frameId = pointCloud.frame_id;
 
     this.#handlePointCloud(
-      topic,
+      channelId,
       schemaName,
       pointCloud,
       receiveTime,
@@ -863,14 +871,15 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
   };
 
   #handleRosPointCloud = (messageEvent: PartialMessageEvent<PointCloud2>): void => {
-    const { topic, schemaName } = messageEvent;
+    const { schemaName } = messageEvent;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const pointCloud = normalizePointCloud2(messageEvent.message);
     const receiveTime = toNanoSec(messageEvent.receiveTime);
     const messageTime = toNanoSec(pointCloud.header.stamp);
     const frameId = pointCloud.header.frame_id;
 
     this.#handlePointCloud(
-      topic,
+      channelId,
       schemaName,
       pointCloud,
       receiveTime,
@@ -881,7 +890,7 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
   };
 
   #handlePointCloud(
-    topic: string,
+    channelId: string,
     schemaName: string,
     pointCloud: PointCloud | PointCloud2,
     receiveTime: bigint,
@@ -890,7 +899,7 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
     frameId: string,
   ): void {
     // Update the mapping of topic to point cloud field names if necessary
-    let fields = this.#fieldsByTopic.get(topic);
+    let fields = this.#fieldsByChannel.get(channelId);
     // filter count to compare only supported fields
     const numSupportedFields = pointCloud.fields.reduce((numSupported, field) => {
       return numSupported + (isSupportedField(field) ? 1 : 0);
@@ -900,15 +909,15 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
       // Omit fields with count != 1 (only applies to ros pointclouds)
       // can't use filterMap here because of incompatible types
       fields = pointCloud.fields.filter(isSupportedField).map((field) => field.name);
-      this.#fieldsByTopic.set(topic, fields);
+      this.#fieldsByChannel.set(channelId, fields);
       fieldsForTopicUpdated = true;
       this.updateSettingsTree();
     }
 
-    let renderable = this.renderables.get(topic);
+    let renderable = this.renderables.get(channelId);
     if (!renderable) {
       // Set the initial settings from default values merged with any user settings
-      const userSettings = (this.renderer.config.topics[topic] ??
+      const userSettings = (this.renderer.getStreamSettings(channelId) ??
         {}) as Partial<LayerSettingsPointClouds>;
       const settings = { ...DEFAULT_SETTINGS, ...userSettings };
 
@@ -925,7 +934,7 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
           updatedUserSettings.colorField = settings.colorField;
           updatedUserSettings.colorMode = settings.colorMode;
           updatedUserSettings.colorMap = settings.colorMap;
-          draft.topics[topic] = updatedUserSettings;
+          this.renderer.setStreamSettings(draft, channelId, updatedUserSettings);
         });
         this.updateSettingsTree();
       }
@@ -935,14 +944,14 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
       const instancePickingMaterial = createInstancePickingMaterial(settings);
       const stixelMaterial = createStixelMaterial(settings);
 
-      renderable = new PointCloudHistoryRenderable(topic, this.renderer, {
+      renderable = new PointCloudHistoryRenderable(channelId, this.renderer, {
         receiveTime,
         messageTime,
         frameId: this.renderer.normalizeFrameId(frameId),
         pose: makePose(),
-        settingsPath: ["topics", topic],
+        settingsPath: this.renderer.getStreamSettingsPath(channelId),
         settings,
-        topic,
+        streamId: channelId,
         latestPointCloud: pointCloud,
         latestOriginalMessage: originalMessage,
         material,
@@ -952,7 +961,7 @@ export class PointClouds extends SceneExtension<PointCloudHistoryRenderable> {
       });
 
       this.add(renderable);
-      this.renderables.set(topic, renderable);
+      this.renderables.set(channelId, renderable);
     }
 
     const { settings } = renderable.userData;
@@ -1070,9 +1079,9 @@ export function createStixelMaterial(settings: LayerSettingsPointClouds): THREE.
   return material;
 }
 
-function createStixelGeometry(topic: string, usage: THREE.Usage): DynamicBufferGeometry {
+function createStixelGeometry(channelId: string, usage: THREE.Usage): DynamicBufferGeometry {
   const geometry = new DynamicBufferGeometry(usage);
-  geometry.name = `${topic}:PointCloud:stixelGeometry`;
+  geometry.name = `${channelId}:PointCloud:stixelGeometry`;
   geometry.createAttribute("position", Float32Array, 3);
   geometry.createAttribute("color", Uint8Array, 4, true);
   return geometry;
@@ -1096,7 +1105,7 @@ class StixelsRenderable extends Renderable<BaseUserData, /*TRenderer=*/ undefine
     );
     // We don't calculate the bounding sphere for points, so frustum culling is disabled
     stixels.frustumCulled = false;
-    stixels.name = `${userData.topic}:PointCloud:stixels`;
+    stixels.name = `${userData.streamId}:PointCloud:stixels`;
     this.#stixels = stixels;
     this.add(stixels);
   }

@@ -11,41 +11,44 @@ import * as THREE from "three";
 import { Opaque } from "ts-essentials";
 
 import { filterMap } from "@lichtblick/den/collection";
-import {
-  ICameraModel,
-  Immutable,
-  MessageEvent,
-  SettingsTreeAction,
-  Topic,
-} from "@lichtblick/suite";
+import { ICameraModel, Immutable, MessageEvent, SettingsTreeAction } from "@lichtblick/suite";
 import { Path } from "@lichtblick/suite-base/panels/ThreeDeeRender/LayerErrors";
-import { onlyLastByTopicMessage } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtension";
+import { latestMessagePerStream } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtension";
 import {
   ImageMarker as RosImageMarker,
   ImageMarkerArray as RosImageMarkerArray,
 } from "@lichtblick/suite-base/types/Messages";
+import { RenderStream } from "@lichtblick/suite-base/util/renderStreams";
 import { LabelPool } from "@lichtblick/three-text";
 
-import { RenderableTopicAnnotations } from "./RenderableTopicAnnotations";
+import { RenderableStreamAnnotations } from "./RenderableStreamAnnotations";
 import { Annotation } from "./types";
 import { AnyRendererSubscription, ImageModeConfig } from "../../../IRenderer";
 import { SettingsTreeEntry } from "../../../SettingsManager";
 import { IMAGE_ANNOTATIONS_DATATYPES } from "../../../foxglove";
 import { IMAGE_MARKER_ARRAY_DATATYPES, IMAGE_MARKER_DATATYPES } from "../../../ros";
-import { topicIsConvertibleToSchema } from "../../../topicIsConvertibleToSchema";
+import { streamIsConvertibleToSchema } from "../../../streamIsConvertibleToSchema";
 import { sortPrefixMatchesToFront } from "../../Images/topicPrefixMatching";
 import { IMessageHandler, MessageRenderState } from "../MessageHandler";
 
 const MISSING_SYNCHRONIZED_ANNOTATION = "MISSING_SYNCHRONIZED_ANNOTATION";
 
-type TopicName = Opaque<string, "TopicName">;
+type ChannelId = Opaque<string, "ChannelId">;
 
 interface ImageAnnotationsContext {
   initialScale: number;
   initialCanvasWidth: number;
   initialCanvasHeight: number;
   initialPixelRatio: number;
-  topics(): readonly Topic[];
+  streams(): readonly RenderStream[];
+  getMessageChannelId?: (
+    event: Pick<MessageEvent, "topic" | "schemaName" | "origin" | "channelId">,
+  ) => string;
+  streamLabel?: (channelId: string) => string;
+  settingsEntry?: (channelId: string, node: SettingsTreeEntry["node"]) => SettingsTreeEntry;
+  settingsPath?: (channelId: string) => string[];
+  settingsPathInfo?: (path: Path) => import("../../../IRenderer").StreamSettingsPath;
+  setStreamVisibility?: (channelId: string, options: { visible: boolean }) => void;
   config(): Immutable<ImageModeConfig>;
   updateConfig(updateHandler: (draft: ImageModeConfig) => void): void;
   updateSettingsTree(): void;
@@ -77,7 +80,7 @@ const ALL_SUPPORTED_ANNOTATION_SCHEMAS = new Set([
 export class ImageAnnotations extends THREE.Object3D {
   #context: ImageAnnotationsContext;
 
-  #renderablesByTopic = new Map<TopicName, RenderableTopicAnnotations>();
+  #renderablesByChannel = new Map<ChannelId, RenderableStreamAnnotations>();
   #cameraModel?: ICameraModel;
 
   #scale: number;
@@ -110,43 +113,43 @@ export class ImageAnnotations extends THREE.Object3D {
     ];
   }
 
-  public handleTopicsChanged(topics: readonly Topic[] | undefined): void {
-    if (!topics) {
+  public handleStreamsChanged(streams: readonly RenderStream[] | undefined): void {
+    if (!streams) {
       return;
     }
-    const availableAnnotationTopics = filterMap(topics, (topic) => {
-      if (topicIsConvertibleToSchema(topic, ALL_SUPPORTED_ANNOTATION_SCHEMAS)) {
-        return topic.name;
+    const availableAnnotationChannelIds = filterMap(streams, (stream) => {
+      if (streamIsConvertibleToSchema(stream, ALL_SUPPORTED_ANNOTATION_SCHEMAS)) {
+        return stream.channelId;
       }
       return undefined;
     });
 
-    this.#context.messageHandler.setAvailableAnnotationTopics(availableAnnotationTopics);
+    this.#context.messageHandler.setAvailableAnnotationChannels(availableAnnotationChannelIds);
   }
 
   #filterMessageQueue<T>(msgs: MessageEvent<T>[]): MessageEvent<T>[] {
-    // if sync annotations not active, only take the last message for each topic
+    // if sync annotations not active, only take the last message for each stream
     if (this.#context.config().synchronize !== true) {
-      return onlyLastByTopicMessage(msgs);
+      return latestMessagePerStream(msgs);
     }
     return msgs;
   }
 
   public dispose(): void {
-    for (const renderable of this.#renderablesByTopic.values()) {
+    for (const renderable of this.#renderablesByChannel.values()) {
       renderable.dispose();
     }
     this.children.length = 0;
-    this.#renderablesByTopic.clear();
+    this.#renderablesByChannel.clear();
   }
 
   /** Called when seeking or a new data source is loaded.  */
   public removeAllRenderables(): void {
-    for (const renderable of this.#renderablesByTopic.values()) {
+    for (const renderable of this.#renderablesByChannel.values()) {
       renderable.dispose();
       this.remove(renderable);
     }
-    this.#renderablesByTopic.clear();
+    this.#renderablesByChannel.clear();
   }
 
   public updateScale(
@@ -159,7 +162,7 @@ export class ImageAnnotations extends THREE.Object3D {
     this.#canvasWidth = canvasWidth;
     this.#canvasHeight = canvasHeight;
     this.#pixelRatio = pixelRatio;
-    for (const renderable of this.#renderablesByTopic.values()) {
+    for (const renderable of this.#renderablesByChannel.values()) {
       renderable.setScale(scale, canvasWidth, canvasHeight, pixelRatio);
       renderable.update();
     }
@@ -167,39 +170,41 @@ export class ImageAnnotations extends THREE.Object3D {
 
   public updateCameraModel(cameraModel: ICameraModel): void {
     this.#cameraModel = cameraModel;
-    for (const renderable of this.#renderablesByTopic.values()) {
+    for (const renderable of this.#renderablesByChannel.values()) {
       renderable.setCameraModel(cameraModel);
       renderable.update();
     }
   }
 
   #updateFromMessageState = (newState: MessageRenderState) => {
-    if (newState.annotationsByTopic != undefined) {
-      for (const { originalMessage, annotations } of newState.annotationsByTopic.values()) {
+    if (newState.annotationsByChannel != undefined) {
+      for (const { originalMessage, annotations } of newState.annotationsByChannel.values()) {
         this.#handleMessage(originalMessage, annotations);
 
         // Hide any remaining errors for annotations we are able to render
         this.#context.removeSettingsError(
-          ["imageAnnotations", originalMessage.topic],
+          this.#settingsPath(
+            this.#context.getMessageChannelId?.(originalMessage) ?? originalMessage.topic,
+          ),
           MISSING_SYNCHRONIZED_ANNOTATION,
         );
       }
     }
-    for (const topic of newState.presentAnnotationTopics ?? []) {
+    for (const channelId of newState.presentAnnotationChannelIds ?? []) {
       // Even if a full synchronized set is not found, hide errors for annotations that were present
       this.#context.removeSettingsError(
-        ["imageAnnotations", topic],
+        this.#settingsPath(channelId),
         MISSING_SYNCHRONIZED_ANNOTATION,
       );
     }
-    for (const topic of newState.missingAnnotationTopics ?? []) {
+    for (const channelId of newState.missingAnnotationChannelIds ?? []) {
       this.#context.addSettingsError(
-        ["imageAnnotations", topic],
+        this.#settingsPath(channelId),
         MISSING_SYNCHRONIZED_ANNOTATION,
         "Waiting for annotation message with timestamp matching image. Turn off “Sync annotations” to display annotations regardless of timestamp.",
       );
     }
-    if (newState.missingAnnotationTopics) {
+    if (newState.missingAnnotationChannelIds) {
       this.removeAllRenderables();
     }
   };
@@ -208,12 +213,17 @@ export class ImageAnnotations extends THREE.Object3D {
     messageEvent: MessageEvent<FoxgloveImageAnnotations | RosImageMarker | RosImageMarkerArray>,
     annotations: Annotation[],
   ) {
-    let renderable = this.#renderablesByTopic.get(messageEvent.topic as TopicName);
+    let renderable = this.#renderablesByChannel.get(
+      (this.#context.getMessageChannelId?.(messageEvent) ?? messageEvent.topic) as ChannelId,
+    );
     if (!renderable) {
-      renderable = new RenderableTopicAnnotations(messageEvent.topic, this.#context.labelPool);
+      renderable = new RenderableStreamAnnotations(messageEvent.topic, this.#context.labelPool);
       renderable.setScale(this.#scale, this.#canvasWidth, this.#canvasHeight, this.#pixelRatio);
       renderable.setCameraModel(this.#cameraModel);
-      this.#renderablesByTopic.set(messageEvent.topic as TopicName, renderable);
+      this.#renderablesByChannel.set(
+        (this.#context.getMessageChannelId?.(messageEvent) ?? messageEvent.topic) as ChannelId,
+        renderable,
+      );
       this.add(renderable);
     }
 
@@ -228,30 +238,42 @@ export class ImageAnnotations extends THREE.Object3D {
     }
     const { value, path } = action.payload;
     const category = path[0];
-    if (category !== "imageAnnotations") {
+    if (category !== "imageAnnotations" && category !== "topics") {
       return;
     }
-    if (path[2] === "visible" && typeof value === "boolean") {
-      const topic = path[1]! as TopicName;
-      this.#handleTopicVisibilityChange(topic, value);
+    const { channelId, fields } = this.#context.settingsPathInfo?.(path) ?? {
+      channelId: path[1]!,
+      fields: path.slice(2),
+    };
+    if (channelId != undefined && fields[0] === "visible" && typeof value === "boolean") {
+      const annotationChannelId = channelId as ChannelId;
+      this.#handleStreamVisibilityChange(annotationChannelId, value);
     }
     this.#context.updateSettingsTree();
   }
 
-  #handleTopicVisibilityChange(
-    topic: TopicName,
+  #handleStreamVisibilityChange(
+    channelId: ChannelId,
     visible: boolean, // eslint-disable-line @lichtblick/no-boolean-parameters
   ): void {
-    this.#context.updateConfig((draft) => {
-      draft.annotations ??= {};
-      const settings = (draft.annotations[topic] ??= {});
-      settings.visible = visible;
-    });
+    if (this.#context.setStreamVisibility != undefined) {
+      this.#context.setStreamVisibility(channelId, { visible });
+    } else {
+      this.#context.updateConfig((draft) => {
+        draft.annotations ??= {};
+        const settings = (draft.annotations[channelId] ??= {});
+        settings.visible = visible;
+      });
+    }
     this.#context.messageHandler.setConfig(this.#context.config());
-    const renderable = this.#renderablesByTopic.get(topic);
+    const renderable = this.#renderablesByChannel.get(channelId);
     if (renderable) {
       renderable.visible = visible;
     }
+  }
+
+  #settingsPath(channelId: string): string[] {
+    return this.#context.settingsPath?.(channelId) ?? ["imageAnnotations", channelId];
   }
 
   public settingsNodes(): SettingsTreeEntry[] {
@@ -267,25 +289,31 @@ export class ImageAnnotations extends THREE.Object3D {
     });
     const config = this.#context.config();
 
-    const annotationTopics = this.#context
-      .topics()
-      .filter((topic) => topicIsConvertibleToSchema(topic, ALL_SUPPORTED_ANNOTATION_SCHEMAS));
+    const annotationStreams = this.#context
+      .streams()
+      .filter((stream) => streamIsConvertibleToSchema(stream, ALL_SUPPORTED_ANNOTATION_SCHEMAS));
 
     // Sort annotation topics with prefixes matching the image topic to the top.
     if (config.imageTopic) {
-      sortPrefixMatchesToFront(annotationTopics, config.imageTopic, (topic) => topic.name);
+      const imageTopic =
+        this.#context.streams().find((stream) => stream.channelId === config.imageTopic)?.topic ??
+        config.imageTopic;
+      sortPrefixMatchesToFront(annotationStreams, imageTopic, (topic) => topic.topic);
     }
 
-    for (const topic of annotationTopics) {
-      const settings = config.annotations?.[topic.name];
-      entries.push({
-        path: ["imageAnnotations", topic.name],
-        node: {
-          label: topic.name,
-          visible: settings?.visible ?? false,
-          handler: this.#handleSettingsAction.bind(this),
+    for (const stream of annotationStreams) {
+      const settings = config.annotations?.[stream.channelId];
+      const node: SettingsTreeEntry["node"] = {
+        label: this.#context.streamLabel?.(stream.channelId) ?? stream.channelId,
+        visible: settings?.visible ?? false,
+        handler: this.#handleSettingsAction.bind(this),
+      };
+      entries.push(
+        this.#context.settingsEntry?.(stream.channelId, node) ?? {
+          path: this.#settingsPath(stream.channelId),
+          node,
         },
-      });
+      );
     }
     return entries;
   }

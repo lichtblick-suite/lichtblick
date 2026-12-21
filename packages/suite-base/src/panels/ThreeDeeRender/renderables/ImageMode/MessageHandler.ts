@@ -67,7 +67,7 @@ type NormalizedAnnotations = {
 
 type SynchronizationItem = {
   image?: Readonly<MessageEvent<AnyImage>>;
-  annotationsByTopic: Map<string, NormalizedAnnotations>;
+  annotationsByChannel: Map<string, NormalizedAnnotations>;
 };
 
 type Config = Pick<
@@ -78,12 +78,12 @@ type Config = Pick<
 type MessageHandlerState = {
   image?: MessageEvent<AnyImage>;
   cameraInfo?: CameraInfo;
-  annotationsByTopic: Map<string, NormalizedAnnotations>;
+  annotationsByChannel: Map<string, NormalizedAnnotations>;
 
-  /** Topics that were present in a potential synchronized set */
-  presentAnnotationTopics?: string[];
-  /** Topics that were missing so that a synchronized set could not be found */
-  missingAnnotationTopics?: string[];
+  /** Channels that were present in a potential synchronized set */
+  presentAnnotationChannelIds?: string[];
+  /** Channels that were missing so that a synchronized set could not be found */
+  missingAnnotationChannelIds?: string[];
 };
 
 export type MessageRenderState = Readonly<Partial<MessageHandlerState>>;
@@ -162,23 +162,29 @@ export class MessageHandler implements IMessageHandler {
 
   /** Holds what annotations are currently available on the given source. These are needed because annotations
    * that are marked as visible may be present in the layout/config, but are not present on the source.
-   * This can cause synchronized annotations to never resolve if the source does not have the annotation topic
+   * This can cause synchronized annotations to never resolve if the source does not have the annotation channel
    * with no indication to the user that the annotation is not available.
    */
-  #availableAnnotationTopics: Set<string>;
+  #availableAnnotationChannelIds: Set<string>;
 
   /**
    *
    * @param config - subset of ImageMode settings required for message handling
    */
-  public constructor(config: Immutable<Config>, hud: HUDItemManager) {
+  public constructor(
+    config: Immutable<Config>,
+    hud: HUDItemManager,
+    private readonly resolveChannelId: (
+      event: Pick<MessageEvent, "topic" | "schemaName" | "origin" | "channelId">,
+    ) => string = (event) => event.topic,
+  ) {
     this.#config = config;
     this.#hud = hud;
     this.#lastReceivedMessages = {
-      annotationsByTopic: new Map(),
+      annotationsByChannel: new Map(),
     };
     this.#tree = new AVLTree<Time, SynchronizationItem>(compareTime);
-    this.#availableAnnotationTopics = new Set();
+    this.#availableAnnotationChannelIds = new Set();
   }
 
   public addListener(listener: RenderStateListener): void {
@@ -234,7 +240,7 @@ export class MessageHandler implements IMessageHandler {
     } else {
       this.#tree.set(getTimestampFromImage(image), {
         image: normalizedImageMessage,
-        annotationsByTopic: new Map(),
+        annotationsByChannel: new Map(),
       });
     }
   }
@@ -250,9 +256,9 @@ export class MessageHandler implements IMessageHandler {
   ): void => {
     const annotations = normalizeAnnotations(messageEvent.message, messageEvent.schemaName);
 
-    const { topic } = messageEvent;
+    const channelId = this.resolveChannelId(messageEvent);
     if (this.#config.synchronize !== true) {
-      this.#lastReceivedMessages.annotationsByTopic.set(topic, {
+      this.#lastReceivedMessages.annotationsByChannel.set(channelId, {
         originalMessage: messageEvent,
         annotations,
       });
@@ -277,11 +283,11 @@ export class MessageHandler implements IMessageHandler {
       if (!item) {
         item = {
           image: undefined,
-          annotationsByTopic: new Map(),
+          annotationsByChannel: new Map(),
         };
         this.#tree.set(stamp, item);
       }
-      item.annotationsByTopic.set(topic, {
+      item.annotationsByChannel.set(channelId, {
         originalMessage: messageEvent,
         annotations: group,
       });
@@ -321,24 +327,24 @@ export class MessageHandler implements IMessageHandler {
       this.#config.annotations &&
       this.#config.annotations !== newConfig.annotations
     ) {
-      const newVisibleTopics = new Set<string>();
+      const newVisibleChannelIds = new Set<string>();
 
-      for (const [topic, settings] of Object.entries(newConfig.annotations)) {
+      for (const [channelId, settings] of Object.entries(newConfig.annotations)) {
         if (settings?.visible === true) {
-          newVisibleTopics.add(topic);
+          newVisibleChannelIds.add(channelId);
         }
       }
 
-      for (const topic of this.#lastReceivedMessages.annotationsByTopic.keys()) {
-        if (!newVisibleTopics.has(topic)) {
-          this.#lastReceivedMessages.annotationsByTopic.delete(topic);
+      for (const channelId of this.#lastReceivedMessages.annotationsByChannel.keys()) {
+        if (!newVisibleChannelIds.has(channelId)) {
+          this.#lastReceivedMessages.annotationsByChannel.delete(channelId);
           changed = true;
         }
       }
       for (const syncEntry of this.#tree.values()) {
-        for (const topic of syncEntry.annotationsByTopic.keys()) {
-          if (!newVisibleTopics.has(topic)) {
-            syncEntry.annotationsByTopic.delete(topic);
+        for (const channelId of syncEntry.annotationsByChannel.keys()) {
+          if (!newVisibleChannelIds.has(channelId)) {
+            syncEntry.annotationsByChannel.delete(channelId);
             changed = true;
           }
         }
@@ -352,14 +358,14 @@ export class MessageHandler implements IMessageHandler {
     }
   }
 
-  public setAvailableAnnotationTopics(topicNames: string[]): void {
-    this.#availableAnnotationTopics = new Set(topicNames);
+  public setAvailableAnnotationChannels(channelIds: string[]): void {
+    this.#availableAnnotationChannelIds = new Set(channelIds);
     this.#emitState();
   }
 
   public clear(): void {
     this.#lastReceivedMessages = {
-      annotationsByTopic: new Map(),
+      annotationsByChannel: new Map(),
     };
     this.#tree.clear();
     this.#oldRenderState = undefined;
@@ -409,7 +415,7 @@ export class MessageHandler implements IMessageHandler {
     );
 
     const waitingForSync =
-      !!state.missingAnnotationTopics && state.missingAnnotationTopics.length > 0;
+      !!state.missingAnnotationChannelIds && state.missingAnnotationChannelIds.length > 0;
     this.#hud.displayIfTrue(
       waitingForSync && calibrationRequired,
       WAITING_FOR_SYNC_NOTICE_HUD_ITEM,
@@ -424,31 +430,34 @@ export class MessageHandler implements IMessageHandler {
 
   #getRenderState(): Readonly<Partial<MessageHandlerState>> {
     if (this.#config.synchronize === true) {
-      const result = findSynchronizedSetAndRemoveOlderItems(this.#tree, this.#visibleAnnotations());
+      const result = findSynchronizedSetAndRemoveOlderItems(
+        this.#tree,
+        this.#visibleAnnotationChannels(),
+      );
       if (result.found) {
         return {
           cameraInfo: this.#lastReceivedMessages.cameraInfo,
           image: result.messages.image,
-          annotationsByTopic: result.messages.annotationsByTopic,
+          annotationsByChannel: result.messages.annotationsByChannel,
         };
       }
       return {
         cameraInfo: this.#lastReceivedMessages.cameraInfo,
-        presentAnnotationTopics: result.presentAnnotationTopics,
-        missingAnnotationTopics: result.missingAnnotationTopics,
+        presentAnnotationChannelIds: result.presentAnnotationChannelIds,
+        missingAnnotationChannelIds: result.missingAnnotationChannelIds,
       };
     }
     return { ...this.#lastReceivedMessages };
   }
 
-  #visibleAnnotations(): Set<string> {
-    const visibleAnnotations = new Set<string>();
-    for (const [topic, settings] of Object.entries(this.#config.annotations ?? {})) {
-      if (settings?.visible === true && this.#availableAnnotationTopics.has(topic)) {
-        visibleAnnotations.add(topic);
+  #visibleAnnotationChannels(): Set<string> {
+    const visibleAnnotationChannels = new Set<string>();
+    for (const [channelId, settings] of Object.entries(this.#config.annotations ?? {})) {
+      if (settings?.visible === true && this.#availableAnnotationChannelIds.has(channelId)) {
+        visibleAnnotationChannels.add(channelId);
       }
     }
-    return visibleAnnotations;
+    return visibleAnnotationChannels;
   }
 }
 
@@ -477,7 +486,7 @@ export interface IMessageHandler {
    * Set what topics are available on the current source.
    * This will prevent having to wait on annotations that are in the layout but not in the source.
    */
-  setAvailableAnnotationTopics(availableAnnotations: string[]): void;
+  setAvailableAnnotationChannels(availableAnnotations: string[]): void;
 }
 
 type SynchronizationResult =
@@ -491,39 +500,39 @@ type SynchronizationResult =
       /**
        * Annotations that were present at the matching timestamp.
        */
-      presentAnnotationTopics: string[] | undefined;
+      presentAnnotationChannelIds: string[] | undefined;
       /**
        * Annotations that were missing and caused there to be no synchronized set, or undefined if no
        * images were received at all.
        */
-      missingAnnotationTopics: string[] | undefined;
+      missingAnnotationChannelIds: string[] | undefined;
     };
 
 /**
  * Find the newest entry where we have everything synchronized and remove all older entries from tree.
  * @param tree - AVL tree that stores a [image?, annotations?] in sorted order by timestamp.
- * @param visibleAnnotations - visible annotation topics
+ * @param visibleAnnotationChannels - visible annotation channels
  * @returns - the newest synchronized item with all active annotations and image, or set of missing annotations if synchronization failed
  */
 function findSynchronizedSetAndRemoveOlderItems(
   tree: AVLTree<Time, SynchronizationItem>,
-  visibleAnnotations: Set<string>,
+  visibleAnnotationChannels: Set<string>,
 ): SynchronizationResult {
   let validEntry: [Time, SynchronizationItem] | undefined = undefined;
-  let presentAnnotationTopics: string[] | undefined;
-  let missingAnnotationTopics: string[] | undefined;
+  let presentAnnotationChannelIds: string[] | undefined;
+  let missingAnnotationChannelIds: string[] | undefined;
   for (const entry of tree.entries()) {
     const messageState = entry[1];
     if (!messageState.image) {
       continue;
     }
-    [presentAnnotationTopics, missingAnnotationTopics] = _.partition(
-      Array.from(visibleAnnotations),
-      (topic) => messageState.annotationsByTopic.has(topic),
+    [presentAnnotationChannelIds, missingAnnotationChannelIds] = _.partition(
+      Array.from(visibleAnnotationChannels),
+      (channelId) => messageState.annotationsByChannel.has(channelId),
     );
 
-    // If we have an image and all the messages for annotation topics then we have a synchronized set.
-    if (missingAnnotationTopics.length === 0) {
+    // If we have an image and all the messages for annotation channels then we have a synchronized set.
+    if (missingAnnotationChannelIds.length === 0) {
       validEntry = entry;
     }
   }
@@ -538,5 +547,5 @@ function findSynchronizedSetAndRemoveOlderItems(
     return { found: true, messages: validEntry[1] };
   }
 
-  return { found: false, missingAnnotationTopics, presentAnnotationTopics };
+  return { found: false, missingAnnotationChannelIds, presentAnnotationChannelIds };
 }

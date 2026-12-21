@@ -10,6 +10,7 @@ import EventEmitter from "eventemitter3";
 import { quat, vec3 } from "gl-matrix";
 import i18next from "i18next";
 import { produce } from "immer";
+import * as _ from "lodash-es";
 import * as THREE from "three";
 import { DeepPartial, assert } from "ts-essentials";
 import { v4 as uuidv4 } from "uuid";
@@ -27,6 +28,7 @@ import {
   SettingsTreeNodeActionItem,
   SettingsTreeNodes,
   Topic,
+  Channel,
   VariableValue,
 } from "@lichtblick/suite";
 import { PanelContextMenuItem } from "@lichtblick/suite-base/components/PanelContextMenu";
@@ -43,6 +45,9 @@ import {
 import { LayerErrors } from "@lichtblick/suite-base/panels/ThreeDeeRender/LayerErrors";
 import { ICameraHandler } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/ICameraHandler";
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
+import { resolveOutputConfig, withSettingsPath } from "@lichtblick/suite-base/util/channelSettings";
+import { logicalOutputChannelId } from "@lichtblick/suite-base/util/channels";
+import { renderStreams, RenderStream } from "@lichtblick/suite-base/util/renderStreams";
 import { palette, fontMonospace } from "@lichtblick/theme";
 import { LabelMaterial, LabelPool } from "@lichtblick/three-text";
 
@@ -54,11 +59,12 @@ import {
   RendererSubscription,
   TestOptions,
   AddMessageEventOptions,
+  StreamSettingsPath,
 } from "./IRenderer";
 import { Input } from "./Input";
 import { DEFAULT_MESH_UP_AXIS, ModelCache } from "./ModelCache";
 import { PickedRenderable, Picker } from "./Picker";
-import type { Renderable } from "./Renderable";
+import { Renderable } from "./Renderable";
 import { SceneExtension } from "./SceneExtension";
 import { SceneExtensionConfig } from "./SceneExtensionConfig";
 import { ScreenOverlay } from "./ScreenOverlay";
@@ -90,7 +96,7 @@ import {
   TransformStamped,
   Vector3,
 } from "./ros";
-import { SelectEntry } from "./settings";
+import { BaseSettings , SelectEntry } from "./settings";
 import {
   AddTransformResult,
   CoordinateFrame,
@@ -99,6 +105,11 @@ import {
   Transform,
 } from "./transforms";
 import { InterfaceMode } from "./types";
+
+/**
+ * An extensible 3D renderer attached to a `HTMLCanvasElement`,
+ * `WebGLRenderingContext`, and `SettingsTree`.
+ */
 
 const log = Logger.getLogger(__filename);
 
@@ -172,10 +183,6 @@ function isStaticTransformTopic(topic: string): boolean {
   return topic.endsWith("tf_static") || topic.endsWith("static_transform");
 }
 
-/**
- * An extensible 3D renderer attached to a `HTMLCanvasElement`,
- * `WebGLRenderingContext`, and `SettingsTree`.
- */
 export class Renderer extends EventEmitter<RendererEvents> implements IRenderer {
   public readonly interfaceMode: InterfaceMode;
   #canvas: HTMLCanvasElement;
@@ -189,8 +196,175 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   public settings: SettingsManager;
   // [{ name, datatype }]
   public topics: ReadonlyArray<Topic> | undefined;
-  // topicName -> { name, datatype }
-  public topicsByName: ReadonlyMap<string, Topic> | undefined;
+  #channels: readonly Channel[] | undefined;
+  public renderStreams: RenderStream[] = [];
+  #streamsById = new Map<string, RenderStream>();
+  #streamsByLogicalId = new Map<string, RenderStream | undefined>();
+  #streamSettingsCache:
+    | {
+        config: Immutable<RendererConfig>;
+        streams: readonly RenderStream[];
+        settings: ReadonlyMap<string, Partial<BaseSettings>>;
+      }
+    | undefined;
+
+  /** Effective settings are indexed only by advertised channel ID. */
+  public getStreamSettingsByChannel(): ReadonlyMap<string, Partial<BaseSettings>> {
+    if (
+      this.#streamSettingsCache?.config === this.config &&
+      this.#streamSettingsCache.streams === this.renderStreams
+    ) {
+      return this.#streamSettingsCache.settings;
+    }
+    const settings = new Map<string, Partial<BaseSettings>>();
+    for (const stream of this.renderStreams) {
+      const effective = resolveOutputConfig(this.config, stream, stream.defaultConfig);
+      const cached = this.#streamSettingsCache?.settings.get(stream.channelId);
+      settings.set(
+        stream.channelId,
+        cached != undefined && _.isEqual(cached, effective) ? cached : effective,
+      );
+    }
+    this.#streamSettingsCache = { config: this.config, streams: this.renderStreams, settings };
+    return settings;
+  }
+
+  public getStreamSettings(channelId: string): Partial<BaseSettings> | undefined {
+    return this.getStreamSettingsByChannel().get(channelId);
+  }
+
+  public getRenderStreamId(
+    event: Pick<
+      MessageEvent,
+      "topic" | "schemaName" | "origin" | "channelId" | "originalMessageEvent"
+    >,
+  ): string {
+    if (event.channelId != undefined) {
+      return event.channelId;
+    }
+    // Older providers omit IDs. Ambiguous logical identities must not pick a channel.
+    return (
+      this.#streamsByLogicalId.get(logicalOutputChannelId(event))?.channelId ??
+      logicalOutputChannelId(event)
+    );
+  }
+
+  public getStreamTopicName(channelId: string): string {
+    return this.#streamsById.get(channelId)?.topic ?? channelId;
+  }
+
+  /** Resolve main's real-topic selections while keeping explicit channel IDs exact. */
+  public resolveStreamSelection(
+    selection: string | undefined,
+    schemas: ReadonlySet<string>,
+  ): string | undefined {
+    if (selection == undefined) {
+      return undefined;
+    }
+    const exact = this.#streamsById.get(selection);
+    if (exact != undefined) {
+      return schemas.has(exact.schemaName) ? exact.channelId : selection;
+    }
+    // Real-topic selections retain their established first-supported-output behavior.
+    return (
+      this.renderStreams.find((entry) => entry.topic === selection && schemas.has(entry.schemaName))
+        ?.channelId ?? selection
+    );
+  }
+
+  public getStreamLabel(channelId: string): string {
+    const output = this.#streamsById.get(channelId);
+    if (output == undefined) {
+      return channelId;
+    }
+    return this.getStreamSettingsPath(channelId).length === 2
+      ? output.topic
+      : `${output.topic} - ${output.label}`;
+  }
+
+  /** Single native topics retain their established path; output groups use advertised IDs. */
+  public getStreamSettingsPath(channelId: string): string[] {
+    return [...(this.#streamsById.get(channelId)?.settingsPath ?? ["topics", channelId])];
+  }
+
+  /** Parse canonical paths without changing actions or their discriminators. */
+  public parseStreamSettingsPath(path: readonly string[]): StreamSettingsPath {
+    const topicName = path[1]!;
+    const stream = this.#streamsById.get(path[2] ?? "");
+    if (path[0] === "topics" && stream?.settingsPath.length === 3 && stream.topic === topicName) {
+      return { channelId: stream.channelId, topicName, fields: path.slice(3) };
+    }
+    const streams = this.renderStreams.filter((entry) => entry.topic === topicName);
+    return {
+      channelId: streams.length === 1 ? streams[0]!.channelId : undefined,
+      topicName,
+      fields: path.slice(2),
+    };
+  }
+
+  public streamSettingsEntry(
+    channelId: string,
+    node: SettingsTreeEntry["node"],
+  ): SettingsTreeEntry {
+    const output = this.#streamsById.get(channelId);
+    const path = this.getStreamSettingsPath(channelId);
+    return {
+      path,
+      node: {
+        ...node,
+        label: path.length === 2 ? (output?.topic ?? node.label) : output?.label,
+        labelBadge:
+          output?.origin.kind === "converted"
+            ? { text: i18next.t("panelSettings:converted"), tooltip: output.converterLabel }
+            : undefined,
+      },
+    };
+  }
+
+  public setStreamSettings(
+    draft: RendererConfig,
+    channelId: string,
+    settings: Partial<BaseSettings>,
+  ): void {
+    const stream = this.#streamsById.get(channelId);
+    if (stream == undefined) {
+      return;
+    }
+    if (
+      stream.origin.kind === "original" &&
+      stream.settingsPath.length === 2 &&
+      draft.channelSettings?.[stream.topic]?.[channelId] == undefined
+    ) {
+      draft.topics[stream.topic] = settings;
+      return;
+    }
+    draft.channelSettings ??= {};
+    draft.channelSettings[stream.topic] ??= {};
+    draft.channelSettings[stream.topic]![channelId] = settings;
+  }
+
+  public saveStreamSettingFromPath(path: readonly string[], value: unknown): void {
+    const { channelId, topicName, fields } = this.parseStreamSettingsPath(path);
+    this.updateConfig((draft) => {
+      // Main's topic settings and parameter-backed URDF nodes retain real-topic storage.
+      const settings = _.cloneDeep(
+        (channelId == undefined
+          ? this.config.topics[topicName]
+          : this.getStreamSettings(channelId)) ?? {},
+      );
+      if (value == undefined) {
+        _.unset(settings, fields);
+      } else {
+        _.set(settings, fields, value);
+      }
+      if (channelId == undefined) {
+        draft.topics[topicName] = settings;
+      } else {
+        this.setStreamSettings(draft, channelId, settings);
+      }
+    });
+  }
+
   // parameterKey -> parameterValue
   public parameters: ReadonlyMap<string, ParameterValue> | undefined;
   // variableName -> variableValue
@@ -296,7 +470,10 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.hud = new HUDItemManager(this.#onHUDItemsChange);
 
     this.settings = new SettingsManager(baseSettingsTree(this.interfaceMode));
-    this.settings.on("update", () => this.emit("settingsTreeChange", this));
+    this.settings.on("update", () => {
+      this.#updateTopicGroups();
+      this.emit("settingsTreeChange", this);
+    });
     // Add the top-level nodes first so merging happens in the correct order.
     // Another approach would be to modify SettingsManager to allow merging parent
     // nodes in after their children
@@ -875,14 +1052,21 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     const { path, node } = entry;
     const topicName = path[1];
     if (path[0] === "topics" && topicName != undefined) {
+      const output = this.renderStreams.find((stream) => _.isEqual(stream.settingsPath, path));
+      if (
+        output != undefined &&
+        this.#imageModeExtension?.supportsImageModeSchema(output.schemaName) === true
+      ) {
+        return;
+      }
       if (node.visible === true) {
-        errors.addToTopic(
-          topicName,
+        errors.add(
+          path,
           "IMAGE_ONLY_TOPIC",
           "Camera calibration information is required to display 3D topics",
         );
       } else {
-        errors.removeFromTopic(topicName, "IMAGE_ONLY_TOPIC");
+        errors.remove(path, "IMAGE_ONLY_TOPIC");
       }
     }
   };
@@ -1031,20 +1215,180 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
   /** Update the list of topics and rebuild all settings nodes when the identity
    * of the topics list changes */
-  public setTopics(topics: ReadonlyArray<Topic> | undefined): void {
-    if (this.topics === topics) {
+  public setTopics(topics: ReadonlyArray<Topic> | undefined, channels?: readonly Channel[]): void {
+    if (this.topics === topics && this.#channels === channels) {
       return;
     }
+    const previousStreams = this.renderStreams;
+    const previousPaths = new Map(
+      previousStreams.map((stream) => [
+        stream.channelId,
+        this.getStreamSettingsPath(stream.channelId),
+      ]),
+    );
     this.topics = topics;
-
-    // Rebuild topicsByName
-    this.topicsByName = topics ? new Map(topics.map((topic) => [topic.name, topic])) : undefined;
+    this.#channels = channels;
+    this.renderStreams = renderStreams(topics, channels);
+    this.#streamsById = new Map(this.renderStreams.map((stream) => [stream.channelId, stream]));
+    this.#streamsByLogicalId.clear();
+    for (const stream of this.renderStreams) {
+      const key = logicalOutputChannelId(stream);
+      this.#streamsByLogicalId.set(key, this.#streamsByLogicalId.has(key) ? undefined : stream);
+    }
+    const removedChannelIds = new Set(
+      previousStreams
+        .filter(
+          (stream) =>
+            !this.renderStreams.some(
+              (entry) =>
+                entry.channelId === stream.channelId &&
+                entry.topic === stream.topic &&
+                entry.schemaName === stream.schemaName &&
+                _.isEqual(entry.origin, stream.origin),
+            ),
+        )
+        .map((stream) => stream.channelId),
+    );
+    for (const extension of this.sceneExtensions.values()) {
+      for (const [channelId, renderable] of extension.renderables) {
+        if (!removedChannelIds.has(channelId)) {
+          if (this.#streamsById.has(channelId)) {
+            renderable.traverse((object) => {
+              if (
+                object instanceof Renderable &&
+                object.userData.streamId === channelId &&
+                _.isEqual(object.userData.settingsPath, previousPaths.get(channelId))
+              ) {
+                object.userData.settingsPath = this.getStreamSettingsPath(channelId);
+              }
+            });
+          }
+          continue;
+        }
+        renderable.traverse((object) => {
+          if (this.#selectedRenderable?.renderable === object) {
+            this.setSelectedRenderable(undefined);
+          }
+        });
+        renderable.dispose();
+        extension.remove(renderable);
+        extension.renderables.delete(channelId);
+      }
+    }
+    for (const stream of previousStreams) {
+      const oldPath = previousPaths.get(stream.channelId)!;
+      if (removedChannelIds.has(stream.channelId)) {
+        this.settings.errors.clearPath(oldPath);
+      } else {
+        const path = this.getStreamSettingsPath(stream.channelId);
+        if (!_.isEqual(oldPath, path)) {
+          // Catalog changes can switch a lone native node into an output group.
+          // Carry its existing errors to the newly constructed node.
+          let errors = this.settings.errors.errors.children?.get(oldPath[0]!);
+          for (const segment of oldPath.slice(1)) {
+            errors = errors?.children?.get(segment);
+          }
+          const retained: { path: readonly string[]; id: string; message: string }[] = [];
+          const collect = (node: import("./LayerErrors").NodeError, relative: string[]) => {
+            for (const [id, message] of node.errorsById ?? []) {
+              retained.push({ path: [...path, ...relative], id, message });
+            }
+            for (const [key, child] of node.children ?? []) {
+              collect(child, [...relative, key]);
+            }
+          };
+          if (errors != undefined) {
+            collect(errors, []);
+          }
+          this.settings.errors.clearPath(oldPath);
+          for (const error of retained) {
+            this.settings.errors.add(error.path, error.id, error.message);
+          }
+        }
+      }
+    }
 
     this.emit("topicsChanged", this);
 
+    this.settings.setNodesForKey("topic-output-settings", []);
     // Rebuild the settings nodes for all scene extensions
     for (const extension of this.sceneExtensions.values()) {
       this.settings.setNodesForKey(extension.extensionId, extension.settingsNodes());
+    }
+    const emptyOutputNodes: SettingsTreeEntry[] = [];
+    for (const stream of this.renderStreams) {
+      if (
+        !this.schemaSubscriptions.has(stream.schemaName) ||
+        FRAME_TRANSFORM_DATATYPES.has(stream.schemaName) ||
+        FRAME_TRANSFORMS_DATATYPES.has(stream.schemaName) ||
+        TF_DATATYPES.has(stream.schemaName) ||
+        TRANSFORM_STAMPED_DATATYPES.has(stream.schemaName)
+      ) {
+        continue;
+      }
+      const path = this.getStreamSettingsPath(stream.channelId);
+      const topicNode = this.settings.tree().topics?.children?.[stream.topic];
+      const node = path.length === 2 ? topicNode : topicNode?.children?.[path[2]!];
+      if (node == undefined) {
+        emptyOutputNodes.push({
+          path,
+          node: {
+            label: stream.label,
+            labelBadge:
+              stream.origin.kind === "converted"
+                ? { text: i18next.t("panelSettings:converted"), tooltip: stream.converterLabel }
+                : undefined,
+            fields: {},
+            handler: (action) => {
+              if (action.action === "update") {
+                this.saveStreamSettingFromPath(action.payload.path, action.payload.value);
+              }
+            },
+          },
+        });
+      }
+    }
+    this.settings.setNodesForKey("topic-output-settings", emptyOutputNodes);
+  }
+
+  #updateTopicGroups(): void {
+    for (const topic of new Set(this.renderStreams.map((output) => output.topic))) {
+      const topicNode = this.settings.tree().topics?.children?.[topic];
+      const outputs = this.renderStreams.filter(
+        (stream) =>
+          stream.topic === topic &&
+          this.getStreamSettingsPath(stream.channelId).length === 3 &&
+          topicNode?.children?.[stream.channelId]?.visible != undefined,
+      );
+      if (outputs.length === 0) {
+        continue;
+      }
+      const path = ["topics", topic];
+      this.settings.setGroup(path, {
+        label: topic,
+        visible: outputs.some(
+          (stream) =>
+            this.settings.tree().topics?.children?.[topic]?.children?.[stream.channelId]
+              ?.visible === true,
+        ),
+        handler: (action) => {
+          if (
+            action.action === "update" &&
+            action.payload.path.length === 3 &&
+            action.payload.path[2] === "visible" &&
+            action.payload.input === "boolean"
+          ) {
+            for (const stream of outputs) {
+              this.settings.handleAction(
+                withSettingsPath(action, [
+                  ...this.getStreamSettingsPath(stream.channelId),
+                  "visible",
+                ]),
+              );
+            }
+          }
+        },
+      });
     }
   }
 

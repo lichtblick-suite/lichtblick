@@ -207,12 +207,12 @@ export class RenderableCylinders extends RenderablePrimitive {
   }
 
   public override update(
-    topic: string | undefined,
+    channelId: string | undefined,
     entity: SceneEntity | undefined,
     settings: LayerSettingsEntity,
     receiveTime: bigint,
   ): void {
-    super.update(topic, entity, settings, receiveTime);
+    super.update(channelId, entity, settings, receiveTime);
     if (entity) {
       const lifetimeNs = toNanoSec(entity.lifetime);
       this.userData.expiresAt = lifetimeNs === 0n ? undefined : receiveTime + lifetimeNs;
@@ -222,7 +222,7 @@ export class RenderableCylinders extends RenderablePrimitive {
   }
 
   public updateSettings(settings: LayerSettingsEntity): void {
-    this.update(this.userData.topic, this.userData.entity, settings, this.userData.receiveTime);
+    this.update(this.userData.streamId, this.userData.entity, settings, this.userData.receiveTime);
   }
 }
 function createGeometry() {

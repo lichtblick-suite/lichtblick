@@ -19,12 +19,12 @@ export class RenderableCylinder extends RenderableMarker {
   #outline: THREE.LineSegments;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     // Cylinder mesh
     const material = makeStandardMaterial(marker.color);

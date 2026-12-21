@@ -46,7 +46,7 @@ export class MarkerPool {
 
   public acquire<T extends MarkerType>(
     type: T,
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
   ): RenderableMarker {
@@ -54,15 +54,16 @@ export class MarkerPool {
     if (renderables) {
       const renderable = renderables.pop();
       if (renderable) {
-        renderable.userData.settingsPath = ["topics", topic];
+        renderable.userData.settingsPath = this.renderer.getStreamSettingsPath(channelId);
         renderable.userData.settings = { visible: true, frameLocked: marker.frame_locked };
-        renderable.userData.topic = topic;
-        renderable.name = getMarkerId(topic, marker.ns, marker.id);
+        renderable.userData.streamId = channelId;
+        renderable.userData.topic = this.renderer.getStreamTopicName(channelId);
+        renderable.name = getMarkerId(channelId, marker.ns, marker.id);
         renderable.update(marker, receiveTime);
         return renderable;
       }
     }
-    const renderable = new CONSTRUCTORS[type](topic, marker, receiveTime, this.renderer);
+    const renderable = new CONSTRUCTORS[type](channelId, marker, receiveTime, this.renderer);
     return renderable;
   }
 

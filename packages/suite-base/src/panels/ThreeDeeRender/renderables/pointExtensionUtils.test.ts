@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { SettingsTreeField, Topic } from "@lichtblick/suite";
+import { renderStreams, RenderStream } from "@lichtblick/suite-base/util/renderStreams";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { pointSettingsNode } from "./pointExtensionUtils";
@@ -22,12 +23,14 @@ const ROS_POINTCLOUD_DATATYPE = "sensor_msgs/PointCloud2";
 
 describe("pointExtensionUtils", () => {
   describe("colorModeFields", () => {
-    const createTopic = (topicArgs?: Partial<Topic>): Topic => {
-      return {
-        name: BasicBuilder.string(),
-        schemaName: BasicBuilder.string(),
-        ...topicArgs,
-      };
+    const createTopic = (topicArgs?: Partial<Topic>): RenderStream => {
+      return renderStreams([
+        {
+          name: BasicBuilder.string(),
+          schemaName: BasicBuilder.string(),
+          ...topicArgs,
+        },
+      ])[0]!;
     };
 
     it("should include RGBA color mode when topic schema is valid and contains RGBA fields", () => {

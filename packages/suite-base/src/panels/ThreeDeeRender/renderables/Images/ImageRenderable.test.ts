@@ -19,26 +19,23 @@ import {
 import { CompressedVideo } from "./ImageTypes";
 
 const mockAdd = jest.fn();
-const mockAddToTopic = jest.fn();
 const mockRemove = jest.fn();
-const mockRemoveFromTopic = jest.fn();
 
 // Mocked dependencies
 const mockRenderer: IRenderer = {
   queueAnimationFrame: jest.fn(),
+  getStreamTopicName: (id: string) => id,
   normalizeFrameId: jest.fn((id) => id),
   settings: {
     errors: {
       add: mockAdd,
-      addToTopic: mockAddToTopic,
       remove: mockRemove,
-      removeFromTopic: mockRemoveFromTopic,
     },
   },
 } as unknown as IRenderer;
 
 const mockUserData: ImageUserData = {
-  topic: BasicBuilder.string(),
+  streamId: BasicBuilder.string(),
   settings: { ...IMAGE_RENDERABLE_DEFAULT_SETTINGS },
   firstMessageTime: BigInt(0),
   cameraInfo: undefined,
@@ -52,7 +49,7 @@ const mockUserData: ImageUserData = {
   messageTime: 0n,
   receiveTime: 0n,
   pose: { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
-  settingsPath: [],
+  settingsPath: ["topics", "/image", "opaque:output"],
 };
 
 // Simplest image format test case
@@ -97,7 +94,9 @@ describe("ImageRenderable", () => {
     jest.clearAllMocks();
   });
   it("should instantiate and set settings", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     expect(renderable).toBeInstanceOf(ImageRenderable);
 
     const newSettings = { ...IMAGE_RENDERABLE_DEFAULT_SETTINGS, distance: 2 };
@@ -106,7 +105,9 @@ describe("ImageRenderable", () => {
   });
 
   it("should set and decode image", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     renderable.setImage(sampleImage);
     expect(renderable.userData.image).toBe(sampleImage);
     expect(renderable.getDecodedImage()).toBeUndefined();
@@ -117,7 +118,9 @@ describe("ImageRenderable", () => {
   });
 
   it("should dispose resources", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     renderable.userData.texture = new THREE.Texture();
     renderable.userData.material = new THREE.ShaderMaterial();
     renderable.userData.geometry = new THREE.PlaneGeometry();
@@ -138,7 +141,9 @@ describe("ImageRenderable", () => {
 
   it("should set a new brightness value", () => {
     const newBrightnessValue = BasicBuilder.number();
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
 
     renderable.userData.texture = new THREE.Texture();
     renderable.userData.material = new THREE.ShaderMaterial();
@@ -150,7 +155,9 @@ describe("ImageRenderable", () => {
 
   it("should set a new contrast value", () => {
     const newContrastValue = BasicBuilder.number();
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
 
     renderable.userData.texture = new THREE.Texture();
     renderable.userData.material = new THREE.ShaderMaterial();
@@ -161,7 +168,9 @@ describe("ImageRenderable", () => {
   });
 
   it("should set camera model", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const model = new PinholeCameraModel({
       width: 100,
       height: 100,
@@ -190,7 +199,7 @@ describe("ImageRenderable error handling", () => {
     jest.clearAllMocks();
   });
   it("should call renderer error methods on addError", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, {
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
       ...mockUserData,
     });
 
@@ -205,11 +214,11 @@ describe("ImageRenderable error handling", () => {
       mockErrorKey,
       mockErrorMessage,
     );
-    expect(mockAddToTopic).toHaveBeenCalledWith(mockUserData.topic, mockErrorKey, mockErrorMessage);
+    expect(mockAdd).toHaveBeenCalledWith(mockUserData.settingsPath, mockErrorKey, mockErrorMessage);
   });
 
   it("should not call addError in case of renderable is disposed", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, {
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
       ...mockUserData,
     });
 
@@ -219,20 +228,24 @@ describe("ImageRenderable error handling", () => {
     renderable.addError(BasicBuilder.string(), BasicBuilder.string());
 
     expect(mockAdd).not.toHaveBeenCalled();
-    expect(mockAddToTopic).not.toHaveBeenCalled();
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 
   it("should call renderer error methods on removeError", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
 
     // @ts-expect-error removeError is protected, but ok to use on tests
     renderable.removeError("decode");
     expect(mockRemove).toHaveBeenCalledWith(["imageMode", "imageTopic"], "decode");
-    expect(mockRemoveFromTopic).toHaveBeenCalledWith(mockUserData.topic, "decode");
+    expect(mockRemove).toHaveBeenCalledWith(mockUserData.settingsPath, "decode");
   });
 
   it("should initialize h265 decoding for a keyframe with VPS SPS PPS", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const init = jest.fn().mockResolvedValue(undefined);
     const decodeFrames = jest.fn().mockResolvedValue({
@@ -262,7 +275,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should drop unrecognizable h265 bitstream while waiting for keyframe", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const decode = jest.fn();
     const init = jest.fn();
@@ -291,7 +306,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should wait silently for h265 frames without decoder config before init", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const lastImageBitmap = new ImageBitmap();
     renderable.videoPlayer = {
       isInitialized: jest.fn().mockReturnValue(false),
@@ -313,7 +330,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should wait silently on h265 delta frames before decoder init", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const init = jest.fn().mockResolvedValue(undefined);
     const decode = jest.fn().mockResolvedValue(createDecodedVideoFrame());
@@ -352,7 +371,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should reset the video player when timestamps go backwards", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const resetForSeek = jest.fn();
     renderable.videoPlayer = {
@@ -387,7 +408,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should ignore small backward timestamp jitter for h265 frames", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const resetForSeek = jest.fn();
     renderable.videoPlayer = {
@@ -427,7 +450,9 @@ describe("ImageRenderable error handling", () => {
     // `#waitingForVideoKeyframe` — before subsequent P-frames evaluate that gate inside
     // decodeImage. Parallel `#startDecode` calls would race; the renderable must flip to the
     // queue + drain path so each `#startDecode` is awaited in order.
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const decodeOrder: number[] = [];
     const decodeResolvers = new Map<number, () => void>();
 
@@ -487,7 +512,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should decode every pending h265 frame in order", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
 
     const decode = jest
@@ -558,7 +585,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should skip duplicate pending h265 frame timestamps", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
 
     const decode = jest
@@ -616,7 +645,9 @@ describe("ImageRenderable error handling", () => {
     // A previous version of #prepareIncomingVideoFrame wiped the queue when it saw the
     // keyframe's backward timestamp, dropping the P-frames the decoder needs. The fix moves
     // that wipe to enqueue time in setImage; this test guards the new flow.
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
 
     const decode = jest
@@ -680,7 +711,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should reuse the last image bitmap when h265 decode times out", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const lastImageBitmap = new ImageBitmap();
     renderable.videoPlayer = {
       isInitialized: jest.fn().mockReturnValue(true),
@@ -706,7 +739,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should reset the video player when a decode error is reported", () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const resetForSeek = jest.fn();
     renderable.videoPlayer = {
       resetForSeek,
@@ -725,7 +760,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should skip unsupported h265 B frames", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const lastImageBitmap = new ImageBitmap();
     const decode = jest.fn();
     renderable.videoPlayer = {
@@ -753,7 +790,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should fall back to an empty bitmap when an h265 B frame arrives without a prior bitmap", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     renderable.videoPlayer = {
       isInitialized: jest.fn().mockReturnValue(true),
       init: jest.fn().mockResolvedValue(undefined),
@@ -780,7 +819,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should throw when WebCodecs VideoDecoder is not supported by the browser", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
 
     // Prime #codec so decodeImage enters the video path (videoPlayer stays undefined)
     renderable.setImage(createH265Frame(h265Keyframe));
@@ -794,7 +835,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should decode continuous h265 frames one-by-one after the nearest keyframe", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const decode = jest
       .fn<Promise<VideoFrame | undefined>, [Uint8Array, number, "key" | "delta"]>()
       .mockResolvedValueOnce(createDecodedVideoFrame(0))
@@ -835,7 +878,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should replay h265 GOP when seeking to a P frame", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     const replayFrame = createDecodedVideoFrame(33333);
     const consumeData = (data: Uint8Array) => {
       expect(data.byteLength).toBeGreaterThan(0);
@@ -906,7 +951,9 @@ describe("ImageRenderable error handling", () => {
   });
 
   it("should wait for a new h265 keyframe after a decode error", async () => {
-    const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
+    const renderable = new ImageRenderable(mockUserData.streamId, mockRenderer, {
+      ...mockUserData,
+    });
     jest.spyOn(renderable, "update").mockImplementation(() => undefined);
     const init = jest.fn().mockResolvedValue(undefined);
     const decode = jest

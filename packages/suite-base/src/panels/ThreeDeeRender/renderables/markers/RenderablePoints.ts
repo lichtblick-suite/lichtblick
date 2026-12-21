@@ -18,12 +18,12 @@ export class RenderablePoints extends RenderableMarker {
   #points: THREE.Points<DynamicBufferGeometry, THREE.PointsMaterial>;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     this.#geometry = new DynamicBufferGeometry();
     this.#geometry.createAttribute("position", Float32Array, 3);

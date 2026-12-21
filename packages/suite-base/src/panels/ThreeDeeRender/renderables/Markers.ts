@@ -6,12 +6,11 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { t } from "i18next";
-import * as _ from "lodash-es";
 
 import { toNanoSec } from "@lichtblick/rostime";
 import { SettingsTreeAction } from "@lichtblick/suite";
 
-import { LayerSettingsMarker, TopicMarkers } from "./TopicMarkers";
+import { LayerSettingsMarker, StreamMarkers } from "./StreamMarkers";
 import type { AnyRendererSubscription, IRenderer } from "../IRenderer";
 import { SELECTED_ID_VARIABLE } from "../Renderable";
 import { PartialMessage, PartialMessageEvent, SceneExtension } from "../SceneExtension";
@@ -26,7 +25,7 @@ import {
   normalizeVector3s,
 } from "../normalizeMessages";
 import { Marker, MarkerArray, MARKER_ARRAY_DATATYPES, MARKER_DATATYPES } from "../ros";
-import { topicIsConvertibleToSchema } from "../topicIsConvertibleToSchema";
+import { streamIsConvertibleToSchema } from "../streamIsConvertibleToSchema";
 import { makePose } from "../transforms";
 
 const DEFAULT_SETTINGS: LayerSettingsMarker = {
@@ -37,7 +36,7 @@ const DEFAULT_SETTINGS: LayerSettingsMarker = {
   namespaces: {},
 };
 
-export class Markers extends SceneExtension<TopicMarkers> {
+export class Markers extends SceneExtension<StreamMarkers> {
   public static extensionId = "foxglove.Markers";
   public constructor(renderer: IRenderer, name: string = Markers.extensionId) {
     super(name, renderer);
@@ -58,23 +57,24 @@ export class Markers extends SceneExtension<TopicMarkers> {
   }
 
   public override settingsNodes(): SettingsTreeEntry[] {
-    const configTopics = this.renderer.config.topics;
+    const settingsByChannel = this.renderer.getStreamSettingsByChannel();
     const entries: SettingsTreeEntry[] = [];
-    for (const topic of this.renderer.topics ?? []) {
+    for (const stream of this.renderer.renderStreams) {
       if (
         !(
-          topicIsConvertibleToSchema(topic, MARKER_ARRAY_DATATYPES) ||
-          topicIsConvertibleToSchema(topic, MARKER_DATATYPES)
+          streamIsConvertibleToSchema(stream, MARKER_ARRAY_DATATYPES) ||
+          streamIsConvertibleToSchema(stream, MARKER_DATATYPES)
         )
       ) {
         continue;
       }
-      const config = (configTopics[topic.name] ?? {}) as Partial<LayerSettingsMarker>;
+      const config = (settingsByChannel.get(stream.channelId) ??
+        {}) as Partial<LayerSettingsMarker>;
 
       const node: SettingsTreeNodeWithActionHandler = {
-        label: topic.name,
+        label: this.renderer.getStreamLabel(stream.channelId),
         icon: "Shapes",
-        order: topic.name.toLocaleLowerCase(),
+        order: stream.topic.toLocaleLowerCase(),
         fields: {
           color: { label: t("threeDee:color"), input: "rgba", value: config.color },
           showOutlines: {
@@ -94,9 +94,9 @@ export class Markers extends SceneExtension<TopicMarkers> {
         handler: this.handleSettingsAction,
       };
 
-      // Create a list of all the namespaces for this topic
-      const topicMarkers = this.renderables.get(topic.name);
-      const namespaces = Array.from(topicMarkers?.namespaces.values() ?? []).sort((a, b) =>
+      // Create a list of all the namespaces for this stream
+      const streamMarkers = this.renderables.get(stream.channelId);
+      const namespaces = Array.from(streamMarkers?.namespaces.values() ?? []).sort((a, b) =>
         a.namespace.localeCompare(b.namespace),
       );
       if (namespaces.length > 1 || (namespaces.length === 1 && namespaces[0]!.namespace !== "")) {
@@ -113,7 +113,7 @@ export class Markers extends SceneExtension<TopicMarkers> {
         }
       }
 
-      entries.push({ path: ["topics", topic.name], node });
+      entries.push(this.renderer.streamSettingsEntry(stream.channelId, node));
     }
     return entries;
   }
@@ -123,7 +123,7 @@ export class Markers extends SceneExtension<TopicMarkers> {
     renderFrameId: string,
     fixedFrameId: string,
   ): void {
-    // Don't use SceneExtension#startFrame() because our renderables represent one topic each with
+    // Don't use SceneExtension#startFrame() because our renderables represent one stream each with
     // many markers. Instead, call startFrame on each renderable
     for (const renderable of this.renderables.values()) {
       renderable.startFrame(currentTime, renderFrameId, fixedFrameId);
@@ -132,46 +132,43 @@ export class Markers extends SceneExtension<TopicMarkers> {
 
   public override handleSettingsAction = (action: SettingsTreeAction): void => {
     const path = action.payload.path;
-    if (action.action !== "update" || path.length !== 3) {
+    const { channelId, fields } = this.renderer.parseStreamSettingsPath(path);
+    if (channelId == undefined || action.action !== "update" || fields.length !== 1) {
       return;
     }
 
     this.saveSetting(path, action.payload.value);
 
-    // Update the TopicMarkers settings
-    const topicName = path[1]!;
-    const topicMarkers = this.renderables.get(topicName);
-    if (topicMarkers) {
-      const settings = this.renderer.config.topics[topicName];
-      topicMarkers.userData.settings = { ...DEFAULT_SETTINGS, ...settings };
-      topicMarkers.update();
+    // Update the StreamMarkers settings
+
+    const streamMarkers = this.renderables.get(channelId);
+    if (streamMarkers) {
+      const settings = this.renderer.getStreamSettings(channelId);
+      streamMarkers.userData.settings = { ...DEFAULT_SETTINGS, ...settings };
+      streamMarkers.update();
     }
   };
 
   #handleSettingsActionNamespace = (action: SettingsTreeAction): void => {
     const path = action.payload.path;
-    if (action.action !== "update" || path.length !== 4) {
+    const { channelId, fields } = this.renderer.parseStreamSettingsPath(path);
+    if (channelId == undefined || action.action !== "update" || fields.length !== 2) {
       return;
     }
 
-    const topicName = path[1]!;
-    const namespaceKey = path[2]!;
-    const fieldName = path[3]!;
+    const namespaceKey = fields[0]!;
+    const fieldName = fields[1]!;
     const namespace = namespaceKey.slice(3); // remove `ns:` prefix
 
-    this.renderer.updateConfig((draft) => {
-      // We build the settings tree with paths of the form
-      //   ["topics", <topic>, "ns:"<namespace>, "visible"]
-      // but the config is stored with paths of the form
-      //   ["topics", <topic>, "namespaces", <namespace>, "visible"]
-      const actualPath = ["topics", topicName, "namespaces", namespace, fieldName];
-      _.set(draft, actualPath, action.payload.value);
-    });
+    this.renderer.saveStreamSettingFromPath(
+      [...this.renderer.getStreamSettingsPath(channelId), "namespaces", namespace, fieldName],
+      action.payload.value,
+    );
 
     // Update the MarkersNamespace settings
-    const renderable = this.renderables.get(topicName);
+    const renderable = this.renderables.get(channelId);
     if (renderable) {
-      const settings = (this.renderer.config.topics[topicName] ??
+      const settings = (this.renderer.getStreamSettings(channelId) ??
         {}) as Partial<LayerSettingsMarker>;
       const ns = renderable.namespaces.get(namespace);
       if (ns) {
@@ -185,73 +182,73 @@ export class Markers extends SceneExtension<TopicMarkers> {
   };
 
   #handleMarkerArray = (messageEvent: PartialMessageEvent<MarkerArray>): void => {
-    const topic = messageEvent.topic;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const markerArray = messageEvent.message;
     const receiveTime = toNanoSec(messageEvent.receiveTime);
 
     for (const markerMsg of markerArray.markers ?? []) {
       if (markerMsg) {
         const marker = normalizeMarker(markerMsg);
-        this.#addMarker(topic, marker, receiveTime);
+        this.#addMarker(channelId, marker, receiveTime);
       }
     }
   };
 
   #handleMarker = (messageEvent: PartialMessageEvent<Marker>): void => {
-    const topic = messageEvent.topic;
+    const channelId = this.renderer.getRenderStreamId(messageEvent);
     const marker = normalizeMarker(messageEvent.message);
     const receiveTime = toNanoSec(messageEvent.receiveTime);
 
-    this.#addMarker(topic, marker, receiveTime);
+    this.#addMarker(channelId, marker, receiveTime);
   };
 
-  #addMarker(topic: string, marker: Marker, receiveTime: bigint): void {
-    const topicMarkers = this.#getTopicMarkers(topic, marker, receiveTime);
-    const prevNsCount = topicMarkers.namespaces.size;
-    topicMarkers.addMarkerMessage(marker, receiveTime);
+  #addMarker(channelId: string, marker: Marker, receiveTime: bigint): void {
+    const streamMarkers = this.#getStreamMarkers(channelId, marker, receiveTime);
+    const prevNsCount = streamMarkers.namespaces.size;
+    streamMarkers.addMarkerMessage(marker, receiveTime);
 
-    // If the topic has a new namespace, rebuild the settings node for this topic
-    if (prevNsCount !== topicMarkers.namespaces.size) {
+    // If the stream has a new namespace, rebuild its settings node
+    if (prevNsCount !== streamMarkers.namespaces.size) {
       this.updateSettingsTree();
     }
   }
 
-  public addMarkerArray(topic: string, markerArray: Marker[], receiveTime: bigint): void {
+  public addMarkerArray(channelId: string, markerArray: Marker[], receiveTime: bigint): void {
     const firstMarker = markerArray[0];
     if (!firstMarker) {
       return;
     }
 
-    const topicMarkers = this.#getTopicMarkers(topic, firstMarker, receiveTime);
-    const prevNsCount = topicMarkers.namespaces.size;
+    const streamMarkers = this.#getStreamMarkers(channelId, firstMarker, receiveTime);
+    const prevNsCount = streamMarkers.namespaces.size;
     for (const marker of markerArray) {
-      topicMarkers.addMarkerMessage(marker, receiveTime);
+      streamMarkers.addMarkerMessage(marker, receiveTime);
     }
 
-    // If the topic has a new namespace, rebuild the settings node for this topic
-    if (prevNsCount !== topicMarkers.namespaces.size) {
+    // If the stream has a new namespace, rebuild its settings node
+    if (prevNsCount !== streamMarkers.namespaces.size) {
       this.updateSettingsTree();
     }
   }
 
-  #getTopicMarkers(topic: string, marker: Marker, receiveTime: bigint): TopicMarkers {
-    let topicMarkers = this.renderables.get(topic);
-    if (!topicMarkers) {
-      const userSettings = this.renderer.config.topics[topic];
+  #getStreamMarkers(channelId: string, marker: Marker, receiveTime: bigint): StreamMarkers {
+    let streamMarkers = this.renderables.get(channelId);
+    if (!streamMarkers) {
+      const userSettings = this.renderer.getStreamSettings(channelId);
 
-      topicMarkers = new TopicMarkers(topic, this.renderer, {
+      streamMarkers = new StreamMarkers(channelId, this.renderer, {
         receiveTime,
         messageTime: toNanoSec(marker.header.stamp),
         frameId: this.renderer.normalizeFrameId(marker.header.frame_id),
         pose: makePose(),
-        settingsPath: ["topics", topic],
-        topic,
+        settingsPath: this.renderer.getStreamSettingsPath(channelId),
+        streamId: channelId,
         settings: { ...DEFAULT_SETTINGS, ...userSettings },
       });
-      this.renderables.set(topic, topicMarkers);
-      this.add(topicMarkers);
+      this.renderables.set(channelId, streamMarkers);
+      this.add(streamMarkers);
     }
-    return topicMarkers;
+    return streamMarkers;
   }
 }
 

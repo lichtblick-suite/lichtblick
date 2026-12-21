@@ -18,12 +18,12 @@ export class RenderableCube extends RenderableMarker {
   #outline: THREE.LineSegments;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: IRenderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     // Cube mesh
     const cubeGeometry = this.renderer.sharedGeometry.getGeometry(

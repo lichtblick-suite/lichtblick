@@ -16,12 +16,12 @@ export class RenderableTextViewFacing extends RenderableMarker {
   #label: Label;
 
   public constructor(
-    topic: string,
+    channelId: string,
     marker: Marker,
     receiveTime: bigint | undefined,
     renderer: Renderer,
   ) {
-    super(topic, marker, receiveTime, renderer);
+    super(channelId, marker, receiveTime, renderer);
 
     this.#label = renderer.labelPool.acquire();
     this.#label.setBillboard(true);
