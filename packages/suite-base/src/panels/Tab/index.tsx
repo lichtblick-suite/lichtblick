@@ -70,6 +70,30 @@ function Tab({ config, saveConfig }: Props) {
   const { tabs, activeTabIdx, keepTabsMounted = false } = config;
   const activeTab = tabs[activeTabIdx];
 
+  // Carry the active layout's key across mode changes. Other keys are scoped to each
+  // keep-mounted session so they cannot collide after a reorder in default mode.
+  const [keyState, setKeyState] = useState(() => ({
+    keepTabsMounted,
+    activeKey: "active",
+    activeKeyIdx: activeTabIdx,
+    generation: 0,
+  }));
+  let keys = keyState;
+  if (keyState.keepTabsMounted !== keepTabsMounted) {
+    const activeKey = keyState.keepTabsMounted
+      ? activeTabIdx === keyState.activeKeyIdx
+        ? keyState.activeKey
+        : `tab-${keyState.generation}-${activeTabIdx}`
+      : keyState.activeKey;
+    keys = {
+      keepTabsMounted,
+      activeKey,
+      activeKeyIdx: activeTabIdx,
+      generation: keepTabsMounted ? keyState.generation + 1 : keyState.generation,
+    };
+    setKeyState(keys);
+  }
+
   // Holds the state of actively dragging tabs as they relate to this Tab Panel
   const [draggingTabState, setDraggingTabState] = useState<DraggingTabPanelState>({
     item: undefined,
@@ -147,7 +171,11 @@ function Tab({ config, saveConfig }: Props) {
             }
             return (
               <div
-                key={keepTabsMounted ? idx : "active"}
+                key={
+                  !keepTabsMounted || idx === keys.activeKeyIdx
+                    ? keys.activeKey
+                    : `tab-${keys.generation}-${idx}`
+                }
                 className={cx(classes.tabLayout, { [classes.inactiveTabLayout]: !isActive })}
                 // React 18 forwards inert as a string-valued HTML attribute.
                 {...{ inert: isActive ? undefined : "" }}

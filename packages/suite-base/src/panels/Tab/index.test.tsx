@@ -28,6 +28,7 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
       onChange: (layout: MosaicNode<string> | undefined) => void;
     }) {
       const [initialLayout] = useState(props.layout);
+      const [count, setCount] = useState(0);
       useEffect(() => {
         mockMounted(initialLayout);
         return () => {
@@ -37,6 +38,13 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
       return (
         <div>
           <span>{props.layout}</span>
+          <button
+            onClick={() => {
+              setCount(count + 1);
+            }}
+          >
+            {props.layout} count {count}
+          </button>
           <button
             onClick={() => {
               props.onChange(props.layout.replace("Plot!", "RosOut!"));
@@ -52,29 +60,49 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
 
 const TAB_ID = "Tab!a";
 
-function ReorderTabs() {
+function ConfigControls() {
   const actions = useCurrentLayoutActions();
   return (
-    <button
-      onClick={() => {
-        actions.savePanelConfigs({
-          configs: [
-            {
-              id: TAB_ID,
-              config: {
-                activeTabIdx: 1,
-                tabs: [
-                  { title: "Second", layout: "Plot!b" },
-                  { title: "First", layout: "Plot!a" },
-                ],
+    <>
+      <button
+        onClick={() => {
+          actions.savePanelConfigs({
+            configs: [
+              {
+                id: TAB_ID,
+                config: {
+                  activeTabIdx: 1,
+                  tabs: [
+                    { title: "Second", layout: "Plot!b" },
+                    { title: "First", layout: "Plot!a" },
+                  ],
+                },
               },
-            },
-          ],
-        });
-      }}
-    >
-      reorder tabs
-    </button>
+            ],
+          });
+        }}
+      >
+        reorder tabs
+      </button>
+      <button
+        onClick={() => {
+          actions.savePanelConfigs({
+            configs: [{ id: TAB_ID, config: { keepTabsMounted: true } }],
+          });
+        }}
+      >
+        enable keep mounted
+      </button>
+      <button
+        onClick={() => {
+          actions.savePanelConfigs({
+            configs: [{ id: TAB_ID, config: { keepTabsMounted: false } }],
+          });
+        }}
+      >
+        disable keep mounted
+      </button>
+    </>
   );
 }
 
@@ -94,7 +122,7 @@ function setup(config: Partial<TabPanelConfig> = {}) {
       onLayoutAction={onLayoutAction}
     >
       <Tab childId={TAB_ID} />
-      <ReorderTabs />
+      <ConfigControls />
     </PanelSetup>,
   );
   const lastSavedTabConfig = (): Partial<TabPanelConfig> | undefined => {
@@ -151,6 +179,24 @@ describe("Tab panel", () => {
         { title: "First", layout: "RosOut!a" },
       ]);
     });
+  });
+
+  it("preserves active local state through setting changes and tab selection", async () => {
+    const { selectTab } = setup({ activeTabIdx: 1 });
+    fireEvent.click(await screen.findByText("Plot!b count 0"));
+    fireEvent.click(screen.getByText("enable keep mounted"));
+    expect(await screen.findByText("Plot!b count 1")).toBeInTheDocument();
+
+    selectTab(0);
+    fireEvent.click(screen.getByText("Plot!a count 0"));
+    fireEvent.click(screen.getByText("disable keep mounted"));
+    expect(await screen.findByText("Plot!a count 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("reorder tabs"));
+    expect(await screen.findByText("Plot!a count 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("enable keep mounted"));
+    expect(await screen.findByText("Plot!a count 1")).toBeInTheDocument();
+    expect(screen.getAllByTestId("tab-layout-0")).toHaveLength(1);
+    expect(screen.getAllByTestId("tab-layout-1")).toHaveLength(1);
   });
 
   it("Given keepTabsMounted is on, When switching tabs back and forth, Then no tab is remounted", async () => {
