@@ -92,6 +92,23 @@ function updateCheckpoint(checkpoint: Checkpoint, result: RawResult): void {
 }
 
 /**
+ * For a reader that read everything loaded so far: undefined to wait for more, otherwise whether it
+ * must continue with its own read. Throws the error of a failed entry.
+ */
+function atEndOfLoaded(entry: RangeEntry): boolean | undefined {
+  switch (entry.status()) {
+    case "complete":
+      return false;
+    case "abandoned":
+      return true;
+    case "failed":
+      throw entry.error();
+    case "loading":
+      return undefined;
+  }
+}
+
+/**
  * Keeps the raw bytes of full-range topic reads so every reader, now or later, is served from one
  * source pass. Topics requested close together share a pass. Readers get their own copies of the
  * bytes and decode them themselves, so they never share message objects. Every other read goes
@@ -234,14 +251,9 @@ export class RawRangeStore implements ISerializedIterableSource {
           return true;
         }
         if (read == undefined) {
-          if (entry.status() === "complete") {
-            return false;
-          }
-          if (entry.status() === "abandoned") {
-            return true;
-          }
-          if (entry.status() === "failed") {
-            throw entry.error();
+          const cutOff = atEndOfLoaded(entry);
+          if (cutOff != undefined) {
+            return cutOff;
           }
           await changed.wait();
           continue;
