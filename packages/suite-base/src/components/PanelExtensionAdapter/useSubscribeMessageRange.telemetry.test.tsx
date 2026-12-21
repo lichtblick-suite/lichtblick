@@ -204,6 +204,7 @@ describe("useSubscribeMessageRange telemetry", () => {
     expect(pipeline.getBatchIterator).toHaveBeenCalledWith(topic, {
       start,
       end,
+      channelIds: [],
       abort: expect.any(AbortSignal),
     });
     expect(lastOnBatch()).toEqual(expect.any(Function));

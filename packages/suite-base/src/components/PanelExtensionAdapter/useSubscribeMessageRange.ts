@@ -20,7 +20,7 @@ import {
   recordRangeCancelQuiescence,
   recordRangeMessagesDelivered,
 } from "./panelTelemetry";
-import { MessageConverterAlertHandler } from "./types";
+import { resolveSubscriptions } from "./subscriptionResolution";
 
 const log = Logger.getLogger(__filename);
 
@@ -54,9 +54,7 @@ function endGeneration(generation: RangeSubscriptionGeneration): void {
  * PanelExtensionAdapter and directly by built-in panels (e.g. Plot) without requiring migration
  * to the PanelExtensionContext API.
  */
-export function useSubscribeMessageRange(
-  emitAlert?: MessageConverterAlertHandler,
-): UseSubscribeMessageRange {
+export function useSubscribeMessageRange(): UseSubscribeMessageRange {
   // useMessagePipelineGetter returns a stable getter, so it's safe to call it inside the callback without adding it to dependencies.
   const getMessagePipelineContext = useMessagePipelineGetter();
 
@@ -64,10 +62,6 @@ export function useSubscribeMessageRange(
   const messageConverters = useExtensionCatalog(selectInstalledMessageConverters);
   const messageConvertersRef = useRef(messageConverters);
   messageConvertersRef.current = messageConverters;
-
-  // Similarly keep emitAlert in a ref so the caller can update it without breaking stability.
-  const emitAlertRef = useRef(emitAlert);
-  emitAlertRef.current = emitAlert;
 
   // The panel context is optional: this hook may be used outside a panel (no telemetry labels).
   // Labels use the layout panel id (e.g. `Plot!3x9a`) and are kept in a ref so the callback stays stable.
@@ -97,7 +91,15 @@ export function useSubscribeMessageRange(
   }, []);
 
   return useCallback(
-    ({ topic, start, end, convertTo, onNewRangeIterator }: SubscribeMessageRangeArgs) => {
+    ({
+      topic,
+      start,
+      end,
+      channelId,
+      convertTo,
+      converterId,
+      onNewRangeIterator,
+    }: SubscribeMessageRangeArgs) => {
       if (start != undefined && end != undefined && compare(start, end) > 0) {
         onNewRangeIterator((async function* () {})()).catch((err: unknown) => {
           log.error("Error in useSubscribeMessageRange onNewRangeIterator:", err);
@@ -118,6 +120,15 @@ export function useSubscribeMessageRange(
         generation.playerId = playerId;
       }
 
+      const resolvedSubscriptions = resolveSubscriptions(
+        [{ topic, channelId, convertTo, converterId }],
+        sortedTopics,
+        messageConvertersRef.current,
+      );
+      const selected = resolvedSubscriptions[0];
+      if (selected == undefined) {
+        return () => {};
+      }
       // The signal reaches the worker cursor, so no further reads start after cancel(). A read
       // already in flight (e.g. an MCAP chunk) still runs to completion.
       // Without start/end, players can still reuse their full-range caches.
@@ -126,6 +137,7 @@ export function useSubscribeMessageRange(
         start,
         end,
         abort: abortController.signal,
+        channelIds: selected.outputChannelIds,
       });
       if (!rawBatchIterator) {
         return () => {};
@@ -148,11 +160,13 @@ export function useSubscribeMessageRange(
 
       const { iterable, cancel } = createMessageRangeIterator({
         topic,
+        channelId,
         convertTo,
+        converterId,
+        resolvedSubscriptions,
         rawBatchIterator,
         sortedTopics,
         messageConverters: messageConvertersRef.current ?? [],
-        emitAlert: emitAlertRef.current,
         onBatch,
         abortController,
         onQuiescent,

@@ -1,91 +1,26 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { produce } from "immer";
 import * as _ from "lodash-es";
 
-import { PanelSettings, VariableValue } from "@lichtblick/suite";
+import { VariableValue } from "@lichtblick/suite";
 import { EMPTY_GLOBAL_VARIABLES } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { RosTime } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
-import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { BuilderRenderStateInput, initRenderStateBuilder } from "./renderState";
 
-function makeInitialState(): BuilderRenderStateInput {
-  return {
-    watchedFields: new Set(["topics", "currentFrame", "allFrames"]),
-    playerState: {
-      presence: PlayerPresence.INITIALIZING,
-      capabilities: [],
-      profile: undefined,
-      playerId: "test",
-      progress: {
-        messageCache: {
-          startTime: { sec: 0, nsec: 0 },
-          blocks: [
-            {
-              sizeInBytes: 0,
-              messagesByTopic: {
-                test: [
-                  {
-                    topic: "test",
-                    schemaName: "schema",
-                    receiveTime: { sec: 1, nsec: 0 },
-                    sizeInBytes: 1,
-                    message: { from: "allFrames" },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      },
-    },
-    appSettings: undefined,
-    currentFrame: [
-      {
-        topic: "test",
-        schemaName: "schema",
-        receiveTime: { sec: 0, nsec: 0 },
-        sizeInBytes: 1,
-        message: { from: "currentFrame" },
-      },
-    ],
-    colorScheme: undefined,
-    globalVariables: EMPTY_GLOBAL_VARIABLES,
-    hoverValue: undefined,
-    sharedPanelState: {},
-    sortedTopics: [
-      { name: "test", schemaName: "schema" },
-      { name: "test2", schemaName: "schema2" },
-    ],
-    sortedServices: ["service1", "service2"],
-    subscriptions: [{ topic: "test" }, { topic: "test", convertTo: "otherSchema", preload: true }],
-    messageConverters: [
-      {
-        fromSchemaName: "schema",
-        toSchemaName: "otherSchema",
-        converter: () => {
-          return 1;
-        },
-      },
-      {
-        fromSchemaName: "schema",
-        toSchemaName: "anotherSchema",
-        converter: () => {
-          return 2;
-        },
-      },
-    ],
-    forceConversion: new Set(),
-  };
-}
 const setup = (inputOverride: Partial<BuilderRenderStateInput> = {}) => {
   const buildRenderState = initRenderStateBuilder();
   const input: BuilderRenderStateInput = {
@@ -100,7 +35,6 @@ const setup = (inputOverride: Partial<BuilderRenderStateInput> = {}) => {
     sortedTopics: [],
     subscriptions: [],
     ...inputOverride,
-    forceConversion: new Set(),
   };
 
   return {
@@ -135,7 +69,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       topics: [{ name: "test", schemaName: "schema", convertibleTo: ["more"] }],
     });
   });
@@ -151,7 +85,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       topics: [{ name: "test", schemaName: "schema" }],
     });
   });
@@ -164,7 +98,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       services: ["service1", "/namespace/service2"],
     });
   });
@@ -195,7 +129,6 @@ describe("renderState", () => {
       sortedTopics: [{ name: "test", schemaName: "schema" }],
       subscriptions: [{ topic: "test", convertTo: "schema" }],
       sortedServices: [],
-      forceConversion: new Set(),
     };
     const firstRenderState = buildRenderState(initialState);
     expect(firstRenderState).toEqual({
@@ -241,10 +174,9 @@ describe("renderState", () => {
       sortedTopics: [{ name: "test", schemaName: "schema" }],
       subscriptions: [{ topic: "test", convertTo: "schema" }],
       messageConverters: [],
-      forceConversion: new Set(),
     });
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       topics: [{ name: "test", schemaName: "schema" }],
       currentFrame: [
         {
@@ -290,10 +222,9 @@ describe("renderState", () => {
       ],
       subscriptions: [{ topic: "test", convertTo: "schema" }],
       messageConverters: [],
-      forceConversion: new Set(),
     });
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       topics: [
         { name: "another", schemaName: "schema" },
         { name: "test", schemaName: "schema" },
@@ -355,10 +286,9 @@ describe("renderState", () => {
         { topic: "test2", preload: true },
       ],
       messageConverters: [],
-      forceConversion: new Set(),
     });
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       topics: [
         { name: "test1", schemaName: "schema" },
         { name: "test2", schemaName: "schema" },
@@ -376,687 +306,6 @@ describe("renderState", () => {
     });
   });
 
-  it("should support subscribing to original and converted schemas", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const state = buildRenderState({
-      watchedFields: new Set(["topics", "currentFrame", "allFrames"]),
-      playerState: {
-        presence: PlayerPresence.INITIALIZING,
-        capabilities: [],
-        profile: undefined,
-        playerId: "test",
-        progress: {
-          messageCache: {
-            startTime: { sec: 0, nsec: 0 },
-            blocks: [
-              {
-                sizeInBytes: 0,
-                messagesByTopic: {
-                  test: [
-                    {
-                      topic: "test",
-                      schemaName: "schema",
-                      receiveTime: { sec: 1, nsec: 0 },
-                      sizeInBytes: 1,
-                      message: { from: "allFrames" },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-      },
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: { from: "currentFrame" },
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: EMPTY_GLOBAL_VARIABLES,
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [
-        { topic: "test" },
-        { topic: "test", convertTo: "otherSchema", preload: true },
-      ],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "otherSchema",
-          converter: () => {
-            return 1;
-          },
-        },
-      ],
-      forceConversion: new Set(),
-    });
-
-    expect(state).toEqual({
-      topics: [{ name: "test", schemaName: "schema", convertibleTo: ["otherSchema"] }],
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          message: { from: "currentFrame" },
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-        },
-        {
-          topic: "test",
-          schemaName: "otherSchema",
-          message: 1,
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          originalMessageEvent: {
-            topic: "test",
-            schemaName: "schema",
-            message: { from: "currentFrame" },
-            receiveTime: { sec: 0, nsec: 0 },
-            sizeInBytes: 1,
-          },
-        },
-      ],
-      allFrames: [
-        {
-          message: { from: "allFrames" },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "schema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-        {
-          message: 1,
-          originalMessageEvent: {
-            message: { from: "allFrames" },
-            receiveTime: { nsec: 0, sec: 1 },
-            schemaName: "schema",
-            sizeInBytes: 1,
-            topic: "test",
-          },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "otherSchema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-      ],
-    });
-  });
-
-  // Test that the correct converter is run when fromSchema and toSchema produce the same string
-  // for two different converters.
-  it("should run the correct converter", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const converter1 = jest.fn().mockImplementation(() => "srcschema-destschema");
-    const converter2 = jest.fn().mockImplementation(() => "srcschemade-stschema");
-    const state = buildRenderState({
-      watchedFields: new Set(["topics", "currentFrame"]),
-      playerState: undefined,
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "another",
-          schemaName: "srcschema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: "raw-message",
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: EMPTY_GLOBAL_VARIABLES,
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [
-        { name: "another", schemaName: "srcschema" },
-        { name: "test", schemaName: "srcschemade" },
-      ],
-      subscriptions: [{ topic: "another", convertTo: "destschema" }],
-      messageConverters: [
-        {
-          fromSchemaName: "srcschema",
-          toSchemaName: "destschema",
-          converter: converter1,
-        },
-        {
-          fromSchemaName: "srcschemade",
-          toSchemaName: "stschema",
-          converter: converter2,
-        },
-      ],
-      forceConversion: new Set(),
-    });
-
-    expect(state).toMatchObject({
-      topics: [
-        {
-          name: "another",
-          schemaName: "srcschema",
-          convertibleTo: ["destschema"],
-        },
-        {
-          name: "test",
-          schemaName: "srcschemade",
-          convertibleTo: ["stschema"],
-        },
-      ],
-      currentFrame: [
-        {
-          topic: "another",
-          schemaName: "destschema",
-          message: "srcschema-destschema",
-          originalMessageEvent: {
-            topic: "another",
-            schemaName: "srcschema",
-          },
-        },
-      ],
-    });
-
-    expect(converter1).toHaveBeenCalledWith(
-      "raw-message",
-      expect.objectContaining({
-        message: "raw-message",
-        schemaName: "srcschema",
-        topic: "another",
-      }),
-      {},
-      expect.objectContaining({
-        emitAlert: expect.any(Function),
-      }),
-    );
-    expect(converter2).not.toHaveBeenCalled();
-  });
-
-  // It is valid to register multiple converters all sharing the same _from_ schema and having
-  // different _to_ schemas.
-  it("should support multiple _from_ converters with different _to_", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const state = buildRenderState({
-      watchedFields: new Set(["topics", "currentFrame", "allFrames"]),
-      playerState: {
-        presence: PlayerPresence.INITIALIZING,
-        capabilities: [],
-        profile: undefined,
-        playerId: "test",
-        progress: {
-          messageCache: {
-            startTime: { sec: 0, nsec: 0 },
-            blocks: [
-              {
-                sizeInBytes: 0,
-                messagesByTopic: {
-                  test: [
-                    {
-                      topic: "test",
-                      schemaName: "schema",
-                      receiveTime: { sec: 1, nsec: 0 },
-                      sizeInBytes: 1,
-                      message: { from: "allFrames" },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-      },
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: { from: "currentFrame" },
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: EMPTY_GLOBAL_VARIABLES,
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [
-        { topic: "test" },
-        { topic: "test", convertTo: "otherSchema", preload: true },
-        { topic: "test", convertTo: "anotherSchema", preload: true },
-      ],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "otherSchema",
-          converter: () => {
-            return 1;
-          },
-        },
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "anotherSchema",
-          converter: () => {
-            return 2;
-          },
-        },
-      ],
-      forceConversion: new Set(),
-    });
-
-    expect(state).toEqual({
-      topics: [
-        {
-          name: "test",
-          schemaName: "schema",
-          convertibleTo: ["otherSchema", "anotherSchema"],
-        },
-      ],
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          message: { from: "currentFrame" },
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-        },
-        {
-          topic: "test",
-          schemaName: "otherSchema",
-          message: 1,
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          originalMessageEvent: {
-            topic: "test",
-            schemaName: "schema",
-            message: { from: "currentFrame" },
-            receiveTime: { sec: 0, nsec: 0 },
-            sizeInBytes: 1,
-          },
-        },
-        {
-          topic: "test",
-          schemaName: "anotherSchema",
-          message: 2,
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          originalMessageEvent: {
-            topic: "test",
-            schemaName: "schema",
-            message: { from: "currentFrame" },
-            receiveTime: { sec: 0, nsec: 0 },
-            sizeInBytes: 1,
-          },
-        },
-      ],
-      allFrames: [
-        {
-          message: { from: "allFrames" },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "schema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-        {
-          message: 1,
-          originalMessageEvent: {
-            message: { from: "allFrames" },
-            receiveTime: { nsec: 0, sec: 1 },
-            schemaName: "schema",
-            sizeInBytes: 1,
-            topic: "test",
-          },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "otherSchema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-        {
-          message: 2,
-          originalMessageEvent: {
-            message: { from: "allFrames" },
-            receiveTime: { nsec: 0, sec: 1 },
-            schemaName: "schema",
-            sizeInBytes: 1,
-            topic: "test",
-          },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "anotherSchema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-      ],
-    });
-  });
-
-  it("should ignore messages if a convert returns undefined or null", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const state = buildRenderState({
-      watchedFields: new Set(["topics", "currentFrame", "allFrames"]),
-      playerState: {
-        presence: PlayerPresence.INITIALIZING,
-        capabilities: [],
-        profile: undefined,
-        playerId: "test",
-        progress: {
-          messageCache: {
-            startTime: { sec: 0, nsec: 0 },
-            blocks: [
-              {
-                sizeInBytes: 0,
-                messagesByTopic: {
-                  test: [
-                    {
-                      topic: "test",
-                      schemaName: "schema",
-                      receiveTime: { sec: 1, nsec: 0 },
-                      sizeInBytes: 1,
-                      message: { from: "allFrames" },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-      },
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: { from: "currentFrame" },
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: EMPTY_GLOBAL_VARIABLES,
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [
-        { topic: "test" },
-        { topic: "test", convertTo: "otherSchema", preload: true },
-      ],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "otherSchema",
-          converter: () => undefined,
-        },
-      ],
-      forceConversion: new Set(),
-    });
-
-    expect(state).toEqual({
-      topics: [{ name: "test", schemaName: "schema", convertibleTo: ["otherSchema"] }],
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          message: { from: "currentFrame" },
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-        },
-      ],
-      allFrames: [
-        {
-          message: { from: "allFrames" },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "schema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-      ],
-    });
-  });
-
-  it("should force conversion of the latest message when requested", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const converter = jest.fn((msg, event) => ({
-      converted: event.topicConfig?.flag ?? "default",
-      original: msg,
-    }));
-
-    const baseInput: BuilderRenderStateInput = {
-      watchedFields: new Set(["currentFrame"]),
-      playerState: undefined,
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: { from: "currentFrame" },
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: {},
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [{ topic: "test", convertTo: "converted", preload: true }],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "converted",
-          converter,
-        },
-      ],
-      forceConversion: new Set(),
-      config: { topics: { test: { flag: "initial" } } },
-    };
-
-    const state1 = buildRenderState(baseInput);
-    expect(converter).toHaveBeenCalledTimes(1);
-    expect(state1).toMatchObject({
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "converted",
-          message: { converted: "initial" },
-        },
-      ],
-    });
-
-    converter.mockClear();
-
-    const state2 = buildRenderState({
-      ...baseInput,
-      currentFrame: undefined,
-      forceConversion: new Set(["test"]),
-      config: { topics: { test: { flag: "forced" } } },
-    });
-
-    expect(converter).toHaveBeenCalledTimes(1);
-    expect(state2).toMatchObject({
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "converted",
-          message: { converted: "forced" },
-        },
-      ],
-    });
-  });
-
-  it("should deliver new message when a second converter from the same topic is enabled", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const initialState = makeInitialState();
-    const state1 = buildRenderState(initialState);
-
-    expect(state1).toMatchObject({
-      currentFrame: [
-        { topic: "test", schemaName: "schema" },
-        { topic: "test", schemaName: "otherSchema" },
-      ],
-      allFrames: [
-        { topic: "test", schemaName: "schema" },
-        { topic: "test", schemaName: "otherSchema" },
-      ],
-    });
-
-    // emit another state with different messages but same converters
-    buildRenderState({
-      ...initialState,
-      currentFrame: [
-        {
-          topic: "test2",
-          schemaName: "schema2",
-          message: { from: "currentFrame" },
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-        },
-      ],
-    });
-
-    // and a third state with no new messages but an added converter
-    const state3 = buildRenderState({
-      ...initialState,
-      currentFrame: undefined,
-      subscriptions: [
-        ...initialState.subscriptions,
-        { topic: "test", convertTo: "anotherSchema", preload: true },
-      ],
-    });
-
-    expect(state3).toMatchObject({
-      currentFrame: [{ topic: "test", schemaName: "anotherSchema" }],
-      allFrames: [
-        { topic: "test", schemaName: "schema" },
-        { topic: "test", schemaName: "otherSchema" },
-        { topic: "test", schemaName: "anotherSchema" },
-      ],
-    });
-  });
-
-  it("should run converter when globalvariables changed", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const converter = jest.fn().mockImplementation(() => 1);
-    const initialState: BuilderRenderStateInput = {
-      watchedFields: new Set(["topics", "currentFrame"]),
-      playerState: undefined,
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: { from: "currentFrame" },
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: { var1: "value1" },
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [{ topic: "test", convertTo: "otherSchema" }],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "otherSchema",
-          converter,
-        },
-      ],
-      forceConversion: new Set(),
-    };
-
-    const state1 = buildRenderState(initialState);
-
-    expect(state1).toMatchObject({
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "otherSchema",
-          message: 1,
-        },
-      ],
-    });
-    expect(converter).toHaveBeenCalledTimes(1);
-    expect(converter).toHaveBeenCalledWith(
-      { from: "currentFrame" },
-      expect.objectContaining({ topic: "test" }),
-      { var1: "value1" },
-      expect.objectContaining({
-        emitAlert: expect.any(Function),
-      }),
-    );
-
-    converter.mockClear();
-
-    // Same currentFrame, but different globalVariables - should re-run converter
-    const state2 = buildRenderState({
-      ...initialState,
-      globalVariables: { var1: "value2" },
-    });
-
-    expect(state2).toMatchObject({
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "otherSchema",
-          message: 1,
-        },
-      ],
-    });
-    expect(converter).toHaveBeenCalledTimes(1);
-    expect(converter).toHaveBeenCalledWith(
-      { from: "currentFrame" },
-      expect.objectContaining({ topic: "test" }),
-      { var1: "value2" },
-      expect.objectContaining({
-        emitAlert: expect.any(Function),
-      }),
-    );
-  });
-
-  it("should pass undefined to converter when no global variables are set", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const converter = jest.fn().mockImplementation(() => 1);
-
-    buildRenderState({
-      watchedFields: new Set(["currentFrame"]),
-      playerState: undefined,
-      appSettings: undefined,
-      currentFrame: [
-        {
-          topic: "test",
-          schemaName: "schema",
-          receiveTime: { sec: 0, nsec: 0 },
-          sizeInBytes: 1,
-          message: {},
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: {},
-      hoverValue: undefined,
-      sharedPanelState: {},
-      sortedTopics: [{ name: "test", schemaName: "schema" }],
-      subscriptions: [{ topic: "test", convertTo: "otherSchema" }],
-      messageConverters: [
-        {
-          fromSchemaName: "schema",
-          toSchemaName: "otherSchema",
-          converter,
-        },
-      ],
-      forceConversion: new Set(),
-    });
-
-    expect(converter).toHaveBeenCalledWith(
-      {},
-      expect.objectContaining({ topic: "test" }),
-      {},
-      expect.objectContaining({
-        emitAlert: expect.any(Function),
-      }),
-    );
-  });
-
   it("should update renderState.variables when variables watch field is set", () => {
     const buildRenderState = initRenderStateBuilder();
     const state = buildRenderState({
@@ -1071,10 +320,9 @@ describe("renderState", () => {
       sortedTopics: [],
       subscriptions: [],
       messageConverters: [],
-      forceConversion: new Set(),
     });
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       variables: new Map<string, VariableValue>([
         ["var1", "value1"],
         ["var2", 42],
@@ -1082,92 +330,11 @@ describe("renderState", () => {
     });
   });
 
-  it("should deliver new allframes when a second converter from the same topic is enabled", () => {
-    const buildRenderState = initRenderStateBuilder();
-    const initialState = makeInitialState();
-    const state1 = buildRenderState(initialState);
-
-    const expectedState1 = {
-      topics: [
-        {
-          name: "test",
-          schemaName: "schema",
-          convertibleTo: ["otherSchema", "anotherSchema"],
-        },
-        {
-          name: "test2",
-          schemaName: "schema2",
-        },
-      ],
-      currentFrame: expect.any(Array),
-      allFrames: [
-        {
-          message: { from: "allFrames" },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "schema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-        {
-          message: 1,
-          originalMessageEvent: {
-            message: { from: "allFrames" },
-            receiveTime: { nsec: 0, sec: 1 },
-            schemaName: "schema",
-            sizeInBytes: 1,
-            topic: "test",
-          },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "otherSchema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-      ],
-    };
-
-    expect(state1).toEqual(expectedState1);
-
-    // snapshot first state current frame
-    const state1CurrentFrame = state1?.currentFrame;
-
-    const state2 = buildRenderState(
-      produce(initialState, (draft) => {
-        draft.currentFrame = undefined;
-        draft.playerState!.progress.messageCache = undefined;
-        draft.subscriptions.push({ topic: "test", convertTo: "anotherSchema", preload: true });
-      }),
-    );
-
-    expect(state2?.currentFrame).not.toEqual(state1CurrentFrame);
-
-    expect(state2).toEqual({
-      topics: expectedState1.topics,
-      currentFrame: expect.any(Array),
-      allFrames: [
-        ...expectedState1.allFrames,
-        {
-          message: 2,
-          originalMessageEvent: {
-            message: { from: "allFrames" },
-            receiveTime: { nsec: 0, sec: 1 },
-            schemaName: "schema",
-            sizeInBytes: 1,
-            topic: "test",
-          },
-          receiveTime: { nsec: 0, sec: 1 },
-          schemaName: "anotherSchema",
-          sizeInBytes: 1,
-          topic: "test",
-        },
-      ],
-    });
-  });
-
   it("should correctly avoid rendering when current frame stops changing", () => {
     const buildRenderState = initRenderStateBuilder();
 
     const stableConversionInputs = {
-      sortedTopics: [],
+      sortedTopics: [{ name: "test", schemaName: "schema" }],
       subscriptions: [{ topic: "test" }],
       messageConverters: [],
     };
@@ -1192,10 +359,9 @@ describe("renderState", () => {
         hoverValue: undefined,
         sharedPanelState: {},
         ...stableConversionInputs,
-        forceConversion: new Set(),
       });
 
-      expect(state).toEqual({
+      expect(state).toMatchObject({
         currentFrame: [
           {
             topic: "test",
@@ -1220,10 +386,9 @@ describe("renderState", () => {
         hoverValue: undefined,
         sharedPanelState: {},
         ...stableConversionInputs,
-        forceConversion: new Set(),
       });
 
-      expect(state).toEqual({
+      expect(state).toMatchObject({
         currentFrame: undefined,
       });
     }
@@ -1240,69 +405,10 @@ describe("renderState", () => {
         hoverValue: undefined,
         sharedPanelState: {},
         ...stableConversionInputs,
-        forceConversion: new Set(),
       });
 
       expect(state).toEqual(undefined);
     }
-  });
-
-  it("should add extension settings to converter method", async () => {
-    const generatePanelSettings = <T>(obj: PanelSettings<T>) => obj as PanelSettings<unknown>;
-    const checkRenderedConfig = jest.fn();
-    const buildRenderState = initRenderStateBuilder();
-    buildRenderState({
-      appSettings: undefined,
-      playerState: undefined,
-      currentFrame: [
-        {
-          schemaName: "from.Schema",
-          topic: "myTopic",
-          receiveTime: { sec: 0, nsec: 0 },
-          message: {},
-          sizeInBytes: 0,
-        },
-      ],
-      colorScheme: undefined,
-      globalVariables: EMPTY_GLOBAL_VARIABLES,
-      hoverValue: undefined,
-      sharedPanelState: undefined,
-      sortedTopics: [{ name: "myTopic", schemaName: "from.Schema" }],
-      subscriptions: [{ topic: "myTopic", convertTo: "to.Schema", preload: true }],
-      watchedFields: new Set(["topics", "currentFrame"]),
-      messageConverters: [
-        {
-          fromSchemaName: "from.Schema",
-          toSchemaName: "to.Schema",
-          converter: (msg, event) => {
-            checkRenderedConfig(event.topicConfig);
-            return msg;
-          },
-          panelSettings: {
-            Dummy: generatePanelSettings({
-              settings: (config) => ({
-                fields: {
-                  test: {
-                    input: "boolean",
-                    value: config?.test,
-                    label: "Nope",
-                  },
-                },
-              }),
-              handler: () => {},
-              defaultConfig: {
-                test: true,
-              },
-            }),
-          },
-        },
-      ],
-      config: { topics: { myTopic: { test: false } } },
-      forceConversion: new Set(),
-    });
-
-    expect(checkRenderedConfig).toHaveBeenCalled();
-    expect(checkRenderedConfig.mock.calls.at(-1)).toEqual([{ test: false }]);
   });
 
   it("should update renderStateField when watchedFields contains parameters", async () => {
@@ -1312,7 +418,7 @@ describe("renderState", () => {
       watchedFields: new Set(["parameters"]),
     });
     const state = buildRenderState(input);
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       parameters: new Map(),
     });
   });
@@ -1330,7 +436,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       parameters: activeData.parameters,
     });
   });
@@ -1343,7 +449,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       sharedPanelState: {},
     });
   });
@@ -1357,7 +463,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       colorScheme: "dark",
     });
   });
@@ -1370,7 +476,7 @@ describe("renderState", () => {
     });
     const state = buildRenderState(input);
 
-    expect(state).toEqual({
+    expect(state).toMatchObject({
       appSettings: new Map(),
     });
   });

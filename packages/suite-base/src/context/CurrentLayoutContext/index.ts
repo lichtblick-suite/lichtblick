@@ -29,6 +29,7 @@ import {
   LayoutData,
   MoveTabPayload,
   SaveConfigsPayload,
+  SetConversionSettingsPayload,
   SplitPanelPayload,
   StartDragPayload,
   SwapPanelPayload,
@@ -108,6 +109,7 @@ export interface ICurrentLayout {
     setGlobalVariables: (payload: Record<string, VariableValue>) => void;
     setUserScripts: (payload: Partial<UserScripts>) => void;
     setPlaybackConfig: (payload: Partial<PlaybackConfig>) => void;
+    setConversionSettings: (payload: SetConversionSettingsPayload) => void;
     closePanel: (payload: ClosePanelPayload) => void;
     splitPanel: (payload: SplitPanelPayload) => void;
     swapPanel: (payload: SwapPanelPayload) => void;

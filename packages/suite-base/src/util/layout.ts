@@ -600,6 +600,14 @@ export function validateLayoutData(data: unknown): LayoutData {
     errors.push(`invalid "userNodes"`);
   }
 
+  if (
+    "conversionSettings" in data &&
+    (!isPlainObject(data.conversionSettings) ||
+      Object.values(data.conversionSettings).some((config) => !isPlainObject(config)))
+  ) {
+    errors.push(`invalid "conversionSettings"`);
+  }
+
   if (data.layout != undefined && typeof data.layout !== "string" && !isPlainObject(data.layout)) {
     errors.push(`invalid "layout"`);
   }

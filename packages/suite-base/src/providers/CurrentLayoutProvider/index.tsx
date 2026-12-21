@@ -34,6 +34,7 @@ import {
   MoveTabPayload,
   PanelsActions,
   SaveConfigsPayload,
+  SetConversionSettingsPayload,
   SplitPanelPayload,
   StartDragPayload,
   SwapPanelPayload,
@@ -429,6 +430,9 @@ export default function CurrentLayoutProvider({
       },
       setPlaybackConfig: (payload: Partial<PlaybackConfig>) => {
         performAction({ type: "SET_PLAYBACK_CONFIG", payload });
+      },
+      setConversionSettings: (payload: SetConversionSettingsPayload) => {
+        performAction({ type: "SET_CONVERSION_SETTINGS", payload });
       },
       closePanel: (payload: ClosePanelPayload) => {
         performAction({ type: "CLOSE_PANEL", payload });

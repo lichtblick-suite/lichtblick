@@ -6,6 +6,7 @@ import { SvgIconProps } from "@mui/material";
 import { PanelSettings } from "@lichtblick/suite";
 import { MessagePipelineContext } from "@lichtblick/suite-base/components/MessagePipeline";
 import { ImmutableSettingsTree } from "@lichtblick/suite-base/context/PanelStateContext";
+import { ConversionSettingsConflict } from "@lichtblick/suite-base/util/sharedConversionSettings";
 
 export type ExtensionSettings = Record<string, Record<string, PanelSettings<unknown>>>;
 
@@ -15,6 +16,11 @@ export type BuildSettingsTreeProps = {
   messagePipelineState: () => MessagePipelineContext;
   panelType: string | undefined;
   settingsTree: ImmutableSettingsTree | undefined;
+  messageConverters?: readonly import("@lichtblick/suite-base/types/messageConverters").InstalledMessageConverter[];
+  conversionSettings?: Readonly<Record<string, Record<string, unknown>>>;
+  conversionConflicts?: Readonly<Record<string, ConversionSettingsConflict[]>>;
+  legacyTopicPaths?: boolean;
+  setConversionSettings?: (payload: { channelId: string; config: Record<string, unknown> }) => void;
 };
 
 export type ActionMenuProps = {

@@ -654,6 +654,25 @@ describe("layout", () => {
       };
     }
 
+    it("preserves shared conversion settings when importing a serialized layout", () => {
+      const data = {
+        ...validData(),
+        conversionSettings: { channel: { threshold: 3 } },
+      };
+      expect(validateLayoutData(JSON.parse(JSON.stringify(data)!)).conversionSettings).toEqual(
+        data.conversionSettings,
+      );
+    });
+
+    it.each([[], { channel: 3 }, { channel: [] }])(
+      "rejects malformed shared conversion settings %p",
+      (conversionSettings) => {
+        expect(() => validateLayoutData({ ...validData(), conversionSettings })).toThrow(
+          'invalid "conversionSettings"',
+        );
+      },
+    );
+
     it("returns the data when all required fields are valid", () => {
       // Given a fully populated layout
       const data = {

@@ -34,6 +34,21 @@ const emptyLayout: LayoutData = {
 };
 
 describe("layout reducers", () => {
+  it("replaces one channel's shared conversion settings while preserving panel settings", () => {
+    const state = {
+      ...emptyLayout,
+      configById: { "3D!a": { topics: { "/objects": { visible: true } } } },
+      conversionSettings: { first: { threshold: 1 }, second: { threshold: 2 } },
+    };
+    const result = panelsReducer(state, {
+      type: "SET_CONVERSION_SETTINGS",
+      payload: { channelId: "first", config: { threshold: 3 } },
+    });
+    expect(result.conversionSettings).toEqual({ first: { threshold: 3 }, second: { threshold: 2 } });
+    expect(result.configById).toBe(state.configById);
+    expect(state.conversionSettings.first).toEqual({ threshold: 1 });
+  });
+
   describe("adds panel to a layout", () => {
     it("adds panel to main app layout", () => {
       let panels: LayoutData = {

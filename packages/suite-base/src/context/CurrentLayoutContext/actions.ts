@@ -34,6 +34,8 @@ export type LayoutData = {
   globalVariables: GlobalVariables;
   playbackConfig: PlaybackConfig;
   userNodes?: UserScripts;
+  /** Configuration shared by every subscriber to a converted channel. */
+  conversionSettings?: Record<string, Record<string, unknown>>;
   /** @deprecated renamed to configById */
   savedProps?: SavedProps;
   /**
@@ -95,6 +97,15 @@ export type SET_GLOBAL_DATA = {
 export type SET_STUDIO_NODES = { type: "SET_USER_NODES"; payload: Partial<UserScripts> };
 
 export type SET_PLAYBACK_CONFIG = { type: "SET_PLAYBACK_CONFIG"; payload: Partial<PlaybackConfig> };
+
+export type SetConversionSettingsPayload = {
+  channelId: string;
+  config: Record<string, unknown>;
+};
+export type SET_CONVERSION_SETTINGS = {
+  type: "SET_CONVERSION_SETTINGS";
+  payload: SetConversionSettingsPayload;
+};
 
 export type ClosePanelPayload = {
   tabId?: string;
@@ -172,6 +183,7 @@ export type PanelsActions =
   | SET_GLOBAL_DATA
   | SET_STUDIO_NODES
   | SET_PLAYBACK_CONFIG
+  | SET_CONVERSION_SETTINGS
   | CLOSE_PANEL
   | SPLIT_PANEL
   | SWAP_PANEL
