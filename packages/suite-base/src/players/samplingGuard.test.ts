@@ -11,6 +11,8 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import {
   applySamplingGuardToSubscription,
   applySamplingGuardToSubscriptions,
+  mergeSubscriptionSampling,
+  SubscriptionSampling,
 } from "./samplingGuard";
 
 describe("samplingGuard", () => {
@@ -61,5 +63,55 @@ describe("samplingGuard", () => {
 
     // Then
     expect(result).toEqual(input);
+  });
+
+  it.each([false, true])("shares compatible sampling authorization, reversed=%s", (reversed) => {
+    const requested: SubscriptionSampling = {
+      samplingRequest: { mode: "latest-per-render-tick" },
+    };
+    const authorized: SubscriptionSampling = { ...requested, samplingAuthorized: true };
+    const merged = reversed
+      ? mergeSubscriptionSampling(authorized, requested)
+      : mergeSubscriptionSampling(requested, authorized);
+    expect(merged).toEqual({
+      samplingRequest: { mode: "latest-per-render-tick" },
+      samplingAuthorized: true,
+    });
+  });
+
+  it.each([false, true])("disables sampling when a request requires all messages, reversed=%s", (reversed) => {
+    const sampled: SubscriptionSampling = {
+      samplingRequest: { mode: "latest-per-render-tick" },
+      samplingAuthorized: true,
+    };
+    const merged = reversed
+      ? mergeSubscriptionSampling({}, sampled)
+      : mergeSubscriptionSampling(sampled, {});
+    expect(merged).toEqual({ samplingRequest: undefined, samplingAuthorized: undefined });
+  });
+
+  it("keeps compatible requests until the complete group is authorized", () => {
+    const requested: SubscriptionSampling = {
+      samplingRequest: { mode: "latest-per-render-tick" },
+    };
+    const merged = mergeSubscriptionSampling(requested, requested);
+    expect(merged).toEqual({
+      samplingRequest: { mode: "latest-per-render-tick" },
+      samplingAuthorized: undefined,
+    });
+    expect(applySamplingGuardToSubscription({ topic, ...merged })).toEqual({
+      topic,
+      samplingRequest: undefined,
+      samplingAuthorized: undefined,
+    });
+    const authorized = mergeSubscriptionSampling(merged, {
+      ...requested,
+      samplingAuthorized: true,
+    });
+    expect(applySamplingGuardToSubscription({ topic, ...authorized })).toEqual({
+      topic,
+      samplingRequest: { mode: "latest-per-render-tick" },
+      samplingAuthorized: true,
+    });
   });
 });

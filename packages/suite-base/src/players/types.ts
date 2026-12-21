@@ -314,6 +314,7 @@ export type SubscriptionPreloadType =
 
 /**
  * Represents a subscription to a single topic, for use in `setSubscriptions`.
+ * Topic-wide and explicit channel requirements may appear as separate entries for the same topic.
  */
 export type SubscribePayload = {
   /** Select advertised channel IDs. Source players receive resolved native IDs only. */

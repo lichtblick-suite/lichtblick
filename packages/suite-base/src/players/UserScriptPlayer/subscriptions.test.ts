@@ -53,6 +53,26 @@ describe("remapVirtualSubscriptions", () => {
     inputsByOutputTopic: Record<string, readonly string[]>,
   ) => remapVirtualSubscriptions(subscriptions, new Map(Object.entries(inputsByOutputTopic)));
 
+  it.each([
+    false,
+    true,
+  ])("preserves explicit selections alongside script input requirements, reversed=%s", (reversed) => {
+    const subscriptions: SubscribePayload[] = [
+      { topic: "/output", preloadType: "partial" },
+      { topic: "/input", channelIds: ["selected"], preloadType: "partial" },
+    ];
+    const result = call(reversed ? [...subscriptions].reverse() : subscriptions, {
+      "/output": ["/input"],
+    });
+    expect(result).toHaveLength(2);
+    expect(result).toEqual(
+      expect.arrayContaining([
+        { topic: "/input", preloadType: "partial" },
+        { topic: "/input", channelIds: ["selected"], preloadType: "partial" },
+      ]),
+    );
+  });
+
   it("ignores unrelated subscriptions", () => {
     expect(
       call(

@@ -9,7 +9,11 @@ import moize from "moize";
 import * as R from "ramda";
 
 import { Immutable } from "@lichtblick/suite";
-import { applySamplingGuardToSubscription } from "@lichtblick/suite-base/players/samplingGuard";
+import {
+  applySamplingGuardToSubscription,
+  mergeSubscriptionSampling,
+  SubscriptionSampling,
+} from "@lichtblick/suite-base/players/samplingGuard";
 import { InternalSubscribePayload, SubscribePayload } from "@lichtblick/suite-base/players/types";
 
 /**
@@ -25,10 +29,6 @@ export function makeSubscriptionMemoizer(): (val: SubscribePayload) => Subscribe
 /**
  * Merge two SubscribePayloads, using either all of the fields or the union of
  * the specific fields requested.
- *
- * Sampling note:
- * - We keep sampling only when both payloads request the same sampling mode.
- * - Authorization is OR'ed so one trusted subscriber can authorize sampling for the merged output.
  */
 function mergeSubscription(
   a: Immutable<InternalSubscribePayload>,
@@ -42,14 +42,6 @@ function mergeSubscription(
     R.uniq,
   )([a, b]);
 
-  const sameSamplingMode =
-    a.samplingRequest?.mode != undefined && a.samplingRequest.mode === b.samplingRequest?.mode;
-  const samplingRequest = sameSamplingMode ? a.samplingRequest : undefined;
-  const samplingAuthorized =
-    sameSamplingMode && (a.samplingAuthorized === true || b.samplingAuthorized === true)
-      ? true
-      : undefined;
-
   return {
     ...a,
     channelIds:
@@ -57,20 +49,23 @@ function mergeSubscription(
         ? undefined
         : [...new Set([...a.channelIds, ...b.channelIds])],
     fields: fields.length > 0 && !isAllFields ? fields : undefined,
-    samplingRequest,
-    samplingAuthorized,
   };
 }
 
-/**
- * Merge subscriptions that subscribe to the same topic, paying attention to
- * the fields they need. This ignores `preloadType`.
- */
 function denormalizeSubscriptions(
   subscriptions: Immutable<InternalSubscribePayload[]>,
+  selectionKey: (subscription: Immutable<InternalSubscribePayload>) => string,
 ): Immutable<InternalSubscribePayload[]> {
+  const samplingByTopic = new Map<string, Immutable<SubscriptionSampling>>();
+  for (const subscription of subscriptions) {
+    const previous = samplingByTopic.get(subscription.topic);
+    samplingByTopic.set(
+      subscription.topic,
+      previous == undefined ? subscription : mergeSubscriptionSampling(previous, subscription),
+    );
+  }
   return R.pipe(
-    R.groupBy((v: Immutable<InternalSubscribePayload>) => v.topic),
+    R.groupBy(selectionKey),
     R.values,
     // Filter out any set of payloads that contains _only_ empty `fields`
     R.filter((payloads: Immutable<InternalSubscribePayload[]> | undefined) => {
@@ -91,21 +86,22 @@ function denormalizeSubscriptions(
           return [];
         }
         const merged = R.reduce(mergeSubscription, first, payloads.slice(1));
-        return [applySamplingGuardToSubscription(merged)];
+        const sampling = samplingByTopic.get(first.topic);
+        return [
+          applySamplingGuardToSubscription({
+            ...merged,
+            samplingRequest: sampling?.samplingRequest,
+            samplingAuthorized: sampling?.samplingAuthorized,
+          }),
+        ];
       },
     ),
   )(subscriptions);
 }
 
-/**
- * Merges individual topic subscriptions into a set of subscriptions to send on to the player.
- *
- * If any client requests a "whole" subscription to a topic then all fields will be fetched for that
- * topic. If various clients request different slices of a topic then we request the union of all
- * requested slices.
- */
-export function mergeSubscriptions(
+function mergeSubscriptionGroups(
   subscriptions: Immutable<InternalSubscribePayload[]>,
+  selectionKey: (subscription: Immutable<InternalSubscribePayload>) => string,
 ): Immutable<InternalSubscribePayload[]> {
   return R.pipe(
     R.chain((v: Immutable<InternalSubscribePayload>): Immutable<InternalSubscribePayload>[] => {
@@ -119,6 +115,37 @@ export function mergeSubscriptions(
       return [v, { ...v, preloadType: "partial" }];
     }),
     R.partition((v: Immutable<InternalSubscribePayload>) => v.preloadType === "full"),
-    ([full, partial]) => [...denormalizeSubscriptions(full), ...denormalizeSubscriptions(partial)],
+    ([full, partial]) => [
+      ...denormalizeSubscriptions(full, selectionKey),
+      ...denormalizeSubscriptions(partial, selectionKey),
+    ],
   )(subscriptions);
+}
+
+/**
+ * Explicit selections for the same topic merge by unioning their channel IDs.
+ * Topic-wide requirements remain separate until native dependencies are resolved.
+ * Sampling compatibility and authorization remain shared by topic and preload category.
+ */
+export function mergeSubscriptions(
+  subscriptions: Immutable<InternalSubscribePayload[]>,
+): Immutable<InternalSubscribePayload[]> {
+  return mergeSubscriptionGroups(
+    subscriptions,
+    (subscription) =>
+      `${subscription.channelIds == undefined ? "topic" : "channel"}:${subscription.topic}`,
+  );
+}
+
+/** Combine resolved native source requirements, where a topic-wide request covers native IDs. */
+export function mergeSourceSubscriptions(
+  subscriptions: Immutable<InternalSubscribePayload[]>,
+): InternalSubscribePayload[] {
+  return mergeSubscriptionGroups(subscriptions, (subscription) => subscription.topic).map(
+    (subscription) => ({
+      ...subscription,
+      channelIds: subscription.channelIds == undefined ? undefined : [...subscription.channelIds],
+      fields: subscription.fields == undefined ? undefined : [...subscription.fields],
+    }),
+  );
 }

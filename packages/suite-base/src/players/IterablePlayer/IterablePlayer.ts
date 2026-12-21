@@ -23,6 +23,7 @@ import {
   toString,
 } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Metadata, ParameterValue } from "@lichtblick/suite";
+import { mergeSourceSubscriptions } from "@lichtblick/suite-base/components/MessagePipeline/subscriptions";
 import { DeserializedSourceWrapper } from "@lichtblick/suite-base/players/IterablePlayer/DeserializedSourceWrapper";
 import { DeserializingIterableSource } from "@lichtblick/suite-base/players/IterablePlayer/DeserializingIterableSource";
 import { freezeMetadata } from "@lichtblick/suite-base/players/IterablePlayer/freezeMetadata";
@@ -402,7 +403,9 @@ export class IterablePlayer implements Player {
 
   public setSubscriptions(newSubscriptions: SubscribePayload[]): void {
     log.debug("set subscriptions", newSubscriptions);
-    this.#subscriptions = applySamplingGuardToSubscriptions(newSubscriptions);
+    this.#subscriptions = mergeSourceSubscriptions(
+      applySamplingGuardToSubscriptions(newSubscriptions),
+    );
     this.#samplingEnabled = this.#subscriptions.some(
       (subscription) => subscription.samplingRequest?.mode === "latest-per-render-tick",
     );

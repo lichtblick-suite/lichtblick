@@ -7,7 +7,11 @@ import { McapIndexedReader, McapWriter, TempBuffer } from "@mcap/core";
 import { waitFor } from "@testing-library/react";
 import { Blob } from "node:buffer";
 
-import { PlayerState, PlayerPresence } from "@lichtblick/suite-base/players/types";
+import {
+  PlayerState,
+  PlayerPresence,
+  SubscribePayload,
+} from "@lichtblick/suite-base/players/types";
 
 import { IterablePlayer } from "./IterablePlayer";
 import { BlobReadable } from "./Mcap/BlobReadable";
@@ -46,6 +50,52 @@ async function synchronizedChannels(): Promise<Uint8Array> {
   await writer.end();
   return buffer.get();
 }
+
+it.each([
+  false,
+  true,
+])("keeps all native channels when topic-wide and explicit requests coexist, reversed=%s", async (reversed) => {
+  const reader = await McapIndexedReader.Initialize({
+    readable: new BlobReadable(
+      new Blob([await synchronizedChannels()]) as unknown as globalThis.Blob,
+    ),
+  });
+  const player = new IterablePlayer({
+    source: new McapIndexedIterableSource(reader),
+    sourceId: "subscription-regression",
+    enablePreload: false,
+  });
+  const subscriptions: SubscribePayload[] = [
+    { topic: "/mixed_geometry" },
+    { topic: "/mixed_geometry", channelIds: ["mcap:2"] },
+  ];
+  const frames: PlayerState[] = [];
+  player.setSubscriptions(reversed ? [...subscriptions].reverse() : subscriptions);
+  player.setListener(async (state) => {
+    frames.push(state);
+  });
+  try {
+    await waitFor(() => {
+      expect(frames.some((state) => state.presence === PlayerPresence.PRESENT)).toBe(true);
+    });
+    player.seekPlayback({ sec: 2, nsec: 50_000_000 });
+    await waitFor(() => {
+      const frame = frames.find(
+        (state) =>
+          state.activeData?.currentTime.sec === 2 &&
+          state.activeData.currentTime.nsec === 50_000_000 &&
+          state.activeData.messages.length > 0,
+      );
+      expect(frame?.activeData?.messages.map((event) => event.channelId).sort()).toEqual([
+        "mcap:1",
+        "mcap:2",
+      ]);
+    });
+  } finally {
+    player.close();
+    await player.isClosed;
+  }
+});
 
 it("preserves synchronized SceneUpdate and PointCloud channels across manual seeks", async () => {
   const bytes = await synchronizedChannels();
