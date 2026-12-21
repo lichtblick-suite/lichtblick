@@ -3852,7 +3852,7 @@ __metadata:
     jszip: "npm:3.10.1"
     mock-fs: "npm:5.5.0"
     path-browserify: "npm:1.0.1"
-    plist: "npm:4.0.0"
+    plist: "npm:5.0.1"
     pngjs: "npm:7.0.0"
     quicklookjs: "npm:1.0.1"
     randomstring: "npm:1.3.1"
@@ -17895,13 +17895,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"plist@npm:4.0.0":
-  version: 4.0.0
-  resolution: "plist@npm:4.0.0"
+"plist@npm:5.0.1":
+  version: 5.0.1
+  resolution: "plist@npm:5.0.1"
   dependencies:
     "@xmldom/xmldom": "npm:^0.9.10"
     xmlbuilder: "npm:^15.1.1"
-  checksum: 10/be6a68abe7f1964402109556fc490930e80bb79808e9f9eb4b3a406d4948d737120563aaf4a5ab5ab4b151f0f5998dba5101d77a92f36278baba5e289feeaa80
+  checksum: 10/93620d4f0fcb25e59feb063563c3ee3e8744586009def1bb61a4d59b9a1c57d07d691ca319d68c9f129f0c930b721378dd807defaf27684e390cb4ca9ebc9985
   languageName: node
   linkType: hard
 
