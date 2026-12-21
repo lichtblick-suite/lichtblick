@@ -34,6 +34,7 @@ import RosTimeBuilder from "@lichtblick/suite-base/testing/builders/RosTimeBuild
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { UserScript } from "@lichtblick/suite-base/types/panels";
 import { basicDatatypes } from "@lichtblick/suite-base/util/basicDatatypes";
+import { nativeChannelId } from "@lichtblick/suite-base/util/channels";
 import { DEFAULT_STUDIO_SCRIPT_PREFIX } from "@lichtblick/suite-base/util/constants";
 import delay from "@lichtblick/suite-base/util/delay";
 import { BasicBuilder } from "@lichtblick/test-builders";
@@ -2196,6 +2197,21 @@ describe("UserScriptPlayer", () => {
 
       expect(results).toHaveLength(1);
       expect(results[0]!.topic).toBe(outputTopic);
+    });
+
+    it("forwards cancellation but strips the script output channel from bounded input reads", async () => {
+      const getBatchIterator = jest.fn(() => undefined);
+      const { userScriptPlayer } = await setupScriptPlayer(getBatchIterator);
+      const start = { sec: 1, nsec: 0 };
+      const abort = new AbortController().signal;
+
+      userScriptPlayer.getBatchIterator(outputTopic, {
+        channelId: nativeChannelId(outputTopic, outputTopic),
+        start,
+        abort,
+      });
+
+      expect(getBatchIterator).toHaveBeenCalledWith("/np_input", { start, abort });
     });
 
     it("returns undefined when range options are provided but input has no iterator", async () => {

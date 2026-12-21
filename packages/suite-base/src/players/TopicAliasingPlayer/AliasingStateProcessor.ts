@@ -18,6 +18,7 @@ import {
   Topic,
   TopicStats,
 } from "@lichtblick/suite-base/players/types";
+import { messageChannelId, nativeChannelId } from "@lichtblick/suite-base/util/channels";
 
 import { BlockTopicProcessor } from "./BlockTopicProcessor";
 import { IStateProcessor } from "./IStateProcessor";
@@ -154,7 +155,11 @@ export class AliasingStateProcessor implements IStateProcessor {
       const mappings = this.#mapping.get(msg.topic);
       if (mappings) {
         for (const topic of mappings) {
-          mappedMessages.push({ ...msg, topic });
+          mappedMessages.push({
+            ...msg,
+            channelId: messageChannelId(msg),
+            topic,
+          });
         }
       }
     }
@@ -207,6 +212,7 @@ export class AliasingStateProcessor implements IStateProcessor {
           topic,
           ...mappings.map((name) => ({
             ...topic,
+            channelId: topic.channelId ?? nativeChannelId(topic.name, topic.schemaName),
             name,
             aliasedFromName: topic.name,
           })),

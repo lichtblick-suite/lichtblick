@@ -1,13 +1,18 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import FakePlayer from "@lichtblick/suite-base/components/MessagePipeline/FakePlayer";
 import { PlayerAlert, PlayerState, Topic } from "@lichtblick/suite-base/players/types";
+import { nativeChannelId } from "@lichtblick/suite-base/util/channels";
 import { BasicBuilder } from "@lichtblick/test-builders";
+
 
 import { TopicAliasFunctions } from "./StateProcessorFactory";
 import { TopicAliasingPlayer } from "./TopicAliasingPlayer";
@@ -101,7 +106,7 @@ describe("TopicAliasingPlayer", () => {
         activeData: expect.objectContaining({
           messages: [
             mockMessage(message, { topic: "/original_topic_1" }),
-            mockMessage(message, { topic: "/renamed_topic_1" }),
+            mockMessage(message, { topic: "/renamed_topic_1", channelId: nativeChannelId("/original_topic_1", "schema") }),
             mockMessage(message, { topic: "/topic_2" }),
           ],
           topics: [
@@ -110,6 +115,7 @@ describe("TopicAliasingPlayer", () => {
               name: "/renamed_topic_1",
               aliasedFromName: "/original_topic_1",
               schemaName: "any.schema",
+              channelId: nativeChannelId("/original_topic_1", "any.schema"),
             },
           ],
         }),
@@ -318,6 +324,7 @@ describe("TopicAliasingPlayer", () => {
               name: "/bar",
               aliasedFromName: "/original_topic_1",
               schemaName: "any.schema",
+              channelId: nativeChannelId("/original_topic_1", "any.schema"),
             },
           ],
         }),
@@ -378,6 +385,7 @@ describe("TopicAliasingPlayer", () => {
               name: "/bar",
               aliasedFromName: "/original_topic_1",
               schemaName: "any.schema",
+              channelId: nativeChannelId("/original_topic_1", "any.schema"),
             },
           ],
         }),

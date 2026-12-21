@@ -11,7 +11,7 @@ import shallowequal from "shallowequal";
 import { createStore, StoreApi } from "zustand";
 
 import { Condvar } from "@lichtblick/den/async";
-import { Time } from "@lichtblick/rostime";
+import { Time, compare } from "@lichtblick/rostime";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
 import {
   makeSubscriptionMemoizer,
@@ -25,6 +25,7 @@ import {
   PlayerState,
   SubscribePayload,
 } from "@lichtblick/suite-base/players/types";
+import { matchesChannel } from "@lichtblick/suite-base/util/channels";
 import isDesktopApp from "@lichtblick/suite-base/util/isDesktopApp";
 
 import { FramePromise } from "./pauseFrameForPromise";
@@ -56,6 +57,7 @@ export type MessagePipelineInternalState = {
   /** Preserves reference equality of subscriptions to minimize player subscription churn. */
   subscriptionMemoizer: (sub: SubscribePayload) => SubscribePayload;
   subscriptionsById: Map<string, Immutable<SubscribePayload[]>>;
+  pendingSnapshotsBySubscriberId: Map<string, Immutable<SubscribePayload[]>>;
   publishersById: { [key: string]: AdvertiseOptions[] };
   allPublishers: AdvertiseOptions[];
   /**
@@ -67,7 +69,7 @@ export type MessagePipelineInternalState = {
    * for dispatching messages needs to iterate over the array of IDs.
    */
   subscriberIdsByTopic: Map<string, string[]>;
-  /** This holds the last message emitted by the player on each topic. Attempt to use this before falling back to player backfill.
+  /** Last message per native channel, or per topic for legacy sources without channel IDs.
    */
   lastMessageEventByTopic: Map<string, MessageEvent>;
   /** Function to call when react render has completed with the latest state */
@@ -106,6 +108,7 @@ export function createMessagePipelineStore({
     allPublishers: [],
     subscriptionMemoizer: makeSubscriptionMemoizer(),
     subscriptionsById: new Map(),
+    pendingSnapshotsBySubscriberId: new Map(),
     subscriberIdsByTopic: new Map(),
     newTopicsBySubscriberId: new Map(),
     lastMessageEventByTopic: new Map(),
@@ -122,6 +125,7 @@ export function createMessagePipelineStore({
         allPublishers: [],
         subscriptionMemoizer: makeSubscriptionMemoizer(),
         subscriptionsById: new Map(),
+        pendingSnapshotsBySubscriberId: new Map(),
         subscriberIdsByTopic: new Map(),
         newTopicsBySubscriberId: new Map(),
         lastMessageEventByTopic: new Map(),
@@ -216,20 +220,56 @@ export function createMessagePipelineStore({
         const player = get().player;
         return player?.getMetadata?.() ?? Object.freeze([]);
       },
-      getBatchIterator(topic: string, options?: { start?: Time; end?: Time; abort?: AbortSignal }) {
+      getBatchIterator(
+        topic: string,
+        options?: {
+          start?: Time;
+          end?: Time;
+          abort?: AbortSignal;
+          channelId?: string;
+          channelIds?: readonly string[];
+        },
+      ) {
         const player = get().player;
-        return player?.getBatchIterator(topic, options);
+        const iterator = player?.getBatchIterator(topic, options);
+        const channelIds =
+          options?.channelIds ??
+          (options?.channelId == undefined ? undefined : [options.channelId]);
+        if (iterator == undefined || channelIds == undefined) {
+          return iterator;
+        }
+        const selection = { topic, channelIds };
+        return (async function* () {
+          for await (const result of iterator) {
+            if (result.type !== "message-event" || matchesChannel(result.msgEvent, selection)) {
+              yield result;
+            }
+          }
+        })();
       },
-      async getMessageAtTime(topic: string, time: Time) {
+      async getMessageAtTime(topic: string, time: Time, channelId?: string) {
         const player = get().player;
         if (player?.getBackfillMessages == undefined) {
           return undefined;
         }
         const messages = await player.getBackfillMessages({
-          topics: new Map([[topic, { topic }]]),
+          topics: new Map([
+            [
+              topic,
+              {
+                topic,
+                channelIds: channelId == undefined ? undefined : [channelId],
+              },
+            ],
+          ]),
           time,
         });
-        return messages.find((msg) => msg.topic === topic);
+        return messages.find((msg) =>
+          matchesChannel(msg, {
+            topic,
+            channelIds: channelId == undefined ? undefined : [channelId],
+          }),
+        );
       },
       startPlayback: undefined,
       playUntil: undefined,
@@ -247,7 +287,17 @@ export function createMessagePipelineStore({
     },
   }));
 }
-/** Update subscriptions. New topics that have already emit messages previously we emit the last message on the topic to the subscriber */
+function individualChannelSelections(
+  subscriptions: Immutable<SubscribePayload[]>,
+): Immutable<SubscribePayload>[] {
+  return subscriptions.flatMap((subscription) =>
+    subscription.channelIds == undefined
+      ? [subscription]
+      : subscription.channelIds.map((id) => ({ ...subscription, channelIds: [id] })),
+  );
+}
+
+/** Update subscriptions and replay newly selected channel state only to the changing subscriber. */
 function updateSubscriberAction(
   prevState: MessagePipelineInternalState,
   action: UpdateSubscriberAction,
@@ -281,41 +331,67 @@ function updateSubscriberAction(
     }
   }
 
-  // Record any _new_ topics for this subscriber so that we can emit last messages on these topics
-  const newTopicsForId = new Set<string>();
-
-  const prevSubsForId = previousSubscriptionsById.get(action.id);
-  const prevTopics = new Set(prevSubsForId?.map((sub) => sub.topic) ?? []);
-  for (const { topic: newTopic } of action.payloads) {
-    if (!prevTopics.has(newTopic)) {
-      newTopicsForId.add(newTopic);
-    }
-  }
-
+  const previousSubscriptions = previousSubscriptionsById.get(action.id) ?? [];
   const lastMessageEventByTopic = new Map(prevState.lastMessageEventByTopic);
-
-  for (const topic of prevTopics) {
-    // if this topic has no other subscribers, we want to remove it from the lastMessageEventByTopic.
-    // This fixes the case where if a panel unsubscribes, triggers playback, and then resubscribes,
-    // they won't get this old stale message when they resubscribe again before getting the message
-    // at the current time frome seek-backfill.
-    if (!subscriberIdsByTopic.has(topic)) {
-      lastMessageEventByTopic.delete(topic);
+  for (const [key, event] of lastMessageEventByTopic) {
+    if (
+      ![...subscriptionsById.values()].some((subs) =>
+        subs.some((sub) => matchesChannel(event, sub)),
+      )
+    ) {
+      lastMessageEventByTopic.delete(key);
     }
   }
 
-  // Inject the last message on new topics for this subscriber
-  const messagesForSubscriber = [];
-  for (const topic of newTopicsForId) {
-    const msgEvent = lastMessageEventByTopic.get(topic);
-    if (msgEvent) {
-      messagesForSubscriber.push(msgEvent);
+  // Replay every newly selected channel, including a channel switch within the same topic.
+  let messagesForSubscriber = [...lastMessageEventByTopic.values()]
+    .filter(
+      (event) =>
+        action.payloads.some((sub) => matchesChannel(event, sub)) &&
+        !previousSubscriptions.some((sub) => matchesChannel(event, sub)),
+    )
+    .sort((a, b) => compare(a.receiveTime, b.receiveTime));
+
+  const pendingSnapshotsBySubscriberId = new Map(prevState.pendingSnapshotsBySubscriberId);
+  const pending: Immutable<SubscribePayload>[] = [];
+  let snapshotApplied = false;
+  const previousSelections = individualChannelSelections(previousSubscriptions);
+  for (const subscription of individualChannelSelections(action.payloads)) {
+    const sameSelection = (other: Immutable<SubscribePayload>) =>
+      other.topic === subscription.topic && _.isEqual(other.channelIds, subscription.channelIds);
+    if (previousSelections.some(sameSelection)) {
+      if (prevState.pendingSnapshotsBySubscriberId.get(action.id)?.some(sameSelection) === true) {
+        pending.push(subscription);
+      }
+      continue;
+    }
+    const snapshot = prevState.player?.getSubscriptionSnapshot?.(subscription);
+    if (snapshot != undefined) {
+      snapshotApplied = true;
+      messagesForSubscriber = [
+        ...messagesForSubscriber.filter((event) => !matchesChannel(event, subscription)),
+        ...snapshot.filter((event) => matchesChannel(event, subscription)),
+      ];
+    } else if (
+      subscription.channelIds != undefined &&
+      prevState.player?.getSubscriptionSnapshot &&
+      !messagesForSubscriber.some(
+        (event) => event.origin?.kind !== "converted" && matchesChannel(event, subscription),
+      )
+    ) {
+      pending.push(subscription);
     }
   }
+  if (pending.length > 0) {
+    pendingSnapshotsBySubscriberId.set(action.id, pending);
+  } else {
+    pendingSnapshotsBySubscriberId.delete(action.id);
+  }
+  messagesForSubscriber.sort((a, b) => compare(a.receiveTime, b.receiveTime));
 
   let newMessagesBySubscriberId;
 
-  if (messagesForSubscriber.length > 0) {
+  if (messagesForSubscriber.length > 0 || snapshotApplied) {
     newMessagesBySubscriberId = new Map<string, readonly MessageEvent[]>(
       prevState.public.messageEventsBySubscriberId,
     );
@@ -336,6 +412,7 @@ function updateSubscriberAction(
     ...prevState,
     lastMessageEventByTopic,
     subscriptionsById,
+    pendingSnapshotsBySubscriberId,
     subscriberIdsByTopic,
     public: newPublicState,
   };
@@ -349,30 +426,57 @@ function updatePlayerStateAction(
 ): MessagePipelineInternalState {
   const messages = action.playerState.activeData?.messages;
 
-  const seenTopics = new Set<string>();
-
   // We need a new set of message arrays for each subscriber since downstream users rely
   // on object instance reference checks to determine if there are new messages
   const messagesBySubscriberId = new Map<string, MessageEvent[]>();
+  const pendingSnapshotsBySubscriberId = new Map(prevState.pendingSnapshotsBySubscriberId);
 
   const subscriberIdsByTopic = prevState.subscriberIdsByTopic;
 
-  const lastMessageEventByTopic = prevState.lastMessageEventByTopic;
+  const previousData = prevState.public.playerState.activeData;
+  const nextData = action.playerState.activeData;
+  const didReset =
+    previousData?.lastSeekTime !== nextData?.lastSeekTime ||
+    prevState.public.playerState.playerId !== action.playerState.playerId;
+  if (didReset && prevState.player?.getSubscriptionSnapshot) {
+    pendingSnapshotsBySubscriberId.clear();
+    for (const [id, subscriptions] of prevState.subscriptionsById) {
+      const selections = individualChannelSelections(subscriptions).filter(
+        (subscription) => subscription.channelIds != undefined,
+      );
+      if (selections.length > 0) {
+        pendingSnapshotsBySubscriberId.set(id, selections);
+      }
+    }
+  }
+  const lastMessageEventByTopic = didReset
+    ? new Map<string, MessageEvent>()
+    : new Map(prevState.lastMessageEventByTopic);
 
   // Put messages into per-subscriber queues
   if (messages && messages !== prevState.public.playerState.activeData?.messages) {
     for (const messageEvent of messages) {
       // Save the last message on every topic to send the last message
       // to newly subscribed panels.
-      lastMessageEventByTopic.set(messageEvent.topic, messageEvent);
+      lastMessageEventByTopic.set(
+        messageEvent.channelId == undefined
+          ? messageEvent.topic
+          : JSON.stringify([messageEvent.topic, messageEvent.channelId])!,
+        messageEvent,
+      );
 
-      seenTopics.add(messageEvent.topic);
       const ids = subscriberIdsByTopic.get(messageEvent.topic);
       if (!ids) {
         continue;
       }
 
       for (const id of ids) {
+        if (
+          prevState.subscriptionsById.get(id)?.some((sub) => matchesChannel(messageEvent, sub)) !==
+          true
+        ) {
+          continue;
+        }
         const subscriberMessageEvents = messagesBySubscriberId.get(id);
         if (!subscriberMessageEvents) {
           messagesBySubscriberId.set(id, [messageEvent]);
@@ -380,6 +484,33 @@ function updatePlayerStateAction(
           subscriberMessageEvents.push(messageEvent);
         }
       }
+    }
+  }
+
+  for (const [id, subscriptions] of pendingSnapshotsBySubscriberId) {
+    const pending: Immutable<SubscribePayload>[] = [];
+    for (const subscription of subscriptions) {
+      const snapshot = prevState.player?.getSubscriptionSnapshot?.(subscription);
+      if (snapshot != undefined) {
+        messagesBySubscriberId.set(id, [
+          ...(messagesBySubscriberId.get(id) ?? []).filter(
+            (event) => !matchesChannel(event, subscription),
+          ),
+          ...snapshot.filter((event) => matchesChannel(event, subscription)),
+        ]);
+      } else if (
+        messages?.some(
+          (event) => event.origin?.kind !== "converted" && matchesChannel(event, subscription),
+        ) !== true
+      ) {
+        pending.push(subscription);
+      }
+    }
+    messagesBySubscriberId.get(id)?.sort((a, b) => compare(a.receiveTime, b.receiveTime));
+    if (pending.length > 0) {
+      pendingSnapshotsBySubscriberId.set(id, pending);
+    } else {
+      pendingSnapshotsBySubscriberId.delete(id);
     }
   }
 
@@ -432,6 +563,7 @@ function updatePlayerStateAction(
     public: newPublicState,
     lastCapabilities: capabilities,
     lastMessageEventByTopic,
+    pendingSnapshotsBySubscriberId,
   };
 }
 
@@ -446,7 +578,10 @@ export function reducer(
       return updateSubscriberAction(prevState, action);
 
     case "set-publishers": {
-      const newPublishersById = { ...prevState.publishersById, [action.id]: action.payloads };
+      const newPublishersById = {
+        ...prevState.publishersById,
+        [action.id]: action.payloads,
+      };
 
       return {
         ...prevState,

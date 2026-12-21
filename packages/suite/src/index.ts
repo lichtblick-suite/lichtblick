@@ -56,7 +56,17 @@ export interface Time {
 /**
  * A topic is a namespace for specific types of messages
  */
+export type Channel = {
+  /** Opaque identity within the current data source. Do not derive it from a display label. */
+  id: string;
+  topic: string;
+  schemaName: string;
+  source: { kind: "native" } | { kind: "converted"; inputChannelId: string; converterId: string };
+};
+
 export type Topic = {
+  /** Native channel identity, when the data source exposes individual channels. */
+  channelId?: string;
   /**
    * topic name i.e. "/some/topic"
    */
@@ -76,10 +86,19 @@ export type Topic = {
    * of the convertibleTo schemas using the convertTo option.
    */
   convertibleTo?: readonly string[];
+  /** Registered conversion outputs, including converters with identical schema pairs. */
+  conversionOutputs?: readonly {
+    converterId: string;
+    schemaName: string;
+    displayName?: string;
+    defaultConfig?: unknown;
+  }[];
 };
 
 export type Subscription = {
   topic: string;
+  /** Select one advertised channel, including virtual converter outputs. Unknown IDs deliver nothing. */
+  channelId?: string;
 
   /**
    * If a topic has additional schema names, specifying a schema name will convert messages on that
@@ -88,6 +107,8 @@ export type Subscription = {
    * original message event.
    */
   convertTo?: string;
+  /** Select an exact converter registration. An unavailable ID never falls back. */
+  converterId?: string;
 
   /**
    * Setting preload to _true_ hints to the data source that it should attempt to load all available
@@ -129,10 +150,23 @@ export type Metadata = {
   readonly metadata: Record<string, string>;
 };
 
-/**
- * A message event frames message data with the topic and receive time
- */
+/** Describes the source of a message and the converter used to produce it, if any. */
+export type MessageOrigin =
+  | { kind: "original"; sourceSchemaName: string; sourceChannelId?: string }
+  | { kind: "converted"; sourceSchemaName: string; converterId: string; sourceChannelId?: string };
+
+export type MessageStreamDescriptor = {
+  /** Advertised channel identity, when settings address outputs directly. */
+  channelId?: string;
+  topic: string;
+  schemaName: string;
+  origin: MessageOrigin;
+};
+
+/** A message event frames message data with the topic and receive time. */
 export type MessageEvent<T = unknown> = {
+  /** Identity of the native or virtual channel carrying this message. */
+  channelId?: string;
   /** The topic name this message was received on, i.e. "/some/topic" */
   topic: string;
   /**
@@ -171,6 +205,8 @@ export type MessageEvent<T = unknown> = {
   originalMessageEvent?: MessageEvent;
 
   topicConfig?: unknown;
+  /** Message origin. Omitted metadata denotes original data. Topic remains the source topic. */
+  origin?: MessageOrigin;
 };
 
 export interface LayoutActions {
@@ -247,6 +283,8 @@ export type RenderState = {
    * List of available topics. This list includes subscribed and unsubscribed topics.
    */
   topics?: Topic[];
+  /** Native and virtual channels available for exact stream selection. */
+  channels?: Channel[];
 
   /**
    * List of available services. This list includes all services provided by the data source.
@@ -290,6 +328,10 @@ export type RenderState = {
 };
 
 export type SubscribeMessageRangeArgs = {
+  /** Select one advertised native or virtual channel. */
+  channelId?: string;
+  /** Select an exact registered converter for the requested output schema. */
+  converterId?: string;
   /**
    * Topic to be subscribed to.
    */
@@ -589,12 +631,14 @@ export interface PanelSettings<ExtensionSettings> {
    * @param config value of the custom settings. It's type is the type of the object defined in the *defaultConfig* property
    * @returns
    * a settings tree node defined as it would be defined in an extension.
-   * That node will be merged with the node belonging to the concerned topic (path = ["topics", "__topic_name__"])
+   * Output-aware panels merge this into the corresponding converter output node.
+   * Legacy panels use the topic node at ["topics", "__topic_name__"].
    */
   settings: (config?: ExtensionSettings) => SettingsTreeNode;
   /**
    * Simple settings handler run right after the default handler for settings.
-   * @param config is mutated, modifying it allows the state value to be modified and then sent to the converter
+   * @param config is mutated, modifying it allows the state value to be modified and then sent to the converter.
+   * Output-aware panels supply isolated output config and translate action paths to the legacy topic path.
    */
   handler: (action: SettingsTreeAction, config?: ExtensionSettings) => void;
   defaultConfig?: ExtensionSettings;
@@ -614,6 +658,10 @@ export type MessageConverterContext = {
 };
 
 export type RegisterMessageConverterArgs<Src> = {
+  /** Stable name within this extension. Required to distinguish registrations of the same pair. */
+  id?: string;
+  /** Human-readable label for this converter's output settings. */
+  displayName?: string;
   fromSchemaName: string;
   toSchemaName: string;
   /**
@@ -999,6 +1047,9 @@ export type SettingsTreeNode = {
    */
   label?: string;
 
+  /** Optional annotation beside the node label, with additional detail on hover. */
+  labelBadge?: { text: string; tooltip?: string };
+
   /**
    * True if the node label can be edited by the user.
    */
@@ -1106,6 +1157,8 @@ export type SettingsTreeNodes = Record<string, undefined | SettingsTreeNode>;
  * in the tree.
  */
 export type SettingsTree = {
+  /** Opt in to independent stream settings at ["topics", topic, channelId] when a channel ID is provided. */
+  messageStreams?: readonly MessageStreamDescriptor[];
   /**
    * Handler to process all actions on the settings tree initiated by the UI.
    */
