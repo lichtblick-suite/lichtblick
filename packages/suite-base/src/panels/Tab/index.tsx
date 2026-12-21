@@ -147,7 +147,7 @@ function Tab({ config, saveConfig }: Props) {
             }
             return (
               <div
-                key={idx}
+                key={keepTabsMounted ? idx : "active"}
                 className={cx(classes.tabLayout, { [classes.inactiveTabLayout]: !isActive })}
                 // React 18 forwards inert as a string-valued HTML attribute.
                 {...{ inert: isActive ? undefined : "" }}

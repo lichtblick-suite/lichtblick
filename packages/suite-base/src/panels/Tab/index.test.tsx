@@ -7,6 +7,7 @@ import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MosaicNode } from "react-mosaic-component";
 
+import { useCurrentLayoutActions } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { PanelsActions } from "@lichtblick/suite-base/context/CurrentLayoutContext/actions";
 import PanelSetup from "@lichtblick/suite-base/stories/PanelSetup";
 import { TabPanelConfig } from "@lichtblick/suite-base/types/layouts";
@@ -51,6 +52,32 @@ jest.mock("@lichtblick/suite-base/components/PanelLayout", () => {
 
 const TAB_ID = "Tab!a";
 
+function ReorderTabs() {
+  const actions = useCurrentLayoutActions();
+  return (
+    <button
+      onClick={() => {
+        actions.savePanelConfigs({
+          configs: [
+            {
+              id: TAB_ID,
+              config: {
+                activeTabIdx: 1,
+                tabs: [
+                  { title: "Second", layout: "Plot!b" },
+                  { title: "First", layout: "Plot!a" },
+                ],
+              },
+            },
+          ],
+        });
+      }}
+    >
+      reorder tabs
+    </button>
+  );
+}
+
 function setup(config: Partial<TabPanelConfig> = {}) {
   const fullConfig: TabPanelConfig = {
     activeTabIdx: 0,
@@ -67,6 +94,7 @@ function setup(config: Partial<TabPanelConfig> = {}) {
       onLayoutAction={onLayoutAction}
     >
       <Tab childId={TAB_ID} />
+      <ReorderTabs />
     </PanelSetup>,
   );
   const lastSavedTabConfig = (): Partial<TabPanelConfig> | undefined => {
@@ -101,7 +129,28 @@ describe("Tab panel", () => {
     // Then
     await screen.findByText("Plot!b");
     expect(screen.queryByText("Plot!a")).not.toBeInTheDocument();
-    expect(mockUnmounted).toHaveBeenCalledWith("Plot!a");
+    expect(screen.queryByTestId("tab-layout-0")).not.toBeInTheDocument();
+  });
+
+  it("preserves the active layout when reordering tabs with keepTabsMounted off", async () => {
+    const { lastSavedTabConfig } = setup();
+    await screen.findByText("Plot!a");
+
+    fireEvent.click(screen.getByText("reorder tabs"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tab-layout-1")).toHaveTextContent("Plot!a");
+    });
+    expect(mockMounted).toHaveBeenCalledTimes(1);
+    expect(mockUnmounted).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("change Plot!a"));
+    await waitFor(() => {
+      expect(lastSavedTabConfig()?.tabs).toEqual([
+        { title: "Second", layout: "Plot!b" },
+        { title: "First", layout: "RosOut!a" },
+      ]);
+    });
   });
 
   it("Given keepTabsMounted is on, When switching tabs back and forth, Then no tab is remounted", async () => {
