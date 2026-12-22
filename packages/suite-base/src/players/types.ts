@@ -112,6 +112,20 @@ export type PlayerURLState = Immutable<{
   parameters?: Record<string, string | string[]>;
 }>;
 
+export type PlayerSourceFileStatus = "ready" | "loading" | "error";
+
+export type PlayerSourceFile = {
+  id: string;
+  name: string;
+  location?: string;
+  sizeBytes?: number;
+  startTime?: Time;
+  endTime?: Time;
+  format?: string;
+  status: PlayerSourceFileStatus;
+  errorMessage?: string;
+};
+
 export type PlayerState = {
   // Information about the player's presence or connection status, for the UI to show a loading indicator.
   presence: PlayerPresence;
@@ -141,6 +155,9 @@ export type PlayerState = {
 
   // Number of files opened by this player, when applicable (e.g. local or remote file sources).
   fileCount?: number;
+
+  // Per-file metadata for file-backed sessions (populated by MCAP local/remote sources).
+  sourceFiles?: readonly PlayerSourceFile[];
 
   // Surface issues during playback or player initialization
   alerts?: PlayerAlert[];

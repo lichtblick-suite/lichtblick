@@ -240,6 +240,13 @@ export class McapIterableSource implements ISerializedIterableSource {
     this.#start = init.start;
     this.#end = init.end;
 
+    let sizeBytes: number | undefined;
+    if (opened.readable != undefined) {
+      sizeBytes = Number(await opened.readable.size());
+    } else if (this.#source.type === "file") {
+      sizeBytes = this.#source.file.size;
+    }
+
     const pool = this.#source.pool;
     if (pool && opened.indexed) {
       this.#pool = pool;
@@ -256,7 +263,7 @@ export class McapIterableSource implements ISerializedIterableSource {
       // pooling them is non-trivial because re-hydration would re-stream the entire file.
       this.#eagerInner = opened.inner;
     }
-    return init;
+    return sizeBytes != undefined ? { ...init, sizeBytes } : init;
   }
 
   public async *messageIterator(

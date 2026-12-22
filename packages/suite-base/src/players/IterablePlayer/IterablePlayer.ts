@@ -36,6 +36,7 @@ import {
   Player,
   PlayerMetricsCollectorInterface,
   PlayerPresence,
+  PlayerSourceFile,
   PlayerState,
   PlayerStateActiveData,
   Progress,
@@ -124,6 +125,9 @@ type IterablePlayerOptions = {
   // Optional number of files opened by this player
   fileCount?: number;
 
+  // Optional initial per-file metadata (merged with source initialization once loaded)
+  sourceFiles?: readonly PlayerSourceFile[];
+
   // Optional set of key/values to store with url handling
   urlParams?: Record<string, string | string[]>;
 
@@ -164,6 +168,7 @@ export class IterablePlayer implements Player {
   #urlParams?: Record<string, string | string[]>;
   #name?: string;
   readonly #fileCount?: number;
+  #sourceFiles?: readonly PlayerSourceFile[];
   #nextState?: IterablePlayerState;
   #state: IterablePlayerState = "preinit";
   #runningState: boolean = false;
@@ -263,6 +268,7 @@ export class IterablePlayer implements Player {
       source,
       name,
       fileCount,
+      sourceFiles,
       enablePreload,
       sourceId,
       readAheadDuration = { sec: 10, nsec: 0 },
@@ -286,6 +292,7 @@ export class IterablePlayer implements Player {
 
     this.#name = name;
     this.#fileCount = fileCount;
+    this.#sourceFiles = sourceFiles ? Object.freeze(sourceFiles) : undefined;
     this.#urlParams = urlParams;
     this.#metricsCollector = metricsCollector ?? new NoopMetricsCollector();
     this.#metricsCollector.playerConstructed();
@@ -622,6 +629,15 @@ export class IterablePlayer implements Player {
 
   #setError(message: string, error?: Error): void {
     this.#hasError = true;
+    if (this.#sourceFiles) {
+      const errored: PlayerSourceFile[] = [];
+      for (const file of this.#sourceFiles) {
+        errored.push(
+          file.status === "ready" ? file : { ...file, status: "error", errorMessage: message },
+        );
+      }
+      this.#sourceFiles = Object.freeze(errored);
+    }
     this.#alertManager.addAlert("global-error", {
       severity: "error",
       message,
@@ -650,6 +666,8 @@ export class IterablePlayer implements Player {
         datatypes,
         name,
         metadata,
+        sourceFiles: initSourceFiles,
+        sizeBytes: initSizeBytes,
       } = initResult;
 
       // Prior to initialization, the seekTarget may have been set to an out-of-bounds value
@@ -664,6 +682,29 @@ export class IterablePlayer implements Player {
       // If it is done inside the web worker, it will be serialized and deserialized
       // and will lose the frozen attributes.
       freezeMetadata(this.#metadata);
+
+      if (initSourceFiles) {
+        const merged: PlayerSourceFile[] = [];
+        for (let i = 0; i < initSourceFiles.length; i++) {
+          const item = initSourceFiles[i]!;
+          const initial = this.#sourceFiles?.[i];
+          merged.push(initial?.format && !item.format ? { ...item, format: initial.format } : item);
+        }
+        this.#sourceFiles = Object.freeze(merged);
+      } else if (this.#sourceFiles) {
+        const resolved: PlayerSourceFile[] = [];
+        for (const file of this.#sourceFiles) {
+          resolved.push({
+            ...file,
+            ...(file.sizeBytes == undefined &&
+              initSizeBytes != undefined && { sizeBytes: initSizeBytes }),
+            startTime: start,
+            endTime: end,
+            status: "ready",
+          });
+        }
+        this.#sourceFiles = Object.freeze(resolved);
+      }
 
       this.#profile = profile;
       this.#start = start;
@@ -1031,6 +1072,7 @@ export class IterablePlayer implements Player {
       await this.#listener({
         name: this.#name,
         ...(this.#fileCount != undefined && { fileCount: this.#fileCount }),
+        ...(this.#sourceFiles != undefined && { sourceFiles: this.#sourceFiles }),
         presence: PlayerPresence.ERROR,
         progress: {},
         capabilities: this.#capabilities,
@@ -1081,6 +1123,7 @@ export class IterablePlayer implements Player {
     const data: PlayerState = {
       name: this.#name,
       ...(this.#fileCount != undefined && { fileCount: this.#fileCount }),
+      ...(this.#sourceFiles != undefined && { sourceFiles: this.#sourceFiles }),
       presence: this.#presence,
       progress: this.#progress,
       capabilities: this.#capabilities,

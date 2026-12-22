@@ -36,6 +36,7 @@ import {
   MessageEvent,
   PlayerPresence,
   PlayerAlert,
+  PlayerSourceFile,
   PlayerState,
   PlayerStateActiveData,
   PlayerURLState,
@@ -58,6 +59,7 @@ function noop() {}
 export type MockMessagePipelineProps = {
   name?: string;
   fileCount?: number;
+  sourceFiles?: readonly PlayerSourceFile[];
   presence?: PlayerPresence;
   topics?: Topic[];
   services?: string[];
@@ -119,6 +121,7 @@ function getPublicState(
     playerState: {
       name: props.name,
       fileCount: props.fileCount,
+      sourceFiles: props.sourceFiles,
       presence: props.presence ?? PlayerPresence.PRESENT,
       playerId: props.playerId ?? "1",
       progress: props.progress ?? {},

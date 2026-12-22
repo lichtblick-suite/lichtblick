@@ -964,4 +964,110 @@ describe("MultiIterableSource telemetry", () => {
     expect(telemetry.gauge).not.toHaveBeenCalled();
     expect(telemetry.counter).not.toHaveBeenCalled();
   });
+
+  describe("sourceFiles metadata", () => {
+    it("should populate sourceFiles with per-file ranges and sizes for local files", async () => {
+      // Given
+      const file1 = new File(["aaaa"], "first.mcap");
+      const file2 = new File(["bbbbbbbb"], "second.mcap");
+      const start1 = { sec: 10, nsec: 0 };
+      const end1 = { sec: 20, nsec: 0 };
+      const start2 = { sec: 25, nsec: 0 };
+      const end2 = { sec: 40, nsec: 0 };
+      let idx = 0;
+      const ctor = jest.fn().mockImplementation(() => {
+        const start = idx === 0 ? start1 : start2;
+        const end = idx === 0 ? end1 : end2;
+        idx++;
+        return {
+          initialize: jest
+            .fn()
+            .mockResolvedValue(InitializationSourceBuilder.initialization({ start, end })),
+          messageIterator: jest.fn().mockResolvedValue({ done: true, value: undefined }),
+          getBackfillMessages: jest.fn().mockResolvedValue([]),
+          getStart: jest.fn().mockReturnValue(start),
+          getEnd: jest.fn().mockReturnValue(end),
+        };
+      });
+      const multiSource = new MultiIterableSource({ type: "files", files: [file1, file2] }, ctor);
+
+      // When
+      const result = await multiSource.initialize();
+
+      // Then
+      expect(result.sourceFiles).toEqual([
+        {
+          id: "file-0",
+          name: "first.mcap",
+          sizeBytes: 4,
+          startTime: start1,
+          endTime: end1,
+          status: "ready",
+        },
+        {
+          id: "file-1",
+          name: "second.mcap",
+          sizeBytes: 8,
+          startTime: start2,
+          endTime: end2,
+          status: "ready",
+        },
+      ]);
+    });
+
+    it("should populate sourceFiles with basenames and locations for remote URLs", async () => {
+      // Given
+      const url1 = "https://example.com/recordings/seg_01.mcap?sig=abc";
+      const url2 = "https://example.com/recordings/seg_02.mcap";
+      const start1 = { sec: 1, nsec: 0 };
+      const end1 = { sec: 5, nsec: 0 };
+      const start2 = { sec: 5, nsec: 0 };
+      const end2 = { sec: 9, nsec: 0 };
+      let idx = 0;
+      const ctor = jest.fn().mockImplementation(() => {
+        const start = idx === 0 ? start1 : start2;
+        const end = idx === 0 ? end1 : end2;
+        idx++;
+        return {
+          initialize: jest.fn().mockResolvedValue(
+            InitializationSourceBuilder.initialization({
+              start,
+              end,
+              sizeBytes: idx === 1 ? 1024 : 2048,
+            }),
+          ),
+          messageIterator: jest.fn().mockResolvedValue({ done: true, value: undefined }),
+          getBackfillMessages: jest.fn().mockResolvedValue([]),
+          getStart: jest.fn().mockReturnValue(start),
+          getEnd: jest.fn().mockReturnValue(end),
+        };
+      });
+      const multiSource = new MultiIterableSource({ type: "urls", urls: [url1, url2] }, ctor);
+
+      // When
+      const result = await multiSource.initialize();
+
+      // Then
+      expect(result.sourceFiles).toEqual([
+        {
+          id: "url-0",
+          name: "seg_01.mcap",
+          location: url1,
+          sizeBytes: 1024,
+          startTime: start1,
+          endTime: end1,
+          status: "ready",
+        },
+        {
+          id: "url-1",
+          name: "seg_02.mcap",
+          location: url2,
+          sizeBytes: 2048,
+          startTime: start2,
+          endTime: end2,
+          status: "ready",
+        },
+      ]);
+    });
+  });
 });
