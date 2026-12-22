@@ -6,10 +6,18 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const dataSourceInfo = {
+  attachmentCreationTime: "Created {{time}}",
+  attachmentLogTime: "Log time {{time}}",
+  attachments: "Attachments",
   currentSource: "Current source",
   dataSource: "Data source",
+  downloadAttachment: "Download {{fileName}}",
+  downloadAttachmentError: "Could not download {{fileName}}: {{error}}",
   duration: "Duration",
   endTime: "End time",
+  metadata: "Metadata",
+  noAttachments: "No attachments in this recording.",
+  noMetadata: "No metadata in this recording.",
   startTime: "Start time",
   waitingForConnection: "Waiting for connection…",
 };

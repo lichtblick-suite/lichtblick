@@ -11,6 +11,34 @@ import { Blob } from "node:buffer";
 import { McapUnindexedIterableSource } from "@lichtblick/suite-base/players/IterablePlayer/Mcap/McapUnindexedIterableSource";
 
 describe("McapUnindexedIterableSource", () => {
+  it("lists attachments and reads the selected record even when names and times match", async () => {
+    const buffer = new TempBuffer();
+    const writer = new McapWriter({ writable: buffer });
+    await writer.start({ library: "", profile: "" });
+    for (const value of [11, 22]) {
+      await writer.addAttachment({
+        name: "sample.bin",
+        mediaType: "application/octet-stream",
+        createTime: 1n,
+        logTime: 2n,
+        data: Uint8Array.of(value),
+      });
+    }
+    await writer.end();
+
+    const file = new Blob([buffer.get()]);
+    const source = new McapUnindexedIterableSource({
+      size: file.size,
+      stream: file.stream() as ReadableStream<Uint8Array>,
+    });
+    const { attachments } = await source.initialize();
+    expect(attachments).toHaveLength(2);
+    expect(attachments?.[1]).toMatchObject({ name: "sample.bin", size: 1 });
+    const blob = source.readAttachment(1);
+    expect(new Uint8Array(await blob!.arrayBuffer())).toEqual(Uint8Array.of(22));
+    expect(source.readAttachment(2)).toBeUndefined();
+  });
+
   it("returns the correct metadata", async () => {
     const tempBuffer = new TempBuffer();
 

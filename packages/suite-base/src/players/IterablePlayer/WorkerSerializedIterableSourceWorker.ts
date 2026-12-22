@@ -50,6 +50,10 @@ export class WorkerSerializedIterableSourceWorker implements ISerializedIterable
     return Comlink.proxy(this.#source.messageIterator(args));
   }
 
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    return await this.#source.readAttachment?.(index);
+  }
+
   public async getBackfillMessages(
     args: Omit<GetBackfillMessagesArgs, "abortSignal">,
     // abortSignal is a separate argument so it can be proxied by comlink since AbortSignal is not
