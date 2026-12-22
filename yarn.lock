@@ -18796,17 +18796,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-window@npm:*":
-  version: 2.2.7
-  resolution: "react-window@npm:2.2.7"
-  peerDependencies:
-    react: ^18.0.0 || ^19.0.0
-    react-dom: ^18.0.0 || ^19.0.0
-  checksum: 10/94fc2aad2702d66a778c41e3caa6c47281b92cd4f3c04bfc8ee733581e08e9310697d00d86c50121f3328911492fcba272ab28e4d3cd399d95d0b15ce0d840e9
-  languageName: node
-  linkType: hard
-
-"react-window@npm:2.5.6":
+"react-window@npm:*, react-window@npm:2.5.6":
   version: 2.5.6
   resolution: "react-window@npm:2.5.6"
   peerDependencies:
