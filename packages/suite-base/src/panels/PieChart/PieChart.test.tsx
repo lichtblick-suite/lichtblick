@@ -66,7 +66,35 @@ describe("PieChart", () => {
 
   it("formats tooltip correctly", () => {
     expect(formatTooltip(10, "Value")).toEqual(["10.00%", "Value"]);
-    // @ts-expect-error intentionally passing string for test purposes
     expect(formatTooltip("N/A", "Value")).toEqual(["N/A%", "Value"]);
+  });
+
+  it("should not display a percentage when the tooltip value is missing", () => {
+    // Given
+    const value = undefined;
+    // When
+    const result = formatTooltip(value, "Value");
+    // Then
+    expect(result).toBeUndefined();
+  });
+
+  it("should format a numeric tooltip name as text", () => {
+    // Given
+    const value = 10;
+    const name = 2;
+    // When
+    const result = formatTooltip(value, name);
+    // Then
+    expect(result).toEqual(["10.00%", "2"]);
+  });
+
+  it("should display the percentage without a label when the tooltip name is missing", () => {
+    // Given
+    const value = 10;
+    const name = undefined;
+    // When
+    const result = formatTooltip(value, name);
+    // Then
+    expect(result).toEqual(["10.00%", ""]);
   });
 });

@@ -9,8 +9,8 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useState, useMemo 
 import {
   PieChart as RechartsPieChart,
   Pie,
-  Cell,
   Tooltip,
+  TooltipValueType,
   Legend,
   ResponsiveContainer,
 } from "recharts";
@@ -31,9 +31,15 @@ type PieChartProps = {
   context: PanelExtensionContext;
 };
 
-export function formatTooltip(value: number, name: string): [string, string] {
+export function formatTooltip(
+  value: TooltipValueType | undefined,
+  name: string | number | undefined,
+): [string, string] | undefined {
+  if (value == undefined) {
+    return undefined;
+  }
   const formattedValue = typeof value === "number" ? value.toFixed(2) : value;
-  return [`${formattedValue}%`, name];
+  return [`${formattedValue}%`, name == undefined ? "" : String(name)];
 }
 
 export function PieChart({ context }: PieChartProps): React.JSX.Element {
@@ -163,11 +169,7 @@ export function PieChart({ context }: PieChartProps): React.JSX.Element {
               animationBegin={500}
               animationDuration={1500}
               animationEasing="ease-in-out"
-            >
-              {data.map((entry) => (
-                <Cell key={entry.name} fill={entry.color} />
-              ))}
-            </Pie>
+            />
             <Tooltip contentStyle={tooltipStyle} formatter={formatTooltip} />
             <Legend />
           </RechartsPieChart>

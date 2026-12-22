@@ -25,7 +25,7 @@ export function useChartData(rawValue: Float32Array, config: PieChartConfig): Pi
       return {
         name,
         value: percentage,
-        color: `hsl(${(index / rawArray.length) * 40 + 200}, 20%, ${50 - index * 5}%)`,
+        fill: `hsl(${(index / rawArray.length) * 40 + 200}, 20%, ${50 - index * 5}%)`,
       };
     });
   }, [rawValue, config]);
