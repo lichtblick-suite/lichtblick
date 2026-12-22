@@ -8,12 +8,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 
 import { MessageDataItemsByPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
-import useMessagesByPath from "@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath";
+import useLiveMessagesByPath from "@lichtblick/suite-base/panels/StateTransitions/hooks/useLiveMessagesByPath";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { useDecodedMessageRange } from "./hooks/useDecodedMessageRange";
-import { StateTransitionConfig } from "./types";
+import { StateTransitionConfig, StateTransitionPath } from "./types";
 
 jest.mock("@lichtblick/suite-base/components/Panel", () => ({
   __esModule: true,
@@ -21,7 +21,7 @@ jest.mock("@lichtblick/suite-base/components/Panel", () => ({
     Object.assign(Component, { panelType: "StateTransitions", defaultConfig: {} }),
 }));
 
-jest.mock("@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath");
+jest.mock("@lichtblick/suite-base/panels/StateTransitions/hooks/useLiveMessagesByPath");
 jest.mock("@lichtblick/suite-base/panels/StateTransitions/hooks/useDecodedMessageRange");
 jest.mock("@lichtblick/suite-base/panels/StateTransitions/hooks/useStateTransitionsTime", () => ({
   __esModule: true,
@@ -91,7 +91,7 @@ jest.mock("@lichtblick/suite-base/panels/StateTransitions/StateTransitions.style
   useStateTransitionsStyles: () => ({ classes: { chartWrapper: "chartWrapper" } }),
 }));
 
-const mockUseMessagesByPath = useMessagesByPath as jest.Mock;
+const mockUseLiveMessagesByPath = useLiveMessagesByPath as jest.Mock;
 const mockUseDecodedMessageRange = useDecodedMessageRange as jest.Mock;
 
 function buildMessageAndData(path: string) {
@@ -111,7 +111,7 @@ describe("StateTransitions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseDecodedMessageRange.mockReturnValue([{}]);
-    mockUseMessagesByPath.mockReturnValue({});
+    mockUseLiveMessagesByPath.mockReturnValue({});
   });
 
   function renderPanel(config: Partial<StateTransitionConfig> = {}) {
@@ -132,19 +132,19 @@ describe("StateTransitions", () => {
     expect(getByTestId("path-legend")).toBeDefined();
   });
 
-  it("should pass pathStrings to useMessagesByPath when no range data", () => {
+  it("should pass the paths to useLiveMessagesByPath when no range data", () => {
     mockUseDecodedMessageRange.mockReturnValue([{}]);
     const topicA = BasicBuilder.string();
     const topicB = BasicBuilder.string();
 
-    renderPanel({
-      paths: [
-        { value: topicA, timestampMethod: "receiveTime" },
-        { value: topicB, timestampMethod: "receiveTime" },
-      ],
-    });
+    const paths: StateTransitionPath[] = [
+      { value: topicA, timestampMethod: "receiveTime" },
+      { value: topicB, timestampMethod: "receiveTime" },
+    ];
 
-    expect(mockUseMessagesByPath).toHaveBeenCalledWith([topicA, topicB]);
+    renderPanel({ paths });
+
+    expect(mockUseLiveMessagesByPath).toHaveBeenCalledWith(paths, undefined);
   });
 
   it("should remove marker annotations when a path timestamp source changes", () => {
@@ -172,7 +172,7 @@ describe("StateTransitions", () => {
     expect(screen.getByTestId("time-based-chart")).toHaveAttribute("data-annotation-count", "0");
   });
 
-  it("should pass empty array to useMessagesByPath when range data is active", () => {
+  it("should pass no paths to useLiveMessagesByPath when range data is active", () => {
     const topic = BasicBuilder.string();
     const decodedMessages: MessageDataItemsByPath[] = [{ [topic]: [buildMessageAndData(topic)] }];
     mockUseDecodedMessageRange.mockReturnValue(decodedMessages);
@@ -181,22 +181,22 @@ describe("StateTransitions", () => {
       paths: [{ value: topic, timestampMethod: "receiveTime" }],
     });
 
-    expect(mockUseMessagesByPath).toHaveBeenCalledWith([]);
+    expect(mockUseLiveMessagesByPath).toHaveBeenCalledWith([], undefined);
   });
 
-  it("should pass pathStrings when decodedMessages has matching paths but empty arrays", () => {
+  it("should pass the paths when decodedMessages has matching paths but empty arrays", () => {
     const topic = BasicBuilder.string();
     const decodedMessages: MessageDataItemsByPath[] = [{ [topic]: [] }];
     mockUseDecodedMessageRange.mockReturnValue(decodedMessages);
 
-    renderPanel({
-      paths: [{ value: topic, timestampMethod: "receiveTime" }],
-    });
+    const paths: StateTransitionPath[] = [{ value: topic, timestampMethod: "receiveTime" }];
 
-    expect(mockUseMessagesByPath).toHaveBeenCalledWith([topic]);
+    renderPanel({ paths });
+
+    expect(mockUseLiveMessagesByPath).toHaveBeenCalledWith(paths, undefined);
   });
 
-  it("should skip useMessagesByPath when any path has range data", () => {
+  it("should skip useLiveMessagesByPath when any path has range data", () => {
     const topicA = BasicBuilder.string();
     const topicB = BasicBuilder.string();
     const decodedMessages: MessageDataItemsByPath[] = [
@@ -214,6 +214,17 @@ describe("StateTransitions", () => {
       ],
     });
 
-    expect(mockUseMessagesByPath).toHaveBeenCalledWith([]);
+    expect(mockUseLiveMessagesByPath).toHaveBeenCalledWith([], undefined);
+  });
+
+  it("should pass xAxisRange to useLiveMessagesByPath", () => {
+    const paths: StateTransitionPath[] = [
+      { value: BasicBuilder.string(), timestampMethod: "receiveTime" },
+    ];
+    const xAxisRange = BasicBuilder.number();
+
+    renderPanel({ paths, xAxisRange });
+
+    expect(mockUseLiveMessagesByPath).toHaveBeenCalledWith(paths, xAxisRange);
   });
 });
