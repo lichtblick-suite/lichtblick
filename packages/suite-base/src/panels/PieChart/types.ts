@@ -32,5 +32,5 @@ export type PieChartAction =
 export type PieChartDatum = {
   name: string;
   value: number;
-  color: string;
+  fill: string;
 };
