@@ -14,7 +14,7 @@
 //   found at http://www.apache.org/licenses/LICENSE-2.0
 //   You may not use this file except in compliance with the License.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { MosaicNode } from "react-mosaic-component";
 import { makeStyles } from "tss-react/mui";
 
@@ -23,11 +23,13 @@ import Panel from "@lichtblick/suite-base/components/Panel";
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
 import { UnconnectedPanelLayout } from "@lichtblick/suite-base/components/PanelLayout";
 import Stack from "@lichtblick/suite-base/components/Stack";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import {
   DraggingTabPanelState,
   TabDndContext,
 } from "@lichtblick/suite-base/panels/Tab/TabDndContext";
 import { TabbedToolbar } from "@lichtblick/suite-base/panels/Tab/TabbedToolbar";
+import { useTabPanelSettings } from "@lichtblick/suite-base/panels/Tab/useTabPanelSettings";
 import { TabPanelConfig as Config } from "@lichtblick/suite-base/types/layouts";
 import { SaveConfig } from "@lichtblick/suite-base/types/panels";
 import { TAB_PANEL_TYPE } from "@lichtblick/suite-base/util/constants";
@@ -43,17 +45,56 @@ const useStyles = makeStyles()((theme) => ({
     background: theme.palette.background.paper,
     position: "absolute",
   },
+  tabLayout: {
+    position: "absolute",
+    inset: 0,
+    display: "flex",
+    overflow: "hidden",
+  },
+  // Inactive tabs stay mounted at full size so canvases are not resized to 0x0. Opacity also hides
+  // descendants that force `visibility: visible`.
+  inactiveTabLayout: {
+    visibility: "hidden",
+    opacity: 0,
+    pointerEvents: "none",
+  },
 }));
 
 type Props = { config: Config; saveConfig: SaveConfig<Config> };
 
 function Tab({ config, saveConfig }: Props) {
+  const parentTabActive = useContext(TabActiveContext);
   const panelId = usePanelContext().id;
-  const { classes } = useStyles();
+  const { classes, cx } = useStyles();
 
-  const { tabs, activeTabIdx } = config;
+  useTabPanelSettings(config, saveConfig);
+
+  const { tabs, activeTabIdx, keepTabsMounted = false } = config;
   const activeTab = tabs[activeTabIdx];
-  const activeLayout = activeTab?.layout;
+
+  // Carry the active layout's key across mode changes. Other keys are scoped to each
+  // keep-mounted session so they cannot collide after a reorder in default mode.
+  const [keyState, setKeyState] = useState(() => ({
+    keepTabsMounted,
+    activeKey: "active",
+    activeKeyIdx: activeTabIdx,
+    generation: 0,
+  }));
+  let keys = keyState;
+  if (keyState.keepTabsMounted !== keepTabsMounted) {
+    const activeKey = keyState.keepTabsMounted
+      ? activeTabIdx === keyState.activeKeyIdx
+        ? keyState.activeKey
+        : `tab-${keyState.generation}-${activeTabIdx}`
+      : keyState.activeKey;
+    keys = {
+      keepTabsMounted,
+      activeKey,
+      activeKeyIdx: activeTabIdx,
+      generation: keepTabsMounted ? keyState.generation + 1 : keyState.generation,
+    };
+    setKeyState(keys);
+  }
 
   // Holds the state of actively dragging tabs as they relate to this Tab Panel
   const [draggingTabState, setDraggingTabState] = useState<DraggingTabPanelState>({
@@ -91,11 +132,13 @@ function Tab({ config, saveConfig }: Props) {
     const newTab = { title: `${tabs.length + 1}`, layout: undefined };
     saveConfig({ ...config, activeTabIdx: tabs.length, tabs: tabs.concat([newTab]) });
   }, [config, saveConfig, tabs]);
-  const onChangeLayout = useCallback(
-    (layout: MosaicNode<string> | undefined) => {
-      saveConfig(updateTabPanelLayout(layout, config));
-    },
-    [config, saveConfig],
+  // Each tab's layout writes back to its own tab, which matters when inactive tabs stay mounted
+  const layoutChangeHandlers = useMemo(
+    () =>
+      tabs.map((_tab, idx) => (layout: MosaicNode<string> | undefined) => {
+        saveConfig((currentConfig) => updateTabPanelLayout(layout, currentConfig, idx));
+      }),
+    [saveConfig, tabs],
   );
   const actions = useMemo(
     () => ({ addTab, removeTab, selectTab, setTabTitle }),
@@ -121,17 +164,41 @@ function Tab({ config, saveConfig }: Props) {
         setDraggingTabState={setDraggingTabState}
       />
       <Stack direction="row" flex="auto" overflow="hidden" position="relative">
-        {activeLayout != undefined ? (
-          <TabDndContext.Provider value={{ preventTabDrop }}>
-            <UnconnectedPanelLayout
-              layout={activeLayout}
-              onChange={onChangeLayout}
-              tabId={panelId}
-            />
-          </TabDndContext.Provider>
-        ) : (
-          <EmptyPanelLayout tabId={panelId} />
-        )}
+        {activeTab == undefined && <EmptyPanelLayout tabId={panelId} />}
+        <TabDndContext.Provider value={{ preventTabDrop }}>
+          {tabs.map((tab, idx) => {
+            const isActive = idx === activeTabIdx;
+            if (!isActive && (!keepTabsMounted || tab.layout == undefined)) {
+              return ReactNull;
+            }
+            return (
+              <div
+                key={
+                  !keepTabsMounted || idx === keys.activeKeyIdx
+                    ? keys.activeKey
+                    : `tab-${keys.generation}-${idx}`
+                }
+                className={cx(classes.tabLayout, { [classes.inactiveTabLayout]: !isActive })}
+                // React 18 forwards inert as a string-valued HTML attribute.
+                {...{ inert: isActive ? undefined : "" }}
+                aria-hidden={!isActive}
+                data-testid={`tab-layout-${idx}`}
+              >
+                <TabActiveContext.Provider value={parentTabActive && isActive}>
+                  {tab.layout != undefined ? (
+                    <UnconnectedPanelLayout
+                      layout={tab.layout}
+                      onChange={layoutChangeHandlers[idx]!}
+                      tabId={panelId}
+                    />
+                  ) : (
+                    <EmptyPanelLayout tabId={panelId} />
+                  )}
+                </TabActiveContext.Provider>
+              </div>
+            );
+          })}
+        </TabDndContext.Provider>
         {preventTabDrop && <div className={classes.panelCover} />}
       </Stack>
     </Stack>

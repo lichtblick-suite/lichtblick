@@ -127,6 +127,25 @@ describe("TeleopPanel", () => {
     jest.useRealTimers();
   });
 
+  it("stops publishing on unmount and does not resume on remount", () => {
+    jest.useFakeTimers();
+    const publish = jest.fn();
+    const context = getMockContext({
+      publish,
+      initialState: { topic: "/cmd_vel", publishRate: 1 },
+    });
+    const { unmount } = render(<TeleopPanel context={context} />);
+    fireEvent.click(screen.getByText("UP"));
+    expect(publish).toHaveBeenCalledTimes(1);
+    unmount();
+    jest.advanceTimersByTime(2000);
+    expect(publish).toHaveBeenCalledTimes(1);
+    render(<TeleopPanel context={context} />);
+    jest.advanceTimersByTime(2000);
+    expect(publish).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
   it("calls advertise and unadvertise (but not on the first render), when topic changes", () => {
     const advertise = jest.fn();
     const unadvertise = jest.fn();

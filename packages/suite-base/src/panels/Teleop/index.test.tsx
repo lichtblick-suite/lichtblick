@@ -6,6 +6,7 @@ import "@testing-library/jest-dom";
 import { render } from "@testing-library/react";
 
 import { useCrash } from "@lichtblick/hooks";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import { TeleopPanelAdapterProps } from "@lichtblick/suite-base/panels/Teleop/types";
 
 import TeleopPanelAdapter from "./index";
@@ -134,6 +135,28 @@ describe("TeleopPanelAdapter", () => {
 
     // Then
     expect(getByTestId("panel-extension-adapter")).toBeInTheDocument();
+  });
+
+  it("unmounts the extension when its tab becomes inactive and restores it when active", () => {
+    const props = createMockProps();
+    const { queryByTestId, rerender } = render(
+      <TabActiveContext.Provider value={true}>
+        <TeleopPanelAdapter {...props} />
+      </TabActiveContext.Provider>,
+    );
+    expect(queryByTestId("panel-extension-adapter")).toBeInTheDocument();
+    rerender(
+      <TabActiveContext.Provider value={false}>
+        <TeleopPanelAdapter {...props} />
+      </TabActiveContext.Provider>,
+    );
+    expect(queryByTestId("panel-extension-adapter")).not.toBeInTheDocument();
+    rerender(
+      <TabActiveContext.Provider value={true}>
+        <TeleopPanelAdapter {...props} />
+      </TabActiveContext.Provider>,
+    );
+    expect(queryByTestId("panel-extension-adapter")).toBeInTheDocument();
   });
 
   it("should maintain correct panel type identification", () => {

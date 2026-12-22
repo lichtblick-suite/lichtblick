@@ -5,13 +5,14 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 
 import { useCrash } from "@lichtblick/hooks";
 import { PanelExtensionContext } from "@lichtblick/suite";
 import { CaptureErrorBoundary } from "@lichtblick/suite-base/components/CaptureErrorBoundary";
 import Panel from "@lichtblick/suite-base/components/Panel";
 import { PanelExtensionAdapter } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import { TeleopPanelAdapterProps } from "@lichtblick/suite-base/panels/Teleop/types";
 import { createSyncRoot } from "@lichtblick/suite-base/panels/createSyncRoot";
 
@@ -27,16 +28,19 @@ function initPanel(crash: ReturnType<typeof useCrash>, context: PanelExtensionCo
 }
 
 function TeleopPanelAdapter(props: Readonly<TeleopPanelAdapterProps>) {
+  const isActive = useContext(TabActiveContext);
   const crash = useCrash();
   const boundInitPanel = useMemo(() => initPanel.bind(undefined, crash), [crash]);
 
-  return (
+  return isActive ? (
     <PanelExtensionAdapter
       config={props.config}
       saveConfig={props.saveConfig}
       initPanel={boundInitPanel}
       highestSupportedConfigVersion={1}
     />
+  ) : (
+    ReactNull
   );
 }
 
