@@ -3736,7 +3736,7 @@ __metadata:
     geojson: "npm:0.5.0"
     gl-matrix: "npm:3.4.4"
     hammerjs: "npm:2.0.8"
-    heap-js: "npm:2.7.1"
+    heap-js: "npm:2.7.3"
     i18next: "npm:26.7.2"
     i18next-browser-languagedetector: "npm:8.3.1"
     idb: "npm:8.0.4"
@@ -13457,7 +13457,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"heap-js@npm:2.7.1, heap-js@npm:^2.7.1":
+"heap-js@npm:2.7.3":
+  version: 2.7.3
+  resolution: "heap-js@npm:2.7.3"
+  checksum: 10/e47a0fb25bc76763aab00d8542a9505e0afdd971236f1d804f9fb14ec4882412a03da0b2bb14946b098d798030f3df9bedd856e111be5b99ffc03550bc07cc53
+  languageName: node
+  linkType: hard
+
+"heap-js@npm:^2.7.1":
   version: 2.7.1
   resolution: "heap-js@npm:2.7.1"
   checksum: 10/da26838c82e849a94ba8d61ec255bcb517d0bac0d8452cbe7ac6b8eadbcbec2e7f4e60de498838293998e758363930276f328685794b2220f3b469e265991253
