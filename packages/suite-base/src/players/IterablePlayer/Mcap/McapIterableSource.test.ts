@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { McapIndexedReader, McapWriter } from "@mcap/core";
+import { McapIndexedReader, McapTypes, McapWriter } from "@mcap/core";
 import { Blob } from "node:buffer";
 
 import { loadDecompressHandlers, TempBuffer } from "@lichtblick/mcap-support";
@@ -16,7 +16,9 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import type { FooterPrefetchingReadable } from "./FooterPrefetchingReadable";
 import { McapIterableSource } from "./McapIterableSource";
 import { RemoteFileReadable } from "./RemoteFileReadable";
+import { WorkerSerializedIterableSourceWorker } from "../WorkerSerializedIterableSourceWorker";
 import { HydratedSourcePool } from "../shared/HydratedSourcePool";
+import { MultiIterableSource } from "../shared/MultiIterableSource";
 
 jest.mock("./RemoteFileReadable");
 
@@ -51,13 +53,17 @@ async function createMcapFile({
   withMessage = true,
   topic = "/test",
   noChannels = false,
+  attachments = [],
+  useChunks = true,
 }: {
   withMessage?: boolean;
   topic?: string;
   noChannels?: boolean;
+  attachments?: McapTypes.Attachment[];
+  useChunks?: boolean;
 }): Promise<globalThis.Blob> {
   const tempBuffer = new TempBuffer();
-  const writer = new McapWriter({ writable: tempBuffer });
+  const writer = new McapWriter({ writable: tempBuffer, useChunks });
   await writer.start({ library: "test", profile: "" });
 
   if (withMessage) {
@@ -77,6 +83,9 @@ async function createMcapFile({
     }
   }
 
+  for (const attachment of attachments) {
+    await writer.addAttachment(attachment);
+  }
   await writer.end();
   return new Blob([tempBuffer.get()]) as unknown as globalThis.Blob;
 }
@@ -97,6 +106,68 @@ describe("McapIterableSource", () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe("package assets", () => {
+    const uri = "package://demo/meshes/link.glb";
+    const mediaType = "model/gltf-binary";
+    const data = new Uint8Array([0, 1, 255]);
+    const attachment = { name: uri, mediaType, data, logTime: 0n, createTime: 0n };
+
+    it.each([true, false])("looks up assets by full URI (useChunks=%s)", async (useChunks) => {
+      const file = await createMcapFile({
+        useChunks,
+        attachments: [
+          attachment,
+          { ...attachment, name: "notes.txt" },
+          { ...attachment, data: new Uint8Array([2]) },
+        ],
+      });
+      const source = new McapIterableSource({ type: "file", file });
+      await source.initialize();
+      await expect(source.fetchAsset("package://other/meshes/link.glb")).resolves.toBeUndefined();
+      await expect(source.fetchAsset("notes.txt")).resolves.toBeUndefined();
+      // Duplicate names resolve to the first attachment on every request.
+      for (let i = 0; i < 2; i++) {
+        await expect(source.fetchAsset(uri)).resolves.toEqual({ uri, mediaType, data });
+      }
+    });
+
+    it("only reads the requested attachment when using the index", async () => {
+      const file = await createMcapFile({ attachments: [attachment] });
+      const read = jest.spyOn(McapIndexedReader.prototype, "readAttachments");
+      try {
+        const source = new McapIterableSource({ type: "file", file });
+        await source.initialize();
+        expect(read).not.toHaveBeenCalled();
+        await source.fetchAsset(uri);
+        expect(read).toHaveBeenCalledWith({ name: uri });
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it("finds assets across recordings through the worker after reader eviction", async () => {
+      const files = await Promise.all([
+        createMcapFile({ attachments: [attachment] }),
+        createMcapFile({ attachments: [{ ...attachment, name: uri + ".other" }] }),
+      ]);
+      const source = new WorkerSerializedIterableSourceWorker(
+        new MultiIterableSource(
+          { type: "files", files, maxHydratedSources: 1 },
+          McapIterableSource,
+        ),
+      );
+      await source.initialize();
+      try {
+        for (const name of [uri, uri + ".other", uri]) {
+          await expect(source.fetchAsset(name)).resolves.toEqual({ uri: name, data, mediaType });
+        }
+        await expect(source.fetchAsset("package://missing/file")).resolves.toBeUndefined();
+      } finally {
+        await source.terminate();
+      }
+    });
   });
 
   it("returns an appropriate error message for an empty MCAP file", async () => {

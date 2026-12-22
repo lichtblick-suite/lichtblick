@@ -23,6 +23,7 @@ import {
   toString,
 } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Metadata, ParameterValue } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { DeserializedSourceWrapper } from "@lichtblick/suite-base/players/IterablePlayer/DeserializedSourceWrapper";
 import { DeserializingIterableSource } from "@lichtblick/suite-base/players/IterablePlayer/DeserializingIterableSource";
 import { freezeMetadata } from "@lichtblick/suite-base/players/IterablePlayer/freezeMetadata";
@@ -529,6 +530,14 @@ export class IterablePlayer implements Player {
 
   public setGlobalVariables(): void {
     // no-op
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset> {
+    const asset = await this.#iterableSource.fetchAsset?.(uri);
+    if (!asset) {
+      throw new Error(`Asset not found in recording: ${uri}`);
+    }
+    return asset;
   }
 
   public getMetadata(): ReadonlyArray<Readonly<Metadata>> {

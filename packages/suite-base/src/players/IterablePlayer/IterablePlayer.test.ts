@@ -136,6 +136,27 @@ describe("IterablePlayer", () => {
     mockDateNow.mockRestore();
   });
 
+  it("forwards asset requests to the source and rejects missing assets", async () => {
+    const asset = {
+      uri: "package://demo/link.stl",
+      data: new Uint8Array([1]),
+      mediaType: "model/stl",
+    };
+    const source = Object.assign(new TestSource(), {
+      fetchAsset: async (uri: string) => (uri === asset.uri ? asset : undefined),
+    });
+    const player = new IterablePlayer({
+      source,
+      enablePreload: false,
+      sourceId: "test",
+    });
+    await expect(player.fetchAsset(asset.uri)).resolves.toEqual(asset);
+    await expect(player.fetchAsset("package://demo/missing.stl")).rejects.toThrow(
+      "package://demo/missing.stl",
+    );
+    player.close();
+  });
+
   it("calls listener with initial player states", async () => {
     const source = new TestSource();
     const player = new IterablePlayer({
