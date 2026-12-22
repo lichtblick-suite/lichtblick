@@ -7,7 +7,15 @@
 
 import { useTheme } from "@mui/material";
 import { produce } from "immer";
-import { CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLatest } from "react-use";
 import { v4 as uuid } from "uuid";
 
@@ -198,6 +206,10 @@ function PanelExtensionAdapter(
   // Bumped on each panel (re-)initialisation. A `done()` from a render started under an older
   // generation is stale: its telemetry is ignored.
   const renderGenerationRef = useRef(0);
+  // Bumped on each initPanel lifecycle transition (init and cleanup). Context callbacks bound to
+  // an older generation are stale (e.g. delayed React root unmount via createSyncRoot) and must
+  // be ignored so they cannot clobber the active instance's subscriptions, publishers, or state.
+  const panelGenerationRef = useRef(0);
 
   // Internal subscriber id for the MessagePipeline (not the layout panel id).
   const [panelId] = useState(() => uuid());
@@ -436,404 +448,414 @@ function PanelExtensionAdapter(
 
   const messagePipelineState = useMessagePipelineGetter();
 
-  const partialExtensionContext = useMemo<PartialPanelExtensionContext>(() => {
-    const layout: PanelExtensionContext["layout"] = {
-      addPanel: ({ position, type, updateIfExists, getState }) => {
-        if (!isMounted()) {
-          return;
-        }
-
-        // Check if it is not sibling. Currently it is impossible, but in the future it might be possible.
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (position !== "sibling") {
-          assertNever(position, `Unsupported position for addPanel: ${position}`);
-        }
-
-        openSiblingPanel({
-          panelType: type,
-          updateIfExists,
-          siblingConfigCreator: (existingConfig) => getState(existingConfig) as PanelConfig,
-        });
-      },
-    };
-
-    const extensionSettingsActionHandler = (action: SettingsTreeAction) => {
-      if (action.action === "reorder-node") {
-        return; // Extensions don't support reordering
-      }
-      const {
-        payload: { path },
-      } = action;
-
-      saveConfig(
-        produce<{ topics: Record<string, unknown> }>((draft) => {
-          const [category, topicName] = path;
-
-          if (category === "topics" && topicName != undefined) {
-            const topicToSchemaNameMap = getTopicToSchemaNameMap(messagePipelineState());
-            const schemaName = topicToSchemaNameMap[topicName];
-
-            if (schemaName == undefined) {
-              return;
-            }
-
-            extensionsSettings[panelName]?.[schemaName]?.handler(action, draft.topics[topicName]);
-            setForceConversion((_old) => {
-              return new Set([topicName]);
-            });
-          }
-        }),
-      );
-    };
-
-    return {
-      initialState: initialState.current,
-
-      saveState: (state) => {
-        if (!isMounted()) {
-          return;
-        }
-        saveConfig(state);
-      },
-
-      layout,
-
-      metadata: getMetadata(),
-
-      seekPlayback: seekPlayback
-        ? (stamp: number | Time) => {
-            if (!isMounted()) {
-              return;
-            }
-            const seekTarget = typeof stamp === "object" ? stamp : fromSec(stamp);
-            seekPlayback(seekTarget);
-          }
-        : undefined,
-
-      dataSourceProfile,
-
-      setParameter: (name: string, value: ParameterValue) => {
-        if (!isMounted()) {
-          return;
-        }
-        getMessagePipelineContext().setParameter(name, value);
-      },
-
-      setVariable: (name: string, value: VariableValue) => {
-        if (!isMounted()) {
-          return;
-        }
-        setGlobalVariables({ [name]: value });
-      },
-
-      setPreviewTime: (stamp: number | undefined) => {
-        if (!isMounted()) {
-          return;
-        }
-        if (stamp == undefined) {
-          clearHoverValue("PanelExtensionAdatper");
-        } else {
-          const ctx = getMessagePipelineContext();
-          const startTime = ctx.playerState.activeData?.startTime;
-          // if we don't have a start time we cannot correctly set the playback seconds hover value
-          // this hover value needs seconds from start
-          if (!startTime) {
+  const createPartialExtensionContext = useCallback(
+    (isCurrentGeneration: () => boolean): PartialPanelExtensionContext => {
+      const layout: PanelExtensionContext["layout"] = {
+        addPanel: ({ position, type, updateIfExists, getState }) => {
+          if (!isCurrentGeneration()) {
             return;
           }
-          const secondsFromStart = stamp - toSec(startTime);
-          setHoverValue({
-            type: "PLAYBACK_SECONDS",
-            componentId: "PanelExtensionAdatper",
-            value: secondsFromStart,
+
+          // Check if it is not sibling. Currently it is impossible, but in the future it might be possible.
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+          if (position !== "sibling") {
+            assertNever(position, `Unsupported position for addPanel: ${position}`);
+          }
+
+          openSiblingPanel({
+            panelType: type,
+            updateIfExists,
+            siblingConfigCreator: (existingConfig) => getState(existingConfig) as PanelConfig,
           });
+        },
+      };
+
+      const extensionSettingsActionHandler = (action: SettingsTreeAction) => {
+        if (action.action === "reorder-node") {
+          return; // Extensions don't support reordering
         }
-      },
+        const {
+          payload: { path },
+        } = action;
 
-      setSharedPanelState,
+        saveConfig(
+          produce<{ topics: Record<string, unknown> }>((draft) => {
+            const [category, topicName] = path;
 
-      watch: (field: keyof RenderState) => {
-        if (!isMounted()) {
-          return;
-        }
-        setWatchedFields((old) => {
-          if (old.has(field)) {
-            // In React 18 we noticed that this setter function would be called in an infinite loop
-            // even though watch() was not called repeatedly. Adding this early return of the old
-            // value fixed the issue.
-            return old;
-          }
-          const newWatchedFields = new Set(old);
-          newWatchedFields.add(field);
-          return newWatchedFields;
-        });
-      },
+            if (category === "topics" && topicName != undefined) {
+              const topicToSchemaNameMap = getTopicToSchemaNameMap(messagePipelineState());
+              const schemaName = topicToSchemaNameMap[topicName];
 
-      subscribe: (topics: ReadonlyArray<string | Subscription>) => {
-        if (!isMounted()) {
-          return;
-        }
-        // ExtensionPanel-Facing subscription type
-        const localSubs = topics.map((item): Subscription => {
-          if (typeof item === "string") {
-            return { topic: item, preload: true };
-          }
+              if (schemaName == undefined) {
+                return;
+              }
 
-          return item;
-        });
-
-        // Resolve topic -> schemaName for converter lookup. If we don't know the schema yet,
-        // we default to no sampling (safe "needs all" behavior).
-        const topicToSchemaNameMap = new Map(
-          sortedTopics.map((topic) => [topic.name, topic.schemaName]),
+              extensionsSettings[panelName]?.[schemaName]?.handler(action, draft.topics[topicName]);
+              setForceConversion((_old) => {
+                return new Set([topicName]);
+              });
+            }
+          }),
         );
+      };
 
-        // Use the same conversion resolution as renderState to identify converters that apply.
-        const { topicSchemaConverters } = collateTopicSchemaConversions(
-          localSubs,
-          sortedTopics,
-          messageConverters,
-        );
+      return {
+        initialState: initialState.current,
 
-        const subscribePayloads = localSubs.map((item): InternalSubscribePayload => {
-          const preloadType = item.preload === true ? "full" : "partial";
-
-          // Preload requires full message history, so sampling is never allowed here.
-          // Also, if the panel didn't request sampling, default to "needs all".
-          if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
-            return { topic: item.topic, preloadType };
+        saveState: (state) => {
+          if (!isCurrentGeneration()) {
+            return;
           }
+          saveConfig(state);
+        },
 
-          // Sampling is only allowed if the converter explicitly declares it supports
-          // latest-per-render-tick sampling.
-          // Native/direct paths are denied by default.
-          // If allowed, we set both the sampling request and the internal authorization bit.
-          // MessagePipeline merge logic strips sampling requests unless authorization is present.
-          const converter = getConverterForSubscription(
-            item,
-            topicToSchemaNameMap,
-            topicSchemaConverters,
-          );
-          const topicSchemaName = topicToSchemaNameMap.get(item.topic);
-          const isNativePath =
-            item.convertTo == undefined ||
-            (topicSchemaName != undefined && topicSchemaName === item.convertTo);
-          const samplingAllowed = isNativePath
-            ? false
-            : converter?.supportsLatestPerRenderTick === true;
+        layout,
 
-          return {
-            topic: item.topic,
-            preloadType,
-            samplingRequest: samplingAllowed ? item.sampling : undefined,
-            samplingAuthorized: samplingAllowed ? true : undefined,
-          };
-        });
+        metadata: getMetadata(),
 
-        setLocalSubscriptions(localSubs);
-        setSubscriptions(panelId, subscribePayloads);
-      },
+        seekPlayback: seekPlayback
+          ? (stamp: number | Time) => {
+              if (!isCurrentGeneration()) {
+                return;
+              }
+              const seekTarget = typeof stamp === "object" ? stamp : fromSec(stamp);
+              seekPlayback(seekTarget);
+            }
+          : undefined,
 
-      advertise: capabilities.includes(PLAYER_CAPABILITIES.advertise)
-        ? (topic: string, datatype: string, options) => {
-            if (!isMounted()) {
+        dataSourceProfile,
+
+        setParameter: (name: string, value: ParameterValue) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          getMessagePipelineContext().setParameter(name, value);
+        },
+
+        setVariable: (name: string, value: VariableValue) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setGlobalVariables({ [name]: value });
+        },
+
+        setPreviewTime: (stamp: number | undefined) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          if (stamp == undefined) {
+            clearHoverValue("PanelExtensionAdatper");
+          } else {
+            const ctx = getMessagePipelineContext();
+            const startTime = ctx.playerState.activeData?.startTime;
+            // if we don't have a start time we cannot correctly set the playback seconds hover value
+            // this hover value needs seconds from start
+            if (!startTime) {
               return;
             }
-            const payload: AdvertiseOptions = {
-              topic,
-              schemaName: datatype,
-              options,
-            };
-            advertisementsRef.current.set(topic, payload);
-
-            getMessagePipelineContext().setPublishers(
-              panelId,
-              Array.from(advertisementsRef.current.values()),
-            );
-          }
-        : undefined,
-
-      unadvertise: capabilities.includes(PLAYER_CAPABILITIES.advertise)
-        ? (topic: string) => {
-            if (!isMounted()) {
-              return;
-            }
-            advertisementsRef.current.delete(topic);
-            getMessagePipelineContext().setPublishers(
-              panelId,
-              Array.from(advertisementsRef.current.values()),
-            );
-          }
-        : undefined,
-
-      publish: capabilities.includes(PLAYER_CAPABILITIES.advertise)
-        ? (topic, message) => {
-            if (!isMounted()) {
-              return;
-            }
-            getMessagePipelineContext().publish({
-              topic,
-              msg: message as Record<string, unknown>,
+            const secondsFromStart = stamp - toSec(startTime);
+            setHoverValue({
+              type: "PLAYBACK_SECONDS",
+              componentId: "PanelExtensionAdatper",
+              value: secondsFromStart,
             });
           }
-        : undefined,
+        },
 
-      callService: capabilities.includes(PLAYER_CAPABILITIES.callServices)
-        ? async (service, request): Promise<unknown> => {
-            if (!isMounted()) {
-              throw new Error("Service call after panel was unmounted");
-            }
-            return await getMessagePipelineContext().callService(service, request);
+        setSharedPanelState: (state) => {
+          if (!isCurrentGeneration()) {
+            return;
           }
-        : undefined,
+          setSharedPanelState(state);
+        },
 
-      unstable_fetchAsset: async (uri, options) => {
-        if (!isMounted()) {
-          throw new Error("Asset fetch after panel was unmounted");
-        }
-        return await getMessagePipelineContext().fetchAsset(uri, options);
-      },
+        watch: (field: keyof RenderState) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setWatchedFields((old) => {
+            if (old.has(field)) {
+              // In React 18 we noticed that this setter function would be called in an infinite loop
+              // even though watch() was not called repeatedly. Adding this early return of the old
+              // value fixed the issue.
+              return old;
+            }
+            const newWatchedFields = new Set(old);
+            newWatchedFields.add(field);
+            return newWatchedFields;
+          });
+        },
 
-      unsubscribeAll: () => {
-        if (!isMounted()) {
-          return;
-        }
-        setLocalSubscriptions([]);
-        setSubscriptions(panelId, []);
-      },
+        subscribe: (topics: ReadonlyArray<string | Subscription>) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          // ExtensionPanel-Facing subscription type
+          const localSubs = topics.map((item): Subscription => {
+            if (typeof item === "string") {
+              return { topic: item, preload: true };
+            }
 
-      subscribeAppSettings: (settings: string[]) => {
-        if (!isMounted()) {
-          return;
-        }
-        setSubscribedAppSettings(settings);
-      },
+            return item;
+          });
 
-      updatePanelSettingsEditor: (settings: SettingsTree) => {
-        if (!isMounted()) {
-          return;
-        }
-        const actionHandler: typeof settings.actionHandler = (action) => {
-          settings.actionHandler(action);
-          extensionSettingsActionHandler(action);
-        };
-        updatePanelSettingsTree({ ...settings, actionHandler });
-      },
+          // Resolve topic -> schemaName for converter lookup. If we don't know the schema yet,
+          // we default to no sampling (safe "needs all" behavior).
+          const topicToSchemaNameMap = new Map(
+            sortedTopics.map((topic) => [topic.name, topic.schemaName]),
+          );
 
-      setDefaultPanelTitle: (title: string) => {
-        if (!isMounted()) {
-          return;
-        }
-        setDefaultPanelTitle(title);
-      },
+          // Use the same conversion resolution as renderState to identify converters that apply.
+          const { topicSchemaConverters } = collateTopicSchemaConversions(
+            localSubs,
+            sortedTopics,
+            messageConverters,
+          );
 
-      unstable_setAlert: (alertId: string, alert: Immutable<PlayerAlert> | undefined) => {
-        if (!isMounted()) {
-          return;
-        }
-        const tag = `panel-alert:${panelId}:${alertId}`;
-        if (alert == undefined) {
-          panelAlertIdsRef.current.delete(alertId);
-          clearAlert(tag);
-        } else {
-          panelAlertIdsRef.current.add(alertId);
-          setAlert(tag, alert);
-        }
-      },
+          const subscribePayloads = localSubs.map((item): InternalSubscribePayload => {
+            const preloadType = item.preload === true ? "full" : "partial";
 
-      /**
-       * EXPERIMENTAL: Subscribe to message ranges for efficient batch processing.
-       *
-       * This API is marked as "unstable" because it's still experimental and not fully functional.
-       * We're gradually testing and refining this feature to see how it performs in real-world scenarios.
-       *
-       * The API may change without notice as we gather feedback and improve the implementation.
-       * Use with caution in production environments.
-       *
-       * Current limitations:
-       * - Performance characteristics may vary
-       * - Error handling is still being refined
-       * - API surface may change based on testing feedback
-       */
-      unstable_subscribeMessageRange(args) {
-        if (!isMounted()) {
-          return () => {};
-        }
-        return subscribeMessageRange(args);
-      },
+            // Preload requires full message history, so sampling is never allowed here.
+            // Also, if the panel didn't request sampling, default to "needs all".
+            if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
+              return { topic: item.topic, preloadType };
+            }
 
-      async getMessageAtTime(topic: string, time: Time) {
-        if (!isMounted()) {
-          return undefined;
-        }
-        return await getMessagePipelineContext().getMessageAtTime(topic, time);
-      },
+            // Sampling is only allowed if the converter explicitly declares it supports
+            // latest-per-render-tick sampling.
+            // Native/direct paths are denied by default.
+            // If allowed, we set both the sampling request and the internal authorization bit.
+            // MessagePipeline merge logic strips sampling requests unless authorization is present.
+            const converter = getConverterForSubscription(
+              item,
+              topicToSchemaNameMap,
+              topicSchemaConverters,
+            );
+            const topicSchemaName = topicToSchemaNameMap.get(item.topic);
+            const isNativePath =
+              item.convertTo == undefined ||
+              (topicSchemaName != undefined && topicSchemaName === item.convertTo);
+            const samplingAllowed = isNativePath
+              ? false
+              : converter?.supportsLatestPerRenderTick === true;
 
-      unstable_setMessagePathDropConfig(dropConfig) {
-        setMessagePathDropConfig(dropConfig);
-      },
+            return {
+              topic: item.topic,
+              preloadType,
+              samplingRequest: samplingAllowed ? item.sampling : undefined,
+              samplingAuthorized: samplingAllowed ? true : undefined,
+            };
+          });
 
-      getTopicSchema(topic: string) {
-        if (!isMounted()) {
-          return;
-        }
+          setLocalSubscriptions(localSubs);
+          setSubscriptions(panelId, subscribePayloads);
+        },
 
-        const ctx = getMessagePipelineContext();
-        const datatypes = ctx.playerState.activeData?.datatypes;
-        if (datatypes == undefined) {
-          return;
-        }
-        const schemaMap = getTopicToSchemaNameMap(ctx);
-        const schemaName = schemaMap[topic];
-        if (schemaName == undefined) {
-          return;
-        }
-        return datatypes.get(schemaName);
-      },
+        advertise: capabilities.includes(PLAYER_CAPABILITIES.advertise)
+          ? (topic: string, datatype: string, options) => {
+              if (!isCurrentGeneration()) {
+                return;
+              }
+              const payload: AdvertiseOptions = {
+                topic,
+                schemaName: datatype,
+                options,
+              };
+              advertisementsRef.current.set(topic, payload);
 
-      getSchema(schemaName: string) {
-        if (!isMounted()) {
-          return;
-        }
-        const ctx = getMessagePipelineContext();
-        const datatypes = ctx.playerState.activeData?.datatypes;
-        if (datatypes == undefined) {
-          return;
-        }
-        return datatypes.get(schemaName);
-      },
-    };
+              getMessagePipelineContext().setPublishers(
+                panelId,
+                Array.from(advertisementsRef.current.values()),
+              );
+            }
+          : undefined,
+
+        unadvertise: capabilities.includes(PLAYER_CAPABILITIES.advertise)
+          ? (topic: string) => {
+              if (!isCurrentGeneration()) {
+                return;
+              }
+              advertisementsRef.current.delete(topic);
+              getMessagePipelineContext().setPublishers(
+                panelId,
+                Array.from(advertisementsRef.current.values()),
+              );
+            }
+          : undefined,
+
+        publish: capabilities.includes(PLAYER_CAPABILITIES.advertise)
+          ? (topic, message) => {
+              if (!isCurrentGeneration()) {
+                return;
+              }
+              getMessagePipelineContext().publish({
+                topic,
+                msg: message as Record<string, unknown>,
+              });
+            }
+          : undefined,
+
+        callService: capabilities.includes(PLAYER_CAPABILITIES.callServices)
+          ? async (service, request): Promise<unknown> => {
+              if (!isCurrentGeneration()) {
+                throw new Error("Service call after panel was unmounted");
+              }
+              return await getMessagePipelineContext().callService(service, request);
+            }
+          : undefined,
+
+        unstable_fetchAsset: async (uri, options) => {
+          if (!isCurrentGeneration()) {
+            throw new Error("Asset fetch after panel was unmounted");
+          }
+          return await getMessagePipelineContext().fetchAsset(uri, options);
+        },
+
+        unsubscribeAll: () => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setLocalSubscriptions([]);
+          setSubscriptions(panelId, []);
+        },
+
+        subscribeAppSettings: (settings: string[]) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setSubscribedAppSettings(settings);
+        },
+
+        updatePanelSettingsEditor: (settings: SettingsTree) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          const actionHandler: typeof settings.actionHandler = (action) => {
+            settings.actionHandler(action);
+            extensionSettingsActionHandler(action);
+          };
+          updatePanelSettingsTree({ ...settings, actionHandler });
+        },
+
+        setDefaultPanelTitle: (title: string) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setDefaultPanelTitle(title);
+        },
+
+        unstable_setAlert: (alertId: string, alert: Immutable<PlayerAlert> | undefined) => {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          const tag = `panel-alert:${panelId}:${alertId}`;
+          if (alert == undefined) {
+            panelAlertIdsRef.current.delete(alertId);
+            clearAlert(tag);
+          } else {
+            panelAlertIdsRef.current.add(alertId);
+            setAlert(tag, alert);
+          }
+        },
+
+        /**
+         * EXPERIMENTAL: Subscribe to message ranges for efficient batch processing.
+         *
+         * This API is marked as "unstable" because it's still experimental and not fully functional.
+         * We're gradually testing and refining this feature to see how it performs in real-world scenarios.
+         *
+         * The API may change without notice as we gather feedback and improve the implementation.
+         * Use with caution in production environments.
+         *
+         * Current limitations:
+         * - Performance characteristics may vary
+         * - Error handling is still being refined
+         * - API surface may change based on testing feedback
+         */
+        unstable_subscribeMessageRange(args) {
+          if (!isCurrentGeneration()) {
+            return () => {};
+          }
+          return subscribeMessageRange(args);
+        },
+
+        async getMessageAtTime(topic: string, time: Time) {
+          if (!isCurrentGeneration()) {
+            return undefined;
+          }
+          return await getMessagePipelineContext().getMessageAtTime(topic, time);
+        },
+
+        unstable_setMessagePathDropConfig(dropConfig) {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          setMessagePathDropConfig(dropConfig);
+        },
+
+        getTopicSchema(topic: string) {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+
+          const ctx = getMessagePipelineContext();
+          const datatypes = ctx.playerState.activeData?.datatypes;
+          if (datatypes == undefined) {
+            return;
+          }
+          const schemaMap = getTopicToSchemaNameMap(ctx);
+          const schemaName = schemaMap[topic];
+          if (schemaName == undefined) {
+            return;
+          }
+          return datatypes.get(schemaName);
+        },
+
+        getSchema(schemaName: string) {
+          if (!isCurrentGeneration()) {
+            return;
+          }
+          const ctx = getMessagePipelineContext();
+          const datatypes = ctx.playerState.activeData?.datatypes;
+          if (datatypes == undefined) {
+            return;
+          }
+          return datatypes.get(schemaName);
+        },
+      };
+    },
     // Disable this rule because the metadata function. If used, it will break.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    initialState,
-    seekPlayback,
-    dataSourceProfile,
-    setSharedPanelState,
-    capabilities,
-    isMounted,
-    openSiblingPanel,
-    saveConfig,
-    extensionsSettings,
-    panelName,
-    getMessagePipelineContext,
-    setGlobalVariables,
-    clearHoverValue,
-    setHoverValue,
-    setSubscriptions,
-    panelId,
-    updatePanelSettingsTree,
-    setDefaultPanelTitle,
-    setMessagePathDropConfig,
-    subscribeMessageRange,
-    setAlert,
-    clearAlert,
-  ]);
+    [
+      initialState,
+      seekPlayback,
+      dataSourceProfile,
+      setSharedPanelState,
+      capabilities,
+      openSiblingPanel,
+      saveConfig,
+      extensionsSettings,
+      panelName,
+      getMessagePipelineContext,
+      setGlobalVariables,
+      clearHoverValue,
+      setHoverValue,
+      setSubscriptions,
+      panelId,
+      updatePanelSettingsTree,
+      setDefaultPanelTitle,
+      setMessagePathDropConfig,
+      subscribeMessageRange,
+      setAlert,
+      clearAlert,
+    ],
+  );
 
   const panelContainerRef = useRef<HTMLDivElement>(ReactNull);
 
   useValueChangedDebugLog(initPanel, "initPanel");
   useValueChangedDebugLog(panelId, "panelId");
-  useValueChangedDebugLog(partialExtensionContext, "partialExtensionContext");
+  useValueChangedDebugLog(createPartialExtensionContext, "createPartialExtensionContext");
 
   const configTooNew = useMemo(() => {
     const latestConfig = initialState.current;
@@ -866,11 +888,17 @@ function PanelExtensionAdapter(
 
     // Reset local state when the panel element is mounted or changes
     setRenderFn(undefined);
+    setLocalSubscriptions((old) => (old.length === 0 ? old : []));
     renderingRef.current = false;
     // The fresh render state builder re-delivers the current frame, so count it again.
     resetPanelFrameTelemetryState(frameTelemetryState);
     // Renders started before this point belong to the previous panel instance.
     renderGenerationRef.current++;
+    const generation = ++panelGenerationRef.current;
+    let isActive = true;
+    const isCurrentGeneration = () =>
+      isMounted() && isActive && panelGenerationRef.current === generation;
+    const advertisements = advertisementsRef.current;
     setSlowRender(false);
 
     setBuildRenderState(() => initRenderStateBuilder());
@@ -884,29 +912,40 @@ function PanelExtensionAdapter(
     log.info(`Init panel ${panelId}`);
     const onUnmount = initPanel({
       panelElement,
-      ...partialExtensionContext,
+      ...createPartialExtensionContext(isCurrentGeneration),
 
       // eslint-disable-next-line no-restricted-syntax
       set onRender(renderFunction: RenderFn | undefined) {
+        if (!isCurrentGeneration()) {
+          return;
+        }
         setRenderFn(() => renderFunction);
       },
     });
     isPanelInitializedRef.current = true;
 
     return () => {
-      if (onUnmount) {
-        onUnmount();
+      try {
+        if (onUnmount) {
+          onUnmount();
+        }
+      } finally {
+        // Invalidate this generation immediately after synchronous unmount so deferred cleanups
+        // (e.g. createSyncRoot's microtask root.unmount()) cannot mutate a newer instance's state.
+        isActive = false;
+        isPanelInitializedRef.current = false;
+        panelElement.remove();
+        advertisements.clear();
+        getMessagePipelineContext().setSubscriptions(panelId, []);
+        getMessagePipelineContext().setPublishers(panelId, []);
       }
-      isPanelInitializedRef.current = false;
-      panelElement.remove();
-      getMessagePipelineContext().setSubscriptions(panelId, []);
-      getMessagePipelineContext().setPublishers(panelId, []);
     };
   }, [
     initPanel,
     panelId,
-    partialExtensionContext,
+    createPartialExtensionContext,
     getMessagePipelineContext,
+    isMounted,
     configTooNew,
     playerIsInitializing,
     clearAlert,

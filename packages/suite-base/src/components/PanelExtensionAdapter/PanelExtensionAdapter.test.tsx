@@ -10,7 +10,7 @@
 /* eslint-disable jest/no-done-callback */
 
 import { render } from "@testing-library/react";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createStore } from "zustand";
 
 import { Condvar, signal } from "@lichtblick/den/async";
@@ -25,6 +25,7 @@ import {
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
+import { createSyncRoot } from "@lichtblick/suite-base/panels/createSyncRoot";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import { AdvertiseOptions } from "@lichtblick/suite-base/players/types";
 import * as PanelStateContextProvider from "@lichtblick/suite-base/providers/PanelStateContextProvider";
@@ -1557,6 +1558,259 @@ describe("PanelExtensionAdapter", () => {
 
       // THEN the previously set alert is cleared
       expect(clearAlert).toHaveBeenCalledWith(expect.stringMatching(/^panel-alert:.+:my-alert$/));
+    });
+  });
+
+  describe("stale panel instance lifecycle guards", () => {
+    const emptyConfig = {};
+    const noopSaveConfig = (): void => {};
+
+    it("should preserve active subscriptions when a stale panel instance calls unsubscribeAll during delayed unmount", async () => {
+      // GIVEN a panel whose unmount cleanup runs unsubscribeAll() asynchronously in a microtask
+      const mockSetSubscriptions = jest.fn();
+      const staleUnmountFinished = signal();
+      let initCount = 0;
+
+      const initPanel = jest.fn((context: PanelExtensionContext) => {
+        const instanceIndex = ++initCount;
+        context.subscribe([{ topic: "/status", preload: false }]);
+        return () => {
+          if (instanceIndex === 1) {
+            queueMicrotask(() => {
+              context.unsubscribeAll();
+              staleUnmountFinished.resolve();
+            });
+          }
+        };
+      });
+
+      const Wrapper = ({ profile }: { profile?: string }) => (
+        <ThemeProvider isDark>
+          <MockPanelContextProvider>
+            <PanelSetup fixture={{ profile, setSubscriptions: mockSetSubscriptions }}>
+              <PanelExtensionAdapter
+                config={emptyConfig}
+                saveConfig={noopSaveConfig}
+                initPanel={initPanel}
+              />
+            </PanelSetup>
+          </MockPanelContextProvider>
+        </ThemeProvider>
+      );
+
+      const handle = render(<Wrapper profile={undefined} />);
+      await act(async () => undefined);
+      expect(initPanel).toHaveBeenCalledTimes(1);
+
+      // WHEN the data source profile changes (e.g. live source connects), triggering re-init
+      // before the old instance's deferred microtask cleanup executes
+      handle.rerender(<Wrapper profile="ros2" />);
+      await act(async () => {
+        await staleUnmountFinished;
+      });
+
+      // THEN initPanel ran twice and the final subscription state belongs to the new instance
+      expect(initPanel).toHaveBeenCalledTimes(2);
+      expect(mockSetSubscriptions.mock.calls).toEqual([
+        [expect.any(String), [{ topic: "/status", preloadType: "partial" }]],
+        [expect.any(String), []],
+        [expect.any(String), [{ topic: "/status", preloadType: "partial" }]],
+      ]);
+    });
+
+    it("should preserve subscriptions across re-init with createSyncRoot deferred root unmount", async () => {
+      // GIVEN a panel rendered via createSyncRoot that subscribes in useEffect and calls
+      // unsubscribeAll() in its useEffect cleanup (same lifecycle pattern as Indicator)
+      const mockSetSubscriptions = jest.fn();
+
+      function SyncRootSubscribingPanel({ context }: { context: PanelExtensionContext }) {
+        useEffect(() => {
+          context.subscribe([{ topic: "/live/status", preload: false }]);
+          return () => {
+            context.unsubscribeAll();
+          };
+        }, [context]);
+        return <div data-testid="sync-root-panel" />;
+      }
+
+      const initPanel = jest.fn((context: PanelExtensionContext) => {
+        return createSyncRoot(<SyncRootSubscribingPanel context={context} />, context.panelElement);
+      });
+
+      const Wrapper = ({ profile }: { profile?: string }) => (
+        <ThemeProvider isDark>
+          <MockPanelContextProvider>
+            <PanelSetup fixture={{ profile, setSubscriptions: mockSetSubscriptions }}>
+              <PanelExtensionAdapter
+                config={emptyConfig}
+                saveConfig={noopSaveConfig}
+                initPanel={initPanel}
+              />
+            </PanelSetup>
+          </MockPanelContextProvider>
+        </ThemeProvider>
+      );
+
+      const handle = render(<Wrapper profile={undefined} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(initPanel).toHaveBeenCalledTimes(1);
+      expect(mockSetSubscriptions.mock.calls.at(-1)).toEqual([
+        expect.any(String),
+        [{ topic: "/live/status", preloadType: "partial" }],
+      ]);
+
+      // WHEN the panel re-initializes upon live source connection and microtasks flush
+      await act(async () => {
+        handle.rerender(<Wrapper profile="ros2" />);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // THEN the new instance's subscription remains active and was not wiped by the old root unmount
+      expect(initPanel).toHaveBeenCalledTimes(2);
+      expect(mockSetSubscriptions.mock.calls.at(-1)).toEqual([
+        expect.any(String),
+        [{ topic: "/live/status", preloadType: "partial" }],
+      ]);
+    });
+
+    it("should ignore stale subscribe, advertise, unadvertise, publish, and onRender calls after re-init", async () => {
+      // GIVEN a panel that re-initializes with advertise capability, capturing both contexts
+      const mockSetSubscriptions = jest.fn();
+      const mockSetPublishers = jest.fn();
+      const mockPublish = jest.fn();
+      const mockSetParameter = jest.fn();
+      const activeOnRender = jest.fn((_renderState: Immutable<RenderState>, done: () => void) => {
+        done();
+      });
+      const contexts: PanelExtensionContext[] = [];
+
+      const initPanel = jest.fn((context: PanelExtensionContext) => {
+        contexts.push(context);
+        if (contexts.length === 1) {
+          context.subscribe([{ topic: "/old", preload: false }]);
+          context.advertise?.("/old_pub", "std_msgs/String");
+        } else {
+          context.watch("variables");
+          context.subscribe([{ topic: "/new", preload: false }]);
+          context.advertise?.("/new_pub", "std_msgs/String");
+          context.onRender = activeOnRender;
+        }
+      });
+
+      const capabilities = [PLAYER_CAPABILITIES.advertise];
+      const Wrapper = ({ profile }: { profile?: string }) => (
+        <ThemeProvider isDark>
+          <MockPanelContextProvider>
+            <PanelSetup
+              fixture={{
+                capabilities,
+                profile,
+                setSubscriptions: mockSetSubscriptions,
+                setPublishers: mockSetPublishers,
+                publish: mockPublish,
+                setParameter: mockSetParameter,
+              }}
+            >
+              <PanelExtensionAdapter
+                config={emptyConfig}
+                saveConfig={noopSaveConfig}
+                initPanel={initPanel}
+              />
+            </PanelSetup>
+          </MockPanelContextProvider>
+        </ThemeProvider>
+      );
+
+      const handle = render(<Wrapper profile="ros1" />);
+      await act(async () => undefined);
+      handle.rerender(<Wrapper profile="ros2" />);
+      await act(async () => undefined);
+
+      expect(contexts).toHaveLength(2);
+      const [staleContext, activeContext] = contexts;
+
+      // Clear recorded calls after the active instance has initialized
+      mockSetSubscriptions.mockClear();
+      mockSetPublishers.mockClear();
+      mockPublish.mockClear();
+      mockSetParameter.mockClear();
+      activeOnRender.mockClear();
+
+      // WHEN the stale instance attempts mutations after being superseded
+      act(() => {
+        staleContext!.unsubscribeAll();
+        staleContext!.subscribe([{ topic: "/stale", preload: false }]);
+        staleContext!.advertise?.("/stale_pub", "std_msgs/String");
+        staleContext!.unadvertise?.("/new_pub");
+        staleContext!.publish?.("/stale_pub", { data: "stale" });
+        staleContext!.setParameter("stale_param", 123);
+        staleContext!.onRender = undefined;
+      });
+
+      // THEN none of the stale calls take effect
+      expect(mockSetSubscriptions).not.toHaveBeenCalled();
+      expect(mockSetPublishers).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+      expect(mockSetParameter).not.toHaveBeenCalled();
+
+      // AND the active instance's onRender handler is still intact and receives updates
+      act(() => {
+        activeContext!.setVariable("trigger", "ok");
+      });
+      await act(async () => undefined);
+      expect(activeOnRender).toHaveBeenCalled();
+    });
+
+    it("should still allow the active instance to unsubscribe and clean up on adapter unmount", async () => {
+      // GIVEN a panel that re-initialized once, with the active instance subscribed to /active
+      const mockSetSubscriptions = jest.fn();
+      const contexts: PanelExtensionContext[] = [];
+
+      const initPanel = jest.fn((context: PanelExtensionContext) => {
+        contexts.push(context);
+        context.subscribe([{ topic: "/active", preload: false }]);
+      });
+
+      const Wrapper = ({ profile }: { profile?: string }) => (
+        <ThemeProvider isDark>
+          <MockPanelContextProvider>
+            <PanelSetup fixture={{ profile, setSubscriptions: mockSetSubscriptions }}>
+              <PanelExtensionAdapter
+                config={emptyConfig}
+                saveConfig={noopSaveConfig}
+                initPanel={initPanel}
+              />
+            </PanelSetup>
+          </MockPanelContextProvider>
+        </ThemeProvider>
+      );
+
+      const handle = render(<Wrapper profile="ros1" />);
+      await act(async () => undefined);
+      handle.rerender(<Wrapper profile="ros2" />);
+      await act(async () => undefined);
+
+      const activeContext = contexts[1]!;
+      mockSetSubscriptions.mockClear();
+
+      // WHEN the active instance calls unsubscribeAll(), re-subscribes, and the adapter unmounts
+      act(() => {
+        activeContext.unsubscribeAll();
+        activeContext.subscribe([{ topic: "/active2", preload: false }]);
+      });
+      handle.unmount();
+
+      // THEN both the active unsubscribeAll() and final adapter unmount clear subscriptions
+      expect(mockSetSubscriptions.mock.calls).toEqual([
+        [expect.any(String), []],
+        [expect.any(String), [{ topic: "/active2", preloadType: "partial" }]],
+        [expect.any(String), []],
+      ]);
     });
   });
 });
