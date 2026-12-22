@@ -204,7 +204,7 @@
     "webpack": "5.108.3",
     "webpack-cli": "7.1.0",
     "webpack-dev-server": "5.2.6",
-    "webpack-hot-middleware": "2.26.0"
+    "webpack-hot-middleware": "2.26.1"
   },
   "dependencies": {
     "@lichtblick/hooks": "workspace:*",

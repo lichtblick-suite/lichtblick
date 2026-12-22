@@ -15527,7 +15527,7 @@ __metadata:
     webpack: "npm:5.108.3"
     webpack-cli: "npm:7.1.0"
     webpack-dev-server: "npm:5.2.6"
-    webpack-hot-middleware: "npm:2.26.0"
+    webpack-hot-middleware: "npm:2.26.1"
   languageName: unknown
   linkType: soft
 
@@ -22020,18 +22020,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"webpack-hot-middleware@npm:2.26.0":
-  version: 2.26.0
-  resolution: "webpack-hot-middleware@npm:2.26.0"
-  dependencies:
-    ansi-html-community: "npm:0.0.8"
-    html-entities: "npm:^2.1.0"
-    strip-ansi: "npm:^6.0.0"
-  checksum: 10/b512afb7f3d7185fc88abe906fedd510505e2e221a260fccd7f896fb68a53038db454c540fecce1f2d9069064cf85483ced085b81067b8e61a73a59bba29dbc5
-  languageName: node
-  linkType: hard
-
-"webpack-hot-middleware@npm:^2.25.1":
+"webpack-hot-middleware@npm:2.26.1, webpack-hot-middleware@npm:^2.25.1":
   version: 2.26.1
   resolution: "webpack-hot-middleware@npm:2.26.1"
   dependencies:
