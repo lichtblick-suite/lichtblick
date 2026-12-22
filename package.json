@@ -126,10 +126,8 @@
     "webpack": "5.108.3",
     "browserslist": "4.28.9",
     "fast-uri": "3.1.7",
-    "plist@3.1.0": "patch:plist@npm%3A3.1.0#./patches/plist-npm-3.1.0-66799cb2cb.patch",
-    "plist@^3.0.4": "patch:plist@npm%3A3.1.0#./patches/plist-npm-3.1.0-66799cb2cb.patch",
-    "plist@^3.0.5": "patch:plist@npm%3A3.1.0#./patches/plist-npm-3.1.0-66799cb2cb.patch",
-    "plist@^3.1.0": "patch:plist@npm%3A3.1.0#./patches/plist-npm-3.1.0-66799cb2cb.patch",
+    "plist": "5.2.2",
+    "parse5": "8.1.1",
     "node-gyp@npm:latest": "patch:node-gyp@npm%3A13.0.1#./patches/node-gyp-tar8.patch",
     "node-gyp@npm:^12.2.0": "patch:node-gyp@npm%3A12.4.0#./patches/node-gyp-tar8.patch"
   },
