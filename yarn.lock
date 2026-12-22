@@ -3744,7 +3744,7 @@ __metadata:
     leaflet: "npm:1.9.4"
     leaflet-ellipse: "npm:0.9.1"
     lodash-es: "npm:4.18.1"
-    mathjs: "npm:15.2.0"
+    mathjs: "npm:15.3.0"
     memoize-weak: "npm:1.0.2"
     meshoptimizer: "npm:1.3.0"
     moize: "npm:6.1.7"
@@ -8732,7 +8732,7 @@ __metadata:
     clean-webpack-plugin: "npm:4.0.0"
     electron: "npm:45.7.0"
     html-webpack-plugin: "npm:5.6.8"
-    mathjs: "npm:15.2.0"
+    mathjs: "npm:15.3.0"
     react: "npm:18.3.1"
     react-dom: "npm:18.3.1"
     react-mosaic-component: "npm:6.2.0"
@@ -9650,10 +9650,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"complex.js@npm:^2.2.5":
-  version: 2.4.3
-  resolution: "complex.js@npm:2.4.3"
-  checksum: 10/904a2b4a09a4cfd94d8636ceb95e15cc077dcdedd07c54e233308210fb38897338dde4e7113811e89c1cfe4c6e3ebcf11735ad5c901e27c6d7e3c132a3078e3c
+"complex.js@npm:2.4.2":
+  version: 2.4.2
+  resolution: "complex.js@npm:2.4.2"
+  checksum: 10/089257e0f09b3c9f52b4f7e009abb762a924d820fe01002da61bf9a3cee28c364a77de4d26ba8623c4fac017feb6856797da0713f8c165f795914be0c9e0b127
   languageName: node
   linkType: hard
 
@@ -10292,7 +10292,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"decimal.js@npm:^10.4.3, decimal.js@npm:^10.5.0":
+"decimal.js@npm:^10.5.0, decimal.js@npm:^10.6.0":
   version: 10.6.0
   resolution: "decimal.js@npm:10.6.0"
   checksum: 10/c0d45842d47c311d11b38ce7ccc911121953d4df3ebb1465d92b31970eb4f6738a065426a06094af59bee4b0d64e42e7c8984abd57b6767c64ea90cf90bb4a69
@@ -12587,10 +12587,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fraction.js@npm:^5.2.1":
-  version: 5.3.4
-  resolution: "fraction.js@npm:5.3.4"
-  checksum: 10/ef2c4bc81b2484065f8f7e4c2498f3fdfe6d233b8e7c7f75e3683ed10698536129b2c2dbd6c3f788ca4a020ec07116dd909a91036a364c98dc802b5003bfc613
+"fraction.js@npm:5.2.1":
+  version: 5.2.1
+  resolution: "fraction.js@npm:5.2.1"
+  checksum: 10/ea6789794274817610b6b8ae5713d1e81a04903e19b1c6d57c958fb15abb4ea7187a630011ceae5f474ed9871268bbc80abbbbfa3cc7d66bc9c5e60835aa1f27
   languageName: node
   linkType: hard
 
@@ -15711,22 +15711,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mathjs@npm:15.2.0":
-  version: 15.2.0
-  resolution: "mathjs@npm:15.2.0"
+"mathjs@npm:15.3.0":
+  version: 15.3.0
+  resolution: "mathjs@npm:15.3.0"
   dependencies:
     "@babel/runtime": "npm:^7.26.10"
-    complex.js: "npm:^2.2.5"
-    decimal.js: "npm:^10.4.3"
+    complex.js: "npm:2.4.2"
+    decimal.js: "npm:^10.6.0"
     escape-latex: "npm:^1.2.0"
-    fraction.js: "npm:^5.2.1"
+    fraction.js: "npm:5.2.1"
     javascript-natural-sort: "npm:^0.7.1"
     seedrandom: "npm:^3.0.5"
     tiny-emitter: "npm:^2.1.0"
-    typed-function: "npm:^4.2.1"
+    typed-function: "npm:4.2.1"
   bin:
     mathjs: bin/cli.js
-  checksum: 10/2a6ab1326a38e2048939a515ab797319685cd127354854235bdf4095d0fdcf292f31e794a064dc31121f027b670fb3248783ac5cda117fbd68f168115b50b50f
+  checksum: 10/1d9702ffece0d58f1b1282cc27f1aa78ccff9c5c51b803e809ac88e09c29e2875a105eee79bb1ef84befe17eaee4fc1ef3c4d68e0290f061aa6fd0f5bc404348
   languageName: node
   linkType: hard
 
@@ -21171,10 +21171,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"typed-function@npm:^4.2.1":
-  version: 4.2.2
-  resolution: "typed-function@npm:4.2.2"
-  checksum: 10/6d0eb312d2fa2c4b9af7a6cba5f3e9123e1e7c0b2521a7cd30a1140f862ffb94ad44353b2798a8c160fb40a9b341f7870d3c05589a7b54472514ff6f1b12e6ac
+"typed-function@npm:4.2.1":
+  version: 4.2.1
+  resolution: "typed-function@npm:4.2.1"
+  checksum: 10/2218d6e4a56c414c2d9c1e3cf2f0d26d6a8848d3e875cbd0eec5a791c25c4ee182cb488a6077b45b110334de7bd7f44fb049feac9e5216bef3172c22acbbf501
   languageName: node
   linkType: hard
 
