@@ -66,6 +66,9 @@ export const threeDee = {
   meshUpAxis: "Mesh up axis",
   meshUpAxisHelp:
     "The direction to use as “up” when loading meshes without orientation info (STL and OBJ)",
+  gltfUpAxis: "glTF / GLB up axis",
+  gltfUpAxisHelp:
+    "Use Z-up for meshes already aligned with ROS. Choose Y-up to rotate standard glTF and GLB meshes 90° around the X axis.",
   renderStats: "Render stats",
   scene: "Scene",
   takeEffectAfterReboot: "This setting requires a restart to take effect",

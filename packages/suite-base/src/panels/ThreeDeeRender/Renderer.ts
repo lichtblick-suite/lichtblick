@@ -328,6 +328,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.modelCache = new ModelCache({
       ignoreColladaUpAxis: config.scene.ignoreColladaUpAxis ?? false,
       meshUpAxis: config.scene.meshUpAxis ?? DEFAULT_MESH_UP_AXIS,
+      gltfUpAxis: config.scene.gltfUpAxis ?? DEFAULT_MESH_UP_AXIS,
       edgeMaterial: this.outlineMaterial,
       fetchAsset: this.#fetchAsset,
     });
