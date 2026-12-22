@@ -32,6 +32,9 @@ type Props = {
 };
 
 const useStyles = makeStyles()((theme) => ({
+  description: {
+    padding: theme.spacing(2, 2, 0),
+  },
   root: {
     backgroundColor: theme.palette.background.paper,
     width: "100%",
@@ -89,7 +92,7 @@ export const EmptyPanelLayout = ({ tabId }: Props): React.JSX.Element => {
     >
       <div className={classes.root}>
         <Stack paddingBottom={2}>
-          <Typography variant="body2" paddingX={2} paddingTop={2}>
+          <Typography variant="body2" className={classes.description}>
             {t("selectPanelToAddToLayout")}{" "}
           </Typography>
           <PanelCatalog mode="grid" onPanelSelect={onPanelSelect} />

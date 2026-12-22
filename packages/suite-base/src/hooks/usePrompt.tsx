@@ -98,7 +98,7 @@ function ModalPrompt({
     >
       <form onSubmit={onSubmitAction}>
         <Stack paddingX={3} paddingTop={2}>
-          <Typography variant="h4" fontWeight={600} gutterBottom>
+          <Typography variant="h4" style={{ fontWeight: 600 }} gutterBottom>
             {title}
           </Typography>
           {subText && (

@@ -81,7 +81,7 @@ function TopicRow({ topic }: { topic: Topic }): React.JSX.Element {
           getText={() => topic.name}
         />
         {topic.aliasedFromName && (
-          <Typography variant="subtitle2" fontSize="0.5rem">
+          <Typography variant="subtitle2" style={{ fontSize: "0.5rem" }}>
             from {topic.aliasedFromName}
           </Typography>
         )}
