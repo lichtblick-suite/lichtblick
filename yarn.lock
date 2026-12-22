@@ -3726,7 +3726,7 @@ __metadata:
     cytoscape: "npm:3.35.0"
     cytoscape-dagre: "npm:4.1.0"
     dompurify: "npm:3.5.1"
-    dotenv: "npm:17.2.2"
+    dotenv: "npm:18.0.10"
     esbuild-loader: "npm:4.3.0"
     eventemitter3: "npm:5.0.4"
     fake-indexeddb: "npm:4.0.2"
@@ -3839,7 +3839,7 @@ __metadata:
     async-mutex: "npm:0.5.0"
     builder-util: "npm:*"
     clean-webpack-plugin: "npm:4.0.0"
-    dotenv: "npm:17.2.2"
+    dotenv: "npm:18.0.10"
     electron: "npm:45.6.1"
     electron-builder: "npm:26.18.0"
     electron-devtools-installer: "npm:4.0.0"
@@ -10993,10 +10993,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dotenv@npm:17.2.2":
-  version: 17.2.2
-  resolution: "dotenv@npm:17.2.2"
-  checksum: 10/258210c403a426e887f0fb63d1cddb2e7dcc028974a38a4a440411b651b9c588ee4e8605e252d87d15489b3e311d7ba56d588d6cfda1b11bfbf494dd7b3ef2a3
+"dotenv@npm:18.0.10":
+  version: 18.0.10
+  resolution: "dotenv@npm:18.0.10"
+  bin:
+    dotenv: dist/cli.cjs
+  checksum: 10/8db13d5c35b3d0635aa461f88029371d9b0d5adebe5d77abc4f81a87a1c1c69cd589dfd16eaac5cea3f868cff93cdef290f936acdacaab6151b307ca73f73633
   languageName: node
   linkType: hard
 
