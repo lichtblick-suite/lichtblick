@@ -471,7 +471,8 @@ Use the default agent for implementation work; it loads the right skills for the
 The SDD workflow skills follow Specify → Setup → Plan → Tasks → Implement with a human checkpoint
 before editing, and `/lb-open-pr` detects fork vs direct clone to set the PR `head` correctly.
 
-When you change code that a skill describes, update the skill in the same PR. See
+When you change code that a skill describes, update the skill in the same PR and run
+`yarn lint:ai-docs`. See
 [docs/ai-agents/README.md](docs/ai-agents/README.md) for the full catalog and how to add skills or
 agents.
 

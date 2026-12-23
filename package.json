@@ -44,6 +44,7 @@
     "lint:ci:report": "yarn lint:ci -f json -o eslint-report.json --quiet",
     "lint:unused-exports": "ts-node ./ci/lint-unused-exports.ts",
     "lint:dependencies": "ts-node ./ci/lint-dependencies.ts .",
+    "lint:ai-docs": "ts-node ./ci/lint-ai-docs.ts",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:debug": "cross-env NODE_OPTIONS='--inspect-brk' jest",

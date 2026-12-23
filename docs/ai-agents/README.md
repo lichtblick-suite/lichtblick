@@ -98,6 +98,9 @@ Configured in `.mcp.json` (repo root, read by VS Code, Claude Code, Cursor and o
 - **Agent**: only when a role needs different tools or a different output contract. Restrict
   `tools`; add the `read-only-guard` hook for analysis-only agents.
 - **Keep skills true**: when you change code a skill describes, update the skill in the same PR.
+- **Check**: `yarn lint:ai-docs` (`ci/lint-ai-docs.ts`) fails on missing paths, broken relative
+  links, invalid skill/agent frontmatter, workflow skills without `disable-model-invocation`, and
+  skills or agents missing from this catalog or unknown in the `AGENTS.md` subsystem map.
 
 ```markdown
 ---

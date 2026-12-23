@@ -156,4 +156,5 @@ Full standards: [CONTRIBUTING.md](CONTRIBUTING.md). The ones agents most often g
 - Do not edit generated outputs unless asked: `coverage/`, `storybook-static/`, `dist/`,
   `.webpack/`, `test-results/`, `e2e/reports/`, `e2e/tests/reports/`, `e2e/tmp/`.
 - Keep dependency patch changes in `patches/` and the related dependency metadata.
-- When you change code that a skill describes, update the skill in the same PR.
+- When you change code that a skill describes, update the skill in the same PR, and run
+  `yarn lint:ai-docs` after editing AI docs (checks paths, links, frontmatter and the catalog).
