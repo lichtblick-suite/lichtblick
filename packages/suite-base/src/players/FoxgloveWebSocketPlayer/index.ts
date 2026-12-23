@@ -776,6 +776,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
           const resolvedService: ResolvedService = {
             service,
+            parsedRequest,
             parsedResponse,
             requestMessageWriter,
           };
@@ -1387,7 +1388,8 @@ export default class FoxgloveWebSocketPlayer implements Player {
     for (const { parsedChannel } of this.#channelsById.values()) {
       addReferencedNames(parsedChannel.datatypes);
     }
-    for (const { parsedResponse } of this.#servicesByName.values()) {
+    for (const { parsedRequest, parsedResponse } of this.#servicesByName.values()) {
+      addReferencedNames(parsedRequest.datatypes);
       addReferencedNames(parsedResponse.datatypes);
     }
     let updatedDatatypes: MessageDefinitionMap | undefined = undefined;

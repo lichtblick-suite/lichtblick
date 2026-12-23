@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import { Channel, ServerCapability, ServerInfo } from "@foxglove/ws-protocol";
+import { Channel, ServerCapability, ServerInfo, Service } from "@foxglove/ws-protocol";
 
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
@@ -216,6 +216,49 @@ describe("FoxgloveWebSocketPlayer", () => {
           message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
         }),
       );
+    });
+
+    it("should keep a carried-over datatype that is still used by a service request when its channel is withdrawn", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const channel = buildJsonChannel({
+        schemaName: BasicBuilder.string(),
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: channel.encoding,
+          schemaName: channel.schemaName,
+          schemaEncoding: "jsonschema",
+          schema: channel.schema,
+        },
+        response: {
+          encoding: "json",
+          schemaName: BasicBuilder.string(),
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertiseServices", [service]);
+
+      // When
+      emitClientEvent("unadvertise", [channel.id]);
+      await flushPromises();
+
+      // Then
+      expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
     });
 
     it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
