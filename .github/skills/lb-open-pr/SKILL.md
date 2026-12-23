@@ -1,6 +1,8 @@
 ---
-name: 'Open Pull Request'
-description: 'Prepare and open a pull request with complete scope, testing evidence, and risk notes. Uses the GitHub MCP server for PR creation.'
+name: lb-open-pr
+description: "Prepare and open a pull request with the repo template, testing and performance evidence, and risk notes (fork-aware). Use when changes are ready for review."
+argument-hint: "[target branch] [issue number]"
+disable-model-invocation: true
 ---
 
 Use this workflow when changes are ready for review.

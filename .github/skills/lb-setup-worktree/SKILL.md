@@ -1,6 +1,8 @@
 ---
-name: 'Setup Worktree'
-description: 'Create a Git worktree for parallel development following the Lichtblick naming convention and install dependencies.'
+name: lb-setup-worktree
+description: "Create a Git worktree for parallel development following the Lichtblick naming convention and install dependencies. Use when starting an independent task alongside current work."
+argument-hint: "[branch name]"
+disable-model-invocation: true
 ---
 
 Use this workflow to set up a new worktree so you can work on a task in parallel without touching the current branch.
@@ -18,7 +20,7 @@ Ask the user for the following before proceeding:
 
 Branch names are **CI-enforced**. Construct the full branch name as `{type}/{short-name}`, e.g. `feature/improve-plot-rendering`.
 
-See [CONTRIBUTING.md — Branching Strategy](../../CONTRIBUTING.md#branching-strategy---git-flow) for the full rules.
+See [CONTRIBUTING.md — Branching Strategy](../../../CONTRIBUTING.md#branching-strategy---git-flow) for the full rules.
 
 ## Detect contributor type
 

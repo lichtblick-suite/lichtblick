@@ -462,20 +462,20 @@ The project uses **GitHub Copilot agent mode** (VS Code 1.99+) with project-spec
 
 For the full agent catalog see [docs/ai-agents/README.md](docs/ai-agents/README.md).
 
-### SDD Workflow Prompts
+### SDD Workflow Skills
 
-Reusable prompts in `.github/prompts/` implement a Specify → Setup → Plan → Tasks → Implement cycle:
+Workflow skills in `.github/skills/lb-*/` (invoked as slash commands, e.g. `/lb-bug-fix 123`) implement a Specify → Setup → Plan → Tasks → Implement cycle:
 
-| Prompt                         | Purpose                                                   |
+| Skill                          | Purpose                                                   |
 | ------------------------------ | --------------------------------------------------------- |
-| `lb-feature-develop.prompt.md` | Feature development end-to-end                            |
-| `lb-bug-fix.prompt.md`         | Root-cause-driven bug fixes                               |
-| `lb-upstream-sync.prompt.md`   | Upstream merge with risk analysis                         |
-| `lb-feature-adopt.prompt.md`   | Adopt a specific upstream feature                         |
-| `lb-open-pr.prompt.md`         | Create a well-structured PR via `github` MCP (fork-aware) |
-| `lb-review-pr.prompt.md`       | Structured review integrating CodeRabbit                  |
+| `/lb-feature-develop`          | Feature development end-to-end                            |
+| `/lb-bug-fix`                  | Root-cause-driven bug fixes                               |
+| `/lb-upstream-sync`            | Upstream merge with risk analysis                         |
+| `/lb-feature-adopt`            | Adopt a specific upstream feature                         |
+| `/lb-open-pr`                  | Create a well-structured PR via `github` MCP (fork-aware) |
+| `/lb-review-pr`                | Structured review integrating CodeRabbit                  |
 
-> **Fork-aware PR creation:** The `open-pr` and SDD prompts auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` parameter (`owner:branch` for forks, `branch` for direct) is set automatically when calling `github/create_pull_request`.
+> **Fork-aware PR creation:** The `/lb-open-pr` and SDD skills auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` parameter (`owner:branch` for forks, `branch` for direct) is set automatically when calling `github/create_pull_request`.
 
 ### MCP Servers
 

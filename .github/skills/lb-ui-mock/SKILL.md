@@ -1,6 +1,8 @@
 ---
-name: 'Storybook UI Mock'
-description: 'Create an interactive Storybook UI mock/prototype and visually preview it in light and dark themes.'
+name: lb-ui-mock
+description: "Create an interactive Storybook UI mock/prototype and preview it in light and dark themes. Use when asked to mock up or prototype a UI component, dialog or layout."
+argument-hint: "[component or UI idea]"
+disable-model-invocation: true
 ---
 
 Use this workflow to prototype a UI component, dialog, toolbar element, or layout variant in Storybook before wiring it to production state.

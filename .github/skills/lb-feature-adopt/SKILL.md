@@ -1,6 +1,8 @@
 ---
-name: 'SDD Upstream Feature Adoption'
-description: 'Evaluate and adopt a specific upstream feature using a structured compatibility and risk assessment.'
+name: lb-feature-adopt
+description: "Evaluate and adopt a specific upstream feature with a compatibility and risk decision matrix. Use when porting one upstream feature into a downstream branch."
+argument-hint: "[upstream PR, commit or feature]"
+disable-model-invocation: true
 ---
 
 Use this workflow when adopting a specific upstream feature into a downstream branch.

@@ -7,8 +7,7 @@ This document describes the AI agent architecture used in the Lichtblick monorep
 ```
 .github/
 ├── agents/          # Domain-specific agent definitions (.agent.md)
-├── skills/          # Deep-dive knowledge modules (SKILL.md)
-├── prompts/         # Reusable workflow prompts (.prompt.md)
+├── skills/          # Knowledge modules and lb-* workflow skills (SKILL.md)
 └── instructions/    # Auto-applied coding conventions (.instructions.md)
 ```
 
@@ -182,19 +181,21 @@ Located in `.github/instructions/`. Each file uses YAML frontmatter with an `app
 
 ---
 
-## Prompts (7)
+## Workflow Skills (9)
 
-Located in `.github/prompts/`. Prompt files provide reusable workflows for multi-step development and review tasks.
+Located in `.github/skills/lb-*/`. Workflow skills are invoked as slash commands (e.g. `/lb-bug-fix 123`) and set `disable-model-invocation: true`, so they only run when a user asks for them. They replace the former `.github/prompts/*.prompt.md` files, which only run in VS Code's deprecated Local harness.
 
-| Prompt                         | Purpose                                                                                                                                                                   |
+| Skill                          | Purpose                                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lb-feature-develop.prompt.md` | Structured feature workflow: Specify -> Plan -> Tasks -> Implement -> Verify.                                                                                             |
-| `lb-bug-fix.prompt.md`         | Structured bug-fix workflow: Reproduce -> Diagnose -> Plan -> Implement -> Verify.                                                                                        |
-| `lb-upstream-sync.prompt.md`   | Evaluate and execute upstream synchronization with compatibility/risk analysis.                                                                                           |
-| `lb-feature-adopt.prompt.md`   | Evaluate and adopt a specific upstream feature with an explicit decision matrix.                                                                                          |
-| `lb-open-pr.prompt.md`         | Create a complete PR description with testing evidence and risk notes. Uses `github` MCP server.                                                                          |
-| `lb-review-pr.prompt.md`       | Two-phase PR review: structured analysis integrating CodeRabbit, then implement CodeRabbit AI agent prompt suggestions.                                                   |
-| `lb-release.prompt.md`         | Guided runbook to cut a release (major/minor/hotfix) or manual RC/pre-release, and verify the automated publish pipeline (release.yml/post-release.yml/release-sync.yml). |
+| `/lb-feature-develop`          | Structured feature workflow: Specify -> Plan -> Tasks -> Implement -> Verify.                                                                                             |
+| `/lb-bug-fix`                  | Structured bug-fix workflow: Reproduce -> Diagnose -> Plan -> Implement -> Verify.                                                                                        |
+| `/lb-upstream-sync`            | Evaluate and execute upstream synchronization with compatibility/risk analysis.                                                                                           |
+| `/lb-feature-adopt`            | Evaluate and adopt a specific upstream feature with an explicit decision matrix.                                                                                          |
+| `/lb-open-pr`                  | Create a complete PR description with testing evidence and risk notes. Uses `github` MCP server.                                                                          |
+| `/lb-review-pr`                | Two-phase PR review: structured analysis integrating CodeRabbit, then implement CodeRabbit AI agent prompt suggestions.                                                   |
+| `/lb-release`                  | Guided runbook to cut a release (major/minor/hotfix) or manual RC/pre-release, and verify the automated publish pipeline (release.yml/post-release.yml/release-sync.yml). |
+| `/lb-setup-worktree`           | Create a Git worktree for parallel work and install dependencies. |
+| `/lb-ui-mock`                  | Interactive Storybook UI mock, previewed in light and dark themes. |
 
 ---
 
@@ -273,14 +274,16 @@ applyTo: "**/*.ts,**/*.tsx"
 - Rule 2
 ```
 
-### New Prompt
+### New Workflow Skill
 
-Create `.github/prompts/<name>.prompt.md`:
+Create `.github/skills/lb-<name>/SKILL.md`:
 
 ```markdown
 ---
-name: "Prompt Name"
-description: "What this prompt does and when to use it."
+name: lb-<name>
+description: "What this workflow does and when to use it."
+argument-hint: "[input]"
+disable-model-invocation: true
 ---
 
 ## Inputs

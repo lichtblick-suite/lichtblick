@@ -1,6 +1,8 @@
 ---
-name: 'SDD Upstream Sync'
-description: 'Evaluate and execute an upstream sync through Specify -> Plan -> Tasks -> Implement with explicit risk controls.'
+name: lb-upstream-sync
+description: "Evaluate and execute an upstream sync (Specify -> Plan -> Tasks -> Implement) with explicit risk controls. Use when synchronizing a downstream fork with upstream changes."
+argument-hint: "[upstream ref or range]"
+disable-model-invocation: true
 ---
 
 Use this workflow when synchronizing a downstream fork with upstream changes.

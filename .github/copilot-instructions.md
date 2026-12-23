@@ -142,20 +142,20 @@ Configured in `.mcp.json` (repo root). Recognized by VS Code Copilot, Claude Cod
 
 ---
 
-## Available Prompts
+## Workflow Skills
 
-Reusable workflow prompts live in `.github/prompts/`.
+Reusable workflows are skills in `.github/skills/lb-*/`, invoked as slash commands (e.g. `/lb-bug-fix 123`).
 
-| Prompt | Purpose |
+| Skill | Purpose |
 | --- | --- |
-| `lb-feature-develop.prompt.md` | Specify -> Plan -> Tasks -> Implement workflow for feature work |
-| `lb-bug-fix.prompt.md` | Reproduce -> Diagnose -> Plan -> Implement workflow for bug fixes |
-| `lb-upstream-sync.prompt.md` | Structured upstream sync analysis and execution workflow |
-| `lb-feature-adopt.prompt.md` | Evaluate and adopt a specific upstream feature safely |
-| `lb-open-pr.prompt.md` | Build a complete PR title/body with validation evidence |
-| `lb-review-pr.prompt.md` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
-| `lb-release.prompt.md` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
-| `lb-ui-mock.prompt.md` | Create an interactive Storybook UI mock/prototype and visually preview it in light and dark themes |
+| `/lb-feature-develop` | Specify -> Plan -> Tasks -> Implement workflow for feature work |
+| `/lb-bug-fix` | Reproduce -> Diagnose -> Plan -> Implement workflow for bug fixes |
+| `/lb-upstream-sync` | Structured upstream sync analysis and execution workflow |
+| `/lb-feature-adopt` | Evaluate and adopt a specific upstream feature safely |
+| `/lb-open-pr` | Build a complete PR title/body with validation evidence |
+| `/lb-review-pr` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
+| `/lb-release` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
+| `/lb-ui-mock` | Create an interactive Storybook UI mock/prototype and visually preview it in light and dark themes |
 
 ---
 

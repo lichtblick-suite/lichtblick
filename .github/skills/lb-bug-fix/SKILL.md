@@ -1,6 +1,8 @@
 ---
-name: 'SDD Bug Fix'
-description: 'Run a structured bug-fix workflow: Reproduce -> Diagnose -> Plan -> Implement -> Verify.'
+name: lb-bug-fix
+description: "Structured bug-fix workflow (Reproduce -> Diagnose -> Plan -> Implement -> Verify) with a failing regression test before the fix. Use for bug reports and regressions."
+argument-hint: "[issue number or URL]"
+disable-model-invocation: true
 ---
 
 Use this workflow for bug reports and regressions.
@@ -32,7 +34,7 @@ Determine the contributor's git context:
    ```sh
    git fetch upstream && git rebase upstream/develop
    ```
-4. **Optional — parallel work:** If this fix runs alongside other independent SDD tasks, set it up in a dedicated git worktree first (see [lb-setup-worktree.prompt.md](./lb-setup-worktree.prompt.md)) and run the rest of this workflow inside that worktree. This keeps each task on its own branch and checkout.
+4. **Optional — parallel work:** If this fix runs alongside other independent SDD tasks, set it up in a dedicated git worktree first (see [`/lb-setup-worktree`](../lb-setup-worktree/SKILL.md)) and run the rest of this workflow inside that worktree. This keeps each task on its own branch and checkout.
 
 ## Phase 3: Diagnose
 

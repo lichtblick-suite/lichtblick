@@ -1,6 +1,8 @@
 ---
-name: 'Review Pull Request'
-description: 'Two-phase PR review: (1) structured analysis integrating CodeRabbit findings; (2) implement corrections from CodeRabbit AI agent prompt.'
+name: lb-review-pr
+description: "Two-phase PR review: (1) structured analysis on top of CodeRabbit findings; (2) implement CodeRabbit's AI-agent prompt. Use when reviewing a pull request or applying CodeRabbit suggestions."
+argument-hint: "[PR number or URL] [review|implement]"
+disable-model-invocation: true
 ---
 
 Use this workflow to review a pull request before merge.

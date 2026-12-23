@@ -1,6 +1,8 @@
 ---
-name: 'Release Lichtblick'
-description: 'Guided runbook to cut a new Lichtblick release (major/minor/hotfix) or a manual pre-release/RC, and verify the automated build/publish pipeline afterward.'
+name: lb-release
+description: "Guided runbook to cut a Lichtblick release (major/minor/hotfix) or a manual pre-release/RC, and verify the automated build/publish pipeline. Use when cutting or verifying a release."
+argument-hint: "[major|minor|hotfix|rc]"
+disable-model-invocation: true
 ---
 
 Use this workflow when cutting a new stable release, a hotfix, or a manual RC/pre-release build.
@@ -29,7 +31,7 @@ Ask the user for the following before proceeding:
    - `hotfix/<desc>`
 3. Push the branch to the remote.
 4. Open a pull request targeting `main`.
-   - Reuse `.github/prompts/lb-open-pr.prompt.md` for PR title/body mechanics.
+   - Reuse the `/lb-open-pr` skill (`.github/skills/lb-open-pr/SKILL.md`) for PR title/body mechanics.
    - The target branch for this release PR is `main`, not `develop`.
 5. Merge the PR once it is approved and ready.
 6. After merge, no manual workflow dispatch is needed — `release.yml` and its downstream chain run automatically. See the "Overview" and "Workflow Trigger Reference" sections of `.github/skills/release-process/SKILL.md` for the full trigger chain.
