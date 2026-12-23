@@ -472,11 +472,11 @@ export default class Ros1Player implements Player {
       schemaName,
     };
     this.#handleInternalMessage(msg);
-    // Messages received while paused are discarded; /clock above still keeps the clock current.
-    if (this.#livePause.isPaused()) {
-      return;
+    // Messages received while paused are discarded, but still counted so the topic stats show that
+    // the stream is alive; /clock above still keeps the clock current.
+    if (!this.#livePause.isPaused()) {
+      this.#parsedMessages.push(msg);
     }
-    this.#parsedMessages.push(msg);
 
     // Update the message count for this topic
     let stats = this.#providerTopicsStats.get(topic);

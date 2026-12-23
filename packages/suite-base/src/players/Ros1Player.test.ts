@@ -148,6 +148,19 @@ describe("Ros1Player", () => {
       expect(emittedMessagesSince(pausedStateIndex)).toEqual([]);
     });
 
+    it("should count messages received while paused in the topic stats", async () => {
+      // Given
+      player.pausePlayback();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // When
+      receiveMessage();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Then
+      expect(states.at(-1)?.activeData?.topicStats.get(TOPIC)?.numMessages).toBe(1);
+    });
+
     it("should keep tracking the /clock time while paused", async () => {
       // Given
       const clock = RosTimeBuilder.time();

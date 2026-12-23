@@ -90,6 +90,19 @@ describe("VelodynePlayer", () => {
       expect(emittedMessagesSince(pausedStateIndex)).toEqual([]);
     });
 
+    it("should count scans completed while paused in the topic stats", async () => {
+      // Given
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      sendPackets(PACKETS_PER_SCAN);
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.topicStats.get("/velodyne_points")?.numMessages).toBe(1);
+    });
+
     it("should not complete a scan with packets received before the pause", async () => {
       // Given
       sendPackets(PACKETS_PER_SCAN - 1);
@@ -149,6 +162,22 @@ describe("VelodynePlayer", () => {
 
       // Then
       expect(emittedMessagesSince(resumedStateIndex)).toHaveLength(1);
+    });
+
+    it("should not complete a scan with packets received while paused", async () => {
+      // Given
+      player.pausePlayback();
+      sendPackets(PACKETS_PER_SCAN - 1);
+      player.startPlayback();
+      await flushEmits();
+      const resumedStateIndex = states.length;
+
+      // When
+      sendPackets(1);
+      await flushEmits();
+
+      // Then
+      expect(emittedMessagesSince(resumedStateIndex)).toEqual([]);
     });
   });
 });

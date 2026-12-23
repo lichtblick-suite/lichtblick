@@ -340,6 +340,21 @@ describe("RosbridgePlayer", () => {
       ).toEqual([]);
     });
 
+    it("should count messages received while paused in the topic stats", async () => {
+      // Given
+      const states = await listenUntilActive();
+      player.setSubscriptions([{ topic: "/topic/B" }]);
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      topicSubscribers.get("/topic/B")?.(textMessage({ text: "some text" }));
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.topicStats.get("/topic/B")?.numMessages).toBe(1);
+    });
+
     it("should keep tracking the /clock time while paused", async () => {
       // Given
       const states = await listenUntilActive();

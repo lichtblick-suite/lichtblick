@@ -519,10 +519,6 @@ export default class FoxgloveWebSocketPlayer implements Player {
     });
 
     this.#client.on("message", ({ subscriptionId, data }) => {
-      if (this.#livePause.isPaused()) {
-        return;
-      }
-
       const chanInfo = this.#resolvedSubscriptionsById.get(subscriptionId);
       if (!chanInfo) {
         const wasRecentlyCanceled = this.#recentlyCanceledSubscriptions.has(subscriptionId);
@@ -536,8 +532,16 @@ export default class FoxgloveWebSocketPlayer implements Player {
         return;
       }
 
+      this.#receivedBytes += data.byteLength;
+      // Messages received while paused are discarded before deserialization, but still counted so
+      // the topic stats show that the stream is alive.
+      if (this.#livePause.isPaused()) {
+        this.#countTopicMessage(chanInfo.channel.topic);
+        this.#emitState();
+        return;
+      }
+
       try {
-        this.#receivedBytes += data.byteLength;
         const receiveTime = this.#getCurrentTime();
         const topic = chanInfo.channel.topic;
         const deserializedMessage = chanInfo.parsedChannel.deserialize(data);
@@ -559,16 +563,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
         });
         this.#parsedMessagesBytes += sizeInBytes;
         this.#evictParsedMessagesIfFrameFull();
-
-        // Update the message count for this topic
-        const topicStats = new Map(this.#topicsStats);
-        let stats = topicStats.get(topic);
-        if (!stats) {
-          stats = { numMessages: 0 };
-          topicStats.set(topic, stats);
-        }
-        stats.numMessages++;
-        this.#topicsStats = topicStats;
+        this.#countTopicMessage(topic);
 
         if (!this.#ishighFrequencyMessage) {
           const duration =
@@ -1249,6 +1244,17 @@ export default class FoxgloveWebSocketPlayer implements Player {
     }
 
     return this.#clockTime ?? ZERO_TIME;
+  }
+
+  #countTopicMessage(topic: string): void {
+    const topicStats = new Map(this.#topicsStats);
+    let stats = topicStats.get(topic);
+    if (!stats) {
+      stats = { numMessages: 0 };
+      topicStats.set(topic, stats);
+    }
+    stats.numMessages++;
+    this.#topicsStats = topicStats;
   }
 
   #evictParsedMessagesIfFrameFull(): void {

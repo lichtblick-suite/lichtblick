@@ -160,12 +160,9 @@ export default class VelodynePlayer implements Player {
     this.#totalBytesReceived += data.byteLength;
     this.#presence = PlayerPresence.PRESENT;
 
-    if (this.#livePause.isPaused()) {
-      // Discarded packets only emit when they clear a socket error.
-      this.#clearAlert(PROBLEM_SOCKET_ERROR);
-      return;
-    }
-    this.#clearAlert(PROBLEM_SOCKET_ERROR, { skipEmit: true });
+    const isPaused = this.#livePause.isPaused();
+    // While paused there is no emit timer, so clearing a socket error must emit.
+    this.#clearAlert(PROBLEM_SOCKET_ERROR, { skipEmit: !isPaused });
 
     if (this.#seq === 0) {
       // this.#metricsCollector.recordTimeToFirstMsgs();
@@ -182,20 +179,24 @@ export default class VelodynePlayer implements Player {
 
     this.#packets.push(rawPacket);
     if (this.#packets.length >= numPackets) {
-      const message = {
-        header: { seq: this.#seq++, stamp: receiveTime, frame_id: rinfo.address },
-        packets: this.#packets.map((raw) => rawPacketToRos(raw, topOfHour)),
-      };
+      // Scans completed while paused are discarded without converting their packets, but still
+      // counted so the topic stats show that the stream is alive.
+      if (!isPaused) {
+        const message = {
+          header: { seq: this.#seq++, stamp: receiveTime, frame_id: rinfo.address },
+          packets: this.#packets.map((raw) => rawPacketToRos(raw, topOfHour)),
+        };
 
-      const sizeInBytes = this.#packets.reduce((acc, packet) => acc + packet.data.byteLength, 0);
-      const msg: MessageEvent = {
-        topic: TOPIC_NAME,
-        receiveTime,
-        message,
-        sizeInBytes,
-        schemaName: TOPIC.schemaName ?? "",
-      };
-      this.#parsedMessages.push(msg);
+        const sizeInBytes = this.#packets.reduce((acc, packet) => acc + packet.data.byteLength, 0);
+        const msg: MessageEvent = {
+          topic: TOPIC_NAME,
+          receiveTime,
+          message,
+          sizeInBytes,
+          schemaName: TOPIC.schemaName ?? "",
+        };
+        this.#parsedMessages.push(msg);
+      }
       this.#packets = [];
 
       // Update the message count
@@ -291,6 +292,8 @@ export default class VelodynePlayer implements Player {
 
   public startPlayback(): void {
     if (this.#livePause.resume()) {
+      // Drop the partial scan so a scan never spans the pause.
+      this.#packets = [];
       this.#emitState();
     }
   }

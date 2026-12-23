@@ -107,7 +107,7 @@ async function setup({ serverCapabilities }: { serverCapabilities?: string[] } =
   const emittedMessages = (fromIndex: number): MessageEvent[] =>
     states.slice(fromIndex).flatMap((state) => state.activeData?.messages ?? []);
 
-  return { player, client, states, emittedMessages };
+  return { player, client, states, emittedMessages, topic };
 }
 
 describe("FoxgloveWebSocketPlayer", () => {
@@ -153,6 +153,20 @@ describe("FoxgloveWebSocketPlayer", () => {
 
       // Then
       expect(emittedMessages(pausedStateIndex)).toEqual([]);
+    });
+
+    it("should count messages received while paused in the topic stats", async () => {
+      // Given
+      const { player, client, states, topic } = await setup();
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      client.emit("message", buildMessageData(BasicBuilder.number()));
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.topicStats.get(topic)?.numMessages).toBe(1);
     });
 
     it("should freeze the current time while paused", async () => {

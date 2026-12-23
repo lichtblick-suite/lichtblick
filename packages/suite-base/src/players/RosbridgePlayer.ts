@@ -484,9 +484,16 @@ export default class RosbridgePlayer implements Player {
 
       const alertId = `message:${topicName}`;
       topic.subscribe((message) => {
+        if (!this.#providerTopics) {
+          return;
+        }
         const isPaused = this.#livePause.isPaused();
-        // Messages received while paused are discarded, but /clock still keeps the clock current.
-        if (!this.#providerTopics || (isPaused && topicName !== "/clock")) {
+        // Messages received while paused are discarded before deserialization, but still counted
+        // so the topic stats show that the stream is alive. /clock is still read to keep the clock
+        // current.
+        if (isPaused && topicName !== "/clock") {
+          this.#countTopicMessage(topicName);
+          this.#emitState();
           return;
         }
         try {
@@ -506,15 +513,10 @@ export default class RosbridgePlayer implements Player {
               this.#clockTime = time;
             }
           }
-          if (isPaused) {
-            return;
-          }
-          const receiveTime = this.#getCurrentTime();
-
-          if (this.#parsedTopics.has(topicName)) {
+          if (!isPaused && this.#parsedTopics.has(topicName)) {
             const msg: MessageEvent = {
               topic: topicName,
-              receiveTime,
+              receiveTime: this.#getCurrentTime(),
               message: innerMessage,
               schemaName,
               sizeInBytes: bytes.byteLength,
@@ -522,16 +524,7 @@ export default class RosbridgePlayer implements Player {
             this.#parsedMessages.push(msg);
           }
           this.#alerts.removeAlert(alertId);
-
-          // Update the message count for this topic
-          let stats = this.#providerTopicsStats.get(topicName);
-          if (this.#topicSubscriptions.has(topicName)) {
-            if (!stats) {
-              stats = { numMessages: 0 };
-              this.#providerTopicsStats.set(topicName, stats);
-            }
-            stats.numMessages++;
-          }
+          this.#countTopicMessage(topicName);
         } catch (error) {
           this.#alerts.addAlert(alertId, {
             severity: "error",
@@ -698,6 +691,18 @@ export default class RosbridgePlayer implements Player {
 
   #getCurrentTime(): Time {
     return this.#clockTime ?? fromMillis(Date.now());
+  }
+
+  #countTopicMessage(topicName: string): void {
+    if (!this.#topicSubscriptions.has(topicName)) {
+      return;
+    }
+    let stats = this.#providerTopicsStats.get(topicName);
+    if (!stats) {
+      stats = { numMessages: 0 };
+      this.#providerTopicsStats.set(topicName, stats);
+    }
+    stats.numMessages++;
   }
 
   // Refreshes the full system state graph. Runs in the background so we don't
