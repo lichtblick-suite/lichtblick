@@ -47,6 +47,8 @@ import { getSlidingWindow, getSlidingWindowBounds } from "./utils/timeWindow";
 
 const replaceUndefinedWithEmptyDataset = (dataset: Dataset | undefined) => dataset ?? { data: [] };
 
+type GlobalBounds = Bounds1D & { userInteraction?: boolean };
+
 /**
  * PlotCoordinator interfaces commands and updates between the dataset builder and the chart
  * renderer. Uses subscribeMessageRange for full dataset history.
@@ -56,7 +58,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private datasetsBuilder: IDatasetsBuilder;
   private shouldSync: boolean = false;
   private configBounds: ConfigBounds = { x: {}, y: {} };
-  private globalBounds?: Immutable<Partial<Bounds1D>>;
+  private globalBounds?: Immutable<GlobalBounds>;
   private datasetRange?: Bounds1D;
   private slidingWindow?: SlidingWindow;
   private interactionBounds?: Bounds;
@@ -347,8 +349,17 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.queueDispatchDownsample();
   }
 
-  public setGlobalBounds(bounds: Immutable<Bounds1D> | undefined): void {
+  public setGlobalBounds(bounds: Immutable<GlobalBounds> | undefined): void {
+    const wasFollowingGlobalBounds = this.getActiveGlobalBounds() != undefined;
     this.globalBounds = bounds;
+    if (bounds != undefined && !this.followsGlobalBounds(bounds)) {
+      if (wasFollowingGlobalBounds) {
+        // Return to the sliding window
+        this.queueDispatchRender();
+      }
+      return;
+    }
+
     this.interactionBounds = undefined;
     if (bounds == undefined) {
       // This happens when "reset view" is clicked in a different panel or otherwise cleared the global bounds
@@ -417,8 +428,26 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     // where the panel was first drawn. A zoomed/panned or synced x-axis does not follow the time,
     // so there is nothing to re-render then.
     return (
-      this.slidingWindow != undefined && moved && !this.interactionBounds && !this.globalBounds
+      this.slidingWindow != undefined &&
+      moved &&
+      !this.interactionBounds &&
+      !this.getActiveGlobalBounds()
     );
+  }
+
+  /**
+   * A sliding window follows the playback time. Only another panel's zoom/pan takes it over, not
+   * another panel's auto-fit data range (e.g. a live source growing it every frame).
+   */
+  private followsGlobalBounds(bounds: Immutable<GlobalBounds>): boolean {
+    return this.slidingWindow == undefined || bounds.userInteraction === true;
+  }
+
+  private getActiveGlobalBounds(): Immutable<GlobalBounds> | undefined {
+    if (this.globalBounds == undefined || !this.followsGlobalBounds(this.globalBounds)) {
+      return undefined;
+    }
+    return this.globalBounds;
   }
 
   private canReset(): boolean {
@@ -426,9 +455,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return true;
     }
 
-    if (this.globalBounds) {
+    const globalBounds = this.getActiveGlobalBounds();
+    if (globalBounds) {
       const resetBounds = this.getXResetBounds();
-      return this.globalBounds.min !== resetBounds.min || this.globalBounds.max !== resetBounds.max;
+      return globalBounds.min !== resetBounds.min || globalBounds.max !== resetBounds.max;
     }
 
     return false;
@@ -447,9 +477,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
 
   private getXBounds(): Partial<Bounds1D> {
     const resetBounds = this.getXResetBounds();
+    const globalBounds = this.getActiveGlobalBounds();
     return {
-      min: this.interactionBounds?.x.min ?? this.globalBounds?.min ?? resetBounds.min,
-      max: this.interactionBounds?.x.max ?? this.globalBounds?.max ?? resetBounds.max,
+      min: this.interactionBounds?.x.min ?? globalBounds?.min ?? resetBounds.min,
+      max: this.interactionBounds?.x.max ?? globalBounds?.max ?? resetBounds.max,
     };
   }
 
