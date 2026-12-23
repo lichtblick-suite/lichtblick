@@ -3,7 +3,7 @@
     "playwright": {
       "command": "npx",
       "args": [
-        "@playwright/mcp",
+        "@playwright/mcp@0.0.88",
         "--browser",
         "chrome",
         "--codegen",

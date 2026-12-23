@@ -30,6 +30,10 @@ yarn test:e2e:benchmark:web                            # Playwright project "web
 # Markdown summary of benchmark/.artifacts and benchmark/e2e/reports
 yarn test:e2e:benchmark:summary
 
+# A/B of two directories of results (base vs head): median, exact CI95 and verdict per KPI
+# (6+ runs per arm; see .github/skills/perf-verify/SKILL.md)
+yarn test:e2e:benchmark:compare <base dir> <head dir>
+
 # Interim offline HTML report: benchmark/.artifacts/report/index.html (see "Viewing results")
 yarn test:e2e:benchmark:viewer --open
 ```
@@ -1084,8 +1088,8 @@ The analysis-only `@lb-benchmark-analyst` agent
 ([`.github/agents/lb-benchmark-analyst.agent.md`](../.github/agents/lb-benchmark-analyst.agent.md))
 interprets the result and overhead JSON files, correlates metric evidence (file → JSON path) with
 code evidence (`path:line`), compares against an optional baseline directory and proposes ranked
-hypotheses and experiments; it never edits files and routes fixes to the owning agent. Its
-knowledge base is the `benchmark-analysis` skill
+hypotheses and experiments; it never edits files (a `preToolUse` hook keeps it read-only) and names
+the subsystem skill for each fix. Its knowledge base is the `benchmark-analysis` skill
 ([`.github/skills/benchmark-analysis/SKILL.md`](../.github/skills/benchmark-analysis/SKILL.md)),
 which maps every telemetry metric, event and KPI to its producer. Example:
 
