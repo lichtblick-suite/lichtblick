@@ -193,7 +193,33 @@ describe("FoxgloveWebSocketPlayer", () => {
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause);
     });
 
-    it("should keep the frozen time when the session is reset while paused", async () => {
+    it("should keep the frozen time when reconnecting to the same session while paused", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      client.emit("open");
+      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
+      client.emit("status", {
+        op: "status",
+        level: StatusLevel.INFO,
+        message: BasicBuilder.string(),
+      });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(10_000),
+      });
+    });
+
+    it("should resume without the previous session's frozen time when a new session starts while paused", async () => {
       // Given
       const { player, client, states } = await setup({
         serverCapabilities: [ServerCapability.time],
@@ -207,15 +233,15 @@ describe("FoxgloveWebSocketPlayer", () => {
         ...buildServerInfo([ServerCapability.time]),
         sessionId: BasicBuilder.string(),
       });
-      client.emit("status", {
-        op: "status",
-        level: StatusLevel.INFO,
-        message: BasicBuilder.string(),
-      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
       await flushEmits();
 
       // Then
-      expect(states.at(-1)?.activeData?.currentTime).toEqual(fromMillis(10_000));
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: true,
+        currentTime: fromMillis(1_000),
+        endTime: fromMillis(1_000),
+      });
     });
   });
 

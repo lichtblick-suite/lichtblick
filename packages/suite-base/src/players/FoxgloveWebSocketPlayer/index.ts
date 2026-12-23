@@ -295,6 +295,10 @@ export default class FoxgloveWebSocketPlayer implements Player {
       const newSessionId = event.sessionId ?? uuidv4();
       if (this.#id !== newSessionId) {
         this.#resetSessionState();
+        // The new playerId remounts the panels, so the paused frame and its frozen time belong to
+        // the previous session and must not carry over.
+        this.#livePause.resume();
+        this.#hasPendingTimeSeek = false;
       }
 
       this.#id = newSessionId;
@@ -1274,8 +1278,8 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
   // While paused, the time is frozen at the first known clock time emitted after pausing, so it is
   // never earlier than the receive time of the messages queued before the pause. Without a known
-  // clock (before the first one, or after a session reset) ZERO_TIME is never frozen, but an
-  // already frozen time is kept.
+  // clock (before the first one, or after reconnecting to the same session) ZERO_TIME is never
+  // frozen, but an already frozen time is kept.
   #getEmittedTime(): Time {
     const currentTime = this.#getCurrentTime();
     if (this.#clockTime == undefined) {
