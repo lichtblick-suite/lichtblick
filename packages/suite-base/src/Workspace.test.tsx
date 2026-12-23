@@ -782,4 +782,21 @@ describe("Workspace - live playback controls", () => {
     // Then
     expect(queryByTestId("live-playback-controls")).not.toBeInTheDocument();
   });
+
+  it("should not pause live data when loading dropped files", () => {
+    // Given
+    pipelineContext = {
+      ...mockPipelineContext,
+      startPlayback: jest.fn(),
+      pausePlayback: jest.fn(),
+    };
+
+    // When
+    render(<Workspace />);
+
+    // Then
+    expect(useHandleFiles).toHaveBeenLastCalledWith(
+      expect.objectContaining({ playerEvents: { play: undefined, pause: undefined } }),
+    );
+  });
 });

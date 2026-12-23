@@ -173,7 +173,8 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     availableSources,
     selectSource,
     isPlaying,
-    playerEvents: { play, pause },
+    // Dropping layouts or extensions only pauses seekable playback; live data keeps streaming.
+    playerEvents: seek ? { play, pause } : { play: undefined, pause: undefined },
   });
 
   // Store stable reference to avoid re-running effects unnecessarily
