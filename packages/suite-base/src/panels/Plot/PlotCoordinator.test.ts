@@ -404,7 +404,7 @@ describe("PlotCoordinator", () => {
           {},
         );
         plotCoordinator.handlePlayerState(at(5));
-        plotCoordinator.setGlobalBounds({ min: 2, max: 6 });
+        plotCoordinator.setGlobalBounds({ min: 2, max: 6, userInteraction: true });
         await settle();
         const update = jest.spyOn(renderer, "update");
         update.mockClear();
@@ -415,6 +415,119 @@ describe("PlotCoordinator", () => {
 
         // THEN nothing is rendered: the synced x-axis does not follow the time
         expect(update).not.toHaveBeenCalled();
+      });
+
+      describe("when another panel publishes its auto-fit x-axis range", () => {
+        const slidingConfig = PlotBuilder.config({
+          xAxisVal: "timestamp",
+          timeWindowMode: "sliding",
+          followingViewWidth: 4,
+          paths: [],
+        });
+        const autoFitBounds = { min: 0, max: 6, userInteraction: false };
+
+        it("should keep rendering the sliding window at the playback time when the plot follows the last seconds", async () => {
+          // GIVEN a timestamp plot following the last 4 s, rendered at 5 s
+          plotCoordinator.handleConfig(slidingConfig, "light", {});
+          plotCoordinator.handlePlayerState(at(5));
+          await settle();
+          const update = jest.spyOn(renderer, "update");
+          update.mockClear();
+
+          // WHEN another panel (e.g. State Transitions) shares its auto-fit range and playback reaches 6 s
+          plotCoordinator.setGlobalBounds(autoFitBounds);
+          plotCoordinator.handlePlayerState(at(6));
+          await settle();
+
+          // THEN only the window from 2 s to 6 s is rendered, never the shared range
+          expect(update).toHaveBeenCalledTimes(1);
+          expect(update).toHaveBeenLastCalledWith(
+            expect.objectContaining({ xBounds: { min: 2, max: 6 } }),
+          );
+        });
+
+        it("should not offer to reset the view when the plot follows the last seconds", async () => {
+          // GIVEN a timestamp plot following the last 4 s, rendered at 5 s
+          plotCoordinator.handleConfig(slidingConfig, "light", {});
+          plotCoordinator.handlePlayerState(at(5));
+          await settle();
+          const viewportChange = jest.fn();
+          plotCoordinator.on("viewportChange", viewportChange);
+
+          // WHEN another panel shares its auto-fit range and playback reaches 6 s
+          plotCoordinator.setGlobalBounds(autoFitBounds);
+          plotCoordinator.handlePlayerState(at(6));
+          await settle();
+
+          // THEN the viewport is reported as not resettable
+          expect(viewportChange).toHaveBeenLastCalledWith(false);
+        });
+
+        it("should return to the sliding window when the plot was synced to another panel's zoom", async () => {
+          // GIVEN a timestamp plot following the last 4 s that another plot's zoom synced to 2 s - 6 s at 5 s
+          plotCoordinator.handleConfig(slidingConfig, "light", {});
+          plotCoordinator.handlePlayerState(at(5));
+          await settle();
+          const update = jest.spyOn(renderer, "update");
+          plotCoordinator.setGlobalBounds({ min: 2, max: 6, userInteraction: true });
+          await settle();
+          expect(update).toHaveBeenLastCalledWith(
+            expect.objectContaining({ xBounds: { min: 2, max: 6 } }),
+          );
+          update.mockClear();
+
+          // WHEN another panel shares its auto-fit range
+          plotCoordinator.setGlobalBounds(autoFitBounds);
+          await settle();
+
+          // THEN the window from 1 s to 5 s at the playback time is rendered again
+          expect(update).toHaveBeenLastCalledWith(
+            expect.objectContaining({ xBounds: { min: 1, max: 5 } }),
+          );
+        });
+
+        it("should keep the user's zoom when the plot follows the last seconds", async () => {
+          // GIVEN a timestamp plot following the last 4 s that the user zoomed to 1 s - 3 s at 5 s
+          plotCoordinator.handleConfig(slidingConfig, "light", {});
+          plotCoordinator.handlePlayerState(at(5));
+          const update = jest.spyOn(renderer, "update");
+          update.mockResolvedValue({ x: { min: 1, max: 3 }, y: { min: 0, max: 1 } });
+          plotCoordinator.addInteractionEvent(wheel);
+          await settle();
+          update.mockClear();
+
+          // WHEN another panel shares its auto-fit range and the plot is rendered again
+          plotCoordinator.setGlobalBounds(autoFitBounds);
+          plotCoordinator.setSize({ width: 500, height: 500 });
+          await settle();
+
+          // THEN the zoomed x-axis is kept
+          expect(update).toHaveBeenLastCalledWith(
+            expect.objectContaining({ xBounds: { min: 1, max: 3 } }),
+          );
+        });
+
+        it("should follow the shared range when the plot has a fixed time window", async () => {
+          // GIVEN a timestamp plot with a fixed time window, rendered at 5 s
+          plotCoordinator.handleConfig(
+            PlotBuilder.config({ xAxisVal: "timestamp", timeWindowMode: "fixed", paths: [] }),
+            "light",
+            {},
+          );
+          plotCoordinator.handlePlayerState(at(5));
+          await settle();
+          const update = jest.spyOn(renderer, "update");
+          update.mockClear();
+
+          // WHEN another panel shares its auto-fit range
+          plotCoordinator.setGlobalBounds(autoFitBounds);
+          await settle();
+
+          // THEN the x-axis uses the shared range
+          expect(update).toHaveBeenLastCalledWith(
+            expect.objectContaining({ xBounds: { min: 0, max: 6 } }),
+          );
+        });
       });
     });
 
