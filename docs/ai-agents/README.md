@@ -77,7 +77,7 @@ Loaded automatically when a task matches. The path → skill map is in `AGENTS.m
 | File | Applies to | Purpose |
 | --- | --- | --- |
 | `.github/instructions/performance.instructions.md` | players, MessagePipeline, PanelExtensionAdapter, ThreeDeeRender, Plot, Image, StateTransitions, workers | Allocation, memoization, worker and memory rules for hot paths |
-| `.github/hooks/read-only-guard.cjs` | `lb-reviewer`, `lb-benchmark-analyst` (agent-scoped `preToolUse`) | Denies edit tools, GitHub write tools and shell commands outside a read-only allowlist. Tests: `node --test .github/hooks/` |
+| `.github/hooks/read-only-guard.cjs` | `lb-reviewer`, `lb-benchmark-analyst` (agent-scoped `preToolUse`) | Denies edit and code-running tools, state-changing MCP tools and any shell command outside a read-only allowlist (quote-aware; no writes, redirects, substitutions or background jobs). Unknown payloads are denied. Built for the Copilot harness payload; the VS Code Local payload is handled but untested in a live session. Tests: `node --test .github/hooks/*.test.cjs` |
 
 ## MCP Servers
 
