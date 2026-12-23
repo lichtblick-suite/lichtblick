@@ -178,6 +178,46 @@ describe("FoxgloveWebSocketPlayer", () => {
       );
     });
 
+    it("should accept a replacement schema when a channel restored from a previous session is withdrawn", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("serverInfo", buildServerInfo());
+
+      // When
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
+
+      // Then
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
+    });
+
     it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
       // Given
       const player = createPlayer();
@@ -260,6 +300,24 @@ describe("FoxgloveWebSocketPlayer", () => {
       // When
       player.close();
       jest.advanceTimersByTime(GET_ALL_PARAMS_PERIOD_MS);
+
+      // Then
+      expect(mockGetParameters).not.toHaveBeenCalled();
+    });
+
+    it("should stop polling parameters when a new session does not advertise the parameters capability", () => {
+      // Given
+      createPlayer();
+      emitClientEvent("open");
+      emitClientEvent(
+        "serverInfo",
+        buildServerInfo({ capabilities: [ServerCapability.parameters] }),
+      );
+      mockGetParameters.mockClear();
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities: [] }));
+      jest.advanceTimersByTime(GET_ALL_PARAMS_PERIOD_MS * 3);
 
       // Then
       expect(mockGetParameters).not.toHaveBeenCalled();

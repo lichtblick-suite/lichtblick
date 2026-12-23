@@ -101,6 +101,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #topics?: Topic[]; // Topics as published by the WebSocket.
   #topicsStats = new Map<string, TopicStats>(); // Topic names to topic statistics.
   #datatypes: MessageDefinitionMap = new Map(); // Datatypes as published by the WebSocket.
+  #carriedOverDatatypeNames = new Set<string>(); // Names restored at serverInfo from channels advertised in a previous session.
   #parsedMessages: MessageEvent[] = []; // Queue of messages that we'll send in next _emitState() call.
   #parsedMessagesBytes: number = 0;
   #receivedBytes: number = 0;
@@ -223,6 +224,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
       this.#subscribedTopics = undefined;
       this.#advertisedServices = undefined;
       this.#datatypes = new Map();
+      this.#carriedOverDatatypeNames = new Set();
       this.#parameters = new Map();
       this.#ishighFrequencyMessage = false;
     });
@@ -327,9 +329,13 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
       // Servers may start a new session without re-advertising their channels (e.g. looping playback),
       // so keep the schemas of the channels that are still advertised.
-      for (const { parsedChannel } of this.#channelsById.values()) {
-        this.#updateDataTypes(parsedChannel.datatypes);
-      }
+      const sessionBaseDatatypes = this.#datatypes;
+      this.#updateDataTypes(
+        ...Array.from(this.#channelsById.values(), ({ parsedChannel }) => parsedChannel.datatypes),
+      );
+      this.#carriedOverDatatypeNames = new Set(
+        Array.from(this.#datatypes.keys()).filter((name) => !sessionBaseDatatypes.has(name)),
+      );
 
       if (event.capabilities.includes(ServerCapability.clientPublish)) {
         this.#playerCapabilities = this.#playerCapabilities.concat(PLAYER_CAPABILITIES.advertise);
@@ -356,6 +362,10 @@ export default class FoxgloveWebSocketPlayer implements Player {
         }
       }
 
+      if (this.#getParameterInterval != undefined) {
+        clearInterval(this.#getParameterInterval);
+        this.#getParameterInterval = undefined;
+      }
       if (event.capabilities.includes(ServerCapability.parameters)) {
         this.#playerCapabilities = this.#playerCapabilities.concat(
           PLAYER_CAPABILITIES.getParameters,
@@ -363,9 +373,6 @@ export default class FoxgloveWebSocketPlayer implements Player {
         );
 
         // Periodically request all available parameters.
-        if (this.#getParameterInterval != undefined) {
-          clearInterval(this.#getParameterInterval);
-        }
         this.#getParameterInterval = setInterval(() => {
           this.#client?.getParameters([], GET_ALL_PARAMS_REQUEST_ID);
         }, GET_ALL_PARAMS_PERIOD_MS);
@@ -513,6 +520,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
         this.#channelsById.delete(id);
         this.#channelsByTopic.delete(chanInfo.channel.topic);
       }
+      this.#pruneCarriedOverDatatypes();
       this.#updateTopicsAndDatatypes();
       this.#emitState();
     });
@@ -889,9 +897,9 @@ export default class FoxgloveWebSocketPlayer implements Player {
     this.#topics = topics;
 
     // Update the _datatypes map;
-    for (const { parsedChannel } of this.#channelsById.values()) {
-      this.#updateDataTypes(parsedChannel.datatypes);
-    }
+    this.#updateDataTypes(
+      ...Array.from(this.#channelsById.values(), ({ parsedChannel }) => parsedChannel.datatypes),
+    );
 
     this.#emitState();
   }
@@ -1365,26 +1373,58 @@ export default class FoxgloveWebSocketPlayer implements Player {
     this.#messageSizeEstimateByTopic = {};
   }
 
-  #updateDataTypes(datatypes: MessageDefinitionMap): void {
+  #pruneCarriedOverDatatypes(): void {
+    if (this.#carriedOverDatatypeNames.size === 0) {
+      return;
+    }
+    const referencedNames = new Set<string>();
+    const addReferencedNames = (datatypes: MessageDefinitionMap) => {
+      for (const name of datatypes.keys()) {
+        referencedNames.add(name);
+        referencedNames.add(dataTypeToFullName(name));
+      }
+    };
+    for (const { parsedChannel } of this.#channelsById.values()) {
+      addReferencedNames(parsedChannel.datatypes);
+    }
+    for (const { parsedResponse } of this.#servicesByName.values()) {
+      addReferencedNames(parsedResponse.datatypes);
+    }
+    let updatedDatatypes: MessageDefinitionMap | undefined = undefined;
+    for (const name of this.#carriedOverDatatypeNames) {
+      if (!referencedNames.has(name)) {
+        updatedDatatypes ??= new Map(this.#datatypes);
+        updatedDatatypes.delete(name);
+        this.#carriedOverDatatypeNames.delete(name);
+      }
+    }
+    if (updatedDatatypes != undefined) {
+      this.#datatypes = updatedDatatypes;
+    }
+  }
+
+  #updateDataTypes(...datatypesList: MessageDefinitionMap[]): void {
     let updatedDatatypes: MessageDefinitionMap | undefined = undefined;
     const maybeRos = ["ros1", "ros2"].includes(this.#profile ?? "");
-    for (const [name, types] of datatypes) {
-      const knownTypes = this.#datatypes.get(name);
-      if (knownTypes && !isMsgDefEqual(types, knownTypes)) {
-        this.#alerts.addAlert(`schema-changed-${name}`, {
-          message: `Definition of schema '${name}' has changed during the server's runtime`,
-          severity: "error",
-        });
-      } else {
-        updatedDatatypes ??= new Map(this.#datatypes);
-        updatedDatatypes.set(name, types);
-
-        const fullTypeName = dataTypeToFullName(name);
-        if (maybeRos && fullTypeName !== name) {
-          updatedDatatypes.set(fullTypeName, {
-            ...types,
-            name: types.name ? dataTypeToFullName(types.name) : undefined,
+    for (const datatypes of datatypesList) {
+      for (const [name, types] of datatypes) {
+        const knownTypes = (updatedDatatypes ?? this.#datatypes).get(name);
+        if (knownTypes && !isMsgDefEqual(types, knownTypes)) {
+          this.#alerts.addAlert(`schema-changed-${name}`, {
+            message: `Definition of schema '${name}' has changed during the server's runtime`,
+            severity: "error",
           });
+        } else {
+          updatedDatatypes ??= new Map(this.#datatypes);
+          updatedDatatypes.set(name, types);
+
+          const fullTypeName = dataTypeToFullName(name);
+          if (maybeRos && fullTypeName !== name) {
+            updatedDatatypes.set(fullTypeName, {
+              ...types,
+              name: types.name ? dataTypeToFullName(types.name) : undefined,
+            });
+          }
         }
       }
     }
