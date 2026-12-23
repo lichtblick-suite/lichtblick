@@ -1384,11 +1384,15 @@ export default class FoxgloveWebSocketPlayer implements Player {
     if (this.#carriedOverDatatypeNames.size === 0) {
       return;
     }
+    const maybeRos = ["ros1", "ros2"].includes(this.#profile ?? "");
     const referencedNames = new Set<string>();
     const addReferencedNames = (datatypes: MessageDefinitionMap) => {
       for (const name of datatypes.keys()) {
         referencedNames.add(name);
-        referencedNames.add(dataTypeToFullName(name));
+        // #updateDataTypes only registers the full-name alias for ROS profiles
+        if (maybeRos) {
+          referencedNames.add(dataTypeToFullName(name));
+        }
       }
     };
     for (const { parsedChannel } of this.#channelsById.values()) {

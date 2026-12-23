@@ -327,6 +327,53 @@ describe("FoxgloveWebSocketPlayer", () => {
       );
     });
 
+    it("should not treat a ROS alias as a reference when the server has no ROS profile", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      // Literal names are required: "demo/msg/Thing" is the ROS full-name alias of "demo/Thing".
+      const shortSchemaName = "demo/Thing";
+      const fullSchemaName = "demo/msg/Thing";
+      const shortNameChannel = buildJsonChannel({
+        id: 1,
+        schemaName: shortSchemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const oldChannel = buildJsonChannel({
+        id: 2,
+        schemaName: fullSchemaName,
+        schema: '{"type":"object","properties":{"old":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 3,
+        topic: oldChannel.topic,
+        schemaName: fullSchemaName,
+        schema: '{"type":"object","properties":{"replacement":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [shortNameChannel, oldChannel]);
+      emitClientEvent("serverInfo", buildServerInfo());
+
+      // When
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
+
+      // Then
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(fullSchemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("replacement");
+      expect(fieldNames).not.toContain("old");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${fullSchemaName}' has changed during the server's runtime`,
+        }),
+      );
+    });
+
     it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
       // Given
       const player = createPlayer();
