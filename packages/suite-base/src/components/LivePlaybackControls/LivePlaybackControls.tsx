@@ -13,6 +13,7 @@ import {
   useMessagePipeline,
 } from "@lichtblick/suite-base/components/MessagePipeline";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
+import { isFromInteractiveControl } from "@lichtblick/suite-base/util/isFromInteractiveControl";
 
 import { useStyles } from "./LivePlaybackControls.style";
 import { LivePlaybackControlsProps, LiveStatus } from "./types";
@@ -23,14 +24,6 @@ const selectHasActiveData = (ctx: MessagePipelineContext) =>
 // Before the first data arrives there is no activeData, which must not be shown as paused.
 const selectIsPaused = (ctx: MessagePipelineContext) =>
   ctx.playerState.activeData?.isPlaying === false;
-
-const INTERACTIVE_CONTROL_SELECTOR =
-  "button, a[href], select, summary, [role='button'], [role='checkbox'], [role='switch'], [role='radio'], [role='menuitem'], [role='option'], [role='tab'], [role='slider']";
-
-function isFromInteractiveControl(event: KeyboardEvent): boolean {
-  const { target } = event;
-  return target instanceof Element && target.closest(INTERACTIVE_CONTROL_SELECTOR) != undefined;
-}
 
 // Pausing is the user's choice, so it is shown even when the connection is lost.
 function getLiveStatus({

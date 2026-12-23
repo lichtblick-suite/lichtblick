@@ -55,6 +55,7 @@ import {
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import { Player, PlayerPresence } from "@lichtblick/suite-base/players/types";
 import BroadcastManager from "@lichtblick/suite-base/util/broadcast/BroadcastManager";
+import { isFromInteractiveControl } from "@lichtblick/suite-base/util/isFromInteractiveControl";
 
 import PlaybackTimeDisplay from "./PlaybackTimeDisplay";
 import { RepeatAdapter } from "./RepeatAdapter";
@@ -129,7 +130,14 @@ export default function PlaybackControls({
 
   const keyDownHandlers = useMemo(
     () => ({
-      " ": togglePlayPause,
+      " ": (event: KeyboardEvent) => {
+        // Let Space activate the focused control instead of toggling playback.
+        if (isFromInteractiveControl(event)) {
+          return false;
+        }
+        togglePlayPause();
+        return true;
+      },
       ArrowLeft: (ev: KeyboardEvent) => {
         seekBackwardAction(ev);
       },
