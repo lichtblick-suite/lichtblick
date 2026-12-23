@@ -95,7 +95,7 @@ export function LivePlaybackControls({
             [classes.indicatorNotConnected]: status !== "paused" && status !== "live",
           })}
         />
-        <Typography variant="caption" className={classes.label}>
+        <Typography variant="caption" className={classes.label} role="status" aria-live="polite">
           {t(status)}
         </Typography>
       </div>

@@ -82,15 +82,15 @@ describe("LivePlaybackControls", () => {
     expect(pause).not.toHaveBeenCalled();
   });
 
-  it("should show the paused status when not playing", () => {
+  it("should announce the paused status when not playing", () => {
     // Given
     renderControls({ isPlaying: false });
 
     // When
-    const status = screen.getByText("Paused");
+    const status = screen.getByRole("status");
 
     // Then
-    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent("Paused");
   });
 
   it.each([
@@ -98,7 +98,7 @@ describe("LivePlaybackControls", () => {
     { presence: PlayerPresence.INITIALIZING, label: "Connecting" },
     { presence: PlayerPresence.RECONNECTING, label: "Reconnecting" },
     { presence: PlayerPresence.ERROR, label: "Disconnected" },
-  ])("should show the $label status while playing with $presence presence", ({
+  ])("should announce the $label status while playing with $presence presence", ({
     presence,
     label,
   }) => {
@@ -106,21 +106,21 @@ describe("LivePlaybackControls", () => {
     renderControls({ isPlaying: true, presence });
 
     // When
-    const status = screen.queryByText(label);
+    const status = screen.getByRole("status");
 
     // Then
-    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent(label);
   });
 
-  it("should keep showing the paused status while reconnecting", () => {
+  it("should keep announcing the paused status while reconnecting", () => {
     // Given
     renderControls({ isPlaying: false, presence: PlayerPresence.RECONNECTING });
 
     // When
-    const status = screen.queryByText("Paused");
+    const status = screen.getByRole("status");
 
     // Then
-    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent("Paused");
   });
 
   it("should not show the paused status before the first data is received", () => {
