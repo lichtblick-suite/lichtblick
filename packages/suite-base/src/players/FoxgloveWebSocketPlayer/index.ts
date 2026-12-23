@@ -296,6 +296,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
       this.#serverCapabilities = Array.isArray(event.capabilities) ? event.capabilities : [];
       this.#serverPublishesTime = this.#serverCapabilities.includes(ServerCapability.time);
       this.#supportedEncodings = event.supportedEncodings;
+      this.#datatypes = new Map();
 
       // If the server publishes the time we clear any existing clockTime we might have and let the
       // server override
@@ -322,6 +323,12 @@ export default class FoxgloveWebSocketPlayer implements Player {
           dataTypes.set(dataType, msgDef);
         }
         this.#updateDataTypes(dataTypes);
+      }
+
+      // Servers may start a new session without re-advertising their channels (e.g. looping playback),
+      // so keep the schemas of the channels that are still advertised.
+      for (const { parsedChannel } of this.#channelsById.values()) {
+        this.#updateDataTypes(parsedChannel.datatypes);
       }
 
       if (event.capabilities.includes(ServerCapability.clientPublish)) {

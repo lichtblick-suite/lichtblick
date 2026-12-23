@@ -15,6 +15,7 @@ type ClientEventHandler = (...args: unknown[]) => void;
 // Handlers registered by the player on the most recently created FoxgloveClient.
 const mockClientHandlers = new Map<string, ClientEventHandler>();
 const mockGetParameters = jest.fn();
+const mockAdvertise = jest.fn();
 
 jest.mock("@foxglove/ws-protocol", () => {
   const actual: Record<string, unknown> = jest.requireActual("@foxglove/ws-protocol");
@@ -29,6 +30,10 @@ jest.mock("@foxglove/ws-protocol", () => {
     }
     public getParameters(): void {
       mockGetParameters();
+    }
+    public advertise(...args: unknown[]): number {
+      mockAdvertise(...args);
+      return 0;
     }
   }
   return { ...actual, FoxgloveClient: MockFoxgloveClient };
@@ -96,6 +101,7 @@ describe("FoxgloveWebSocketPlayer", () => {
     players = [];
     mockClientHandlers.clear();
     mockGetParameters.mockClear();
+    mockAdvertise.mockClear();
     // `Worker` is undefined in the jest environment, so the player connects through WebSocket.
     globalThis.WebSocket = jest.fn() as unknown as typeof WebSocket;
   });
@@ -130,6 +136,100 @@ describe("FoxgloveWebSocketPlayer", () => {
         { name: channel.topic, schemaName: channel.schemaName },
       ]);
       expect(lastState?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
+    });
+
+    it("should use the replacement definition when a channel is re-advertised with a changed schema in a new session", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("unadvertise", [oldChannel.id]);
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
+
+      // Then
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
+    });
+
+    it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const channel = buildJsonChannel();
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("unadvertise", [channel.id]);
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo());
+      await flushPromises();
+
+      // Then
+      expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(false);
+    });
+
+    it("should not advertise a ROS publication using the schema of a withdrawn channel", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.clientPublish],
+        supportedEncodings: ["ros1"],
+      };
+      const channel = buildJsonChannel({
+        encoding: "ros1",
+        schemaEncoding: "ros1msg",
+        schemaName: `${BasicBuilder.string()}/${BasicBuilder.string()}`,
+        schema: "float64 value",
+      });
+      const publicationTopic = `/${BasicBuilder.string()}`;
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("unadvertise", [channel.id]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+
+      // When
+      player.setPublishers([{ topic: publicationTopic, schemaName: channel.schemaName }]);
+      await flushPromises();
+      // The expected "Unknown message definition" alert is logged via console.warn.
+      (console.warn as jest.Mock).mockClear();
+
+      // Then
+      expect(mockAdvertise).not.toHaveBeenCalled();
+      expect(getLastState()?.alerts).toContainEqual(
+        expect.objectContaining({
+          message: `Unknown message definition for "${publicationTopic}"`,
+        }),
+      );
     });
 
     it("should poll parameters with a single interval when the server starts a new session", () => {
