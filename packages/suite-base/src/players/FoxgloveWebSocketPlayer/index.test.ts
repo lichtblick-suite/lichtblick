@@ -261,6 +261,72 @@ describe("FoxgloveWebSocketPlayer", () => {
       expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
     });
 
+    it("should accept a replacement schema once the channel and service using a carried-over datatype are withdrawn", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: oldChannel.encoding,
+          schemaName,
+          schemaEncoding: "jsonschema",
+          schema: oldChannel.schema,
+        },
+        response: {
+          encoding: "json",
+          schemaName: BasicBuilder.string(),
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("advertiseServices", [service]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+
+      // When
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("unadvertiseServices", [service.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
+
+      // Then
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
+      await expect(player.callService(service.name, {})).rejects.toThrow(
+        `Tried to call service '${service.name}' that has not been advertised before.`,
+      );
+    });
+
     it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
       // Given
       const player = createPlayer();

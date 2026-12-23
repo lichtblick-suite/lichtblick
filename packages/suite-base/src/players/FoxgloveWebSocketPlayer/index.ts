@@ -809,15 +809,21 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
     this.#client.on("unadvertiseServices", (serviceIds) => {
       let needsStateUpdate = false;
+      let removedService = false;
       for (const serviceId of serviceIds) {
-        const service: ResolvedService | undefined = Object.values(this.#servicesByName).find(
+        const service: ResolvedService | undefined = Array.from(this.#servicesByName.values()).find(
           (srv) => srv.service.id === serviceId,
         );
         if (service) {
           this.#servicesByName.delete(service.service.name);
+          removedService = true;
         }
         const serviceAlertId = `service:${serviceId}`;
         needsStateUpdate = this.#alerts.removeAlert(serviceAlertId) || needsStateUpdate;
+      }
+      if (removedService) {
+        this.#pruneCarriedOverDatatypes();
+        needsStateUpdate = true;
       }
       if (needsStateUpdate) {
         this.#emitState();
