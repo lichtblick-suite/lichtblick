@@ -261,6 +261,49 @@ describe("FoxgloveWebSocketPlayer", () => {
       expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
     });
 
+    it("should keep the datatypes of advertised services when the server starts a new session", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const requestSchemaName = BasicBuilder.string();
+      const responseSchemaName = BasicBuilder.string();
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: "json",
+          schemaName: requestSchemaName,
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+        },
+        response: {
+          encoding: "json",
+          schemaName: responseSchemaName,
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      // An (empty) channel advertisement is needed for the player to emit activeData.
+      emitClientEvent("advertise", []);
+      emitClientEvent("advertiseServices", [service]);
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      await flushPromises();
+
+      // Then
+      const datatypes = getLastState()?.activeData?.datatypes;
+      expect(datatypes?.has(requestSchemaName)).toBe(true);
+      expect(datatypes?.has(responseSchemaName)).toBe(true);
+    });
+
     it("should accept a replacement schema once the channel and service using a carried-over datatype are withdrawn", async () => {
       // Given
       const player = createPlayer();

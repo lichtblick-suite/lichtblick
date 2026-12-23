@@ -101,7 +101,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #topics?: Topic[]; // Topics as published by the WebSocket.
   #topicsStats = new Map<string, TopicStats>(); // Topic names to topic statistics.
   #datatypes: MessageDefinitionMap = new Map(); // Datatypes as published by the WebSocket.
-  #carriedOverDatatypeNames = new Set<string>(); // Names restored at serverInfo from channels advertised in a previous session.
+  #carriedOverDatatypeNames = new Set<string>(); // Names restored at serverInfo from channels and services advertised in a previous session.
   #parsedMessages: MessageEvent[] = []; // Queue of messages that we'll send in next _emitState() call.
   #parsedMessagesBytes: number = 0;
   #receivedBytes: number = 0;
@@ -324,15 +324,20 @@ export default class FoxgloveWebSocketPlayer implements Player {
           const msgDef = (rosDataTypes as Record<string, MessageDefinition>)[dataType]!;
           dataTypes.set(dataType, msgDef);
         }
-        this.#updateDataTypes(dataTypes);
+        this.#updateDataTypes([dataTypes]);
       }
 
       // Servers may start a new session without re-advertising their channels (e.g. looping playback),
-      // so keep the schemas of the channels that are still advertised.
+      // so keep the schemas of the channels and services that are still advertised.
       const sessionBaseDatatypes = this.#datatypes;
-      this.#updateDataTypes(
-        ...Array.from(this.#channelsById.values(), ({ parsedChannel }) => parsedChannel.datatypes),
+      const advertisedDatatypes = Array.from(
+        this.#channelsById.values(),
+        ({ parsedChannel }) => parsedChannel.datatypes,
       );
+      for (const { parsedRequest, parsedResponse } of this.#servicesByName.values()) {
+        advertisedDatatypes.push(parsedRequest.datatypes, parsedResponse.datatypes);
+      }
+      this.#updateDataTypes(advertisedDatatypes);
       this.#carriedOverDatatypeNames = new Set(
         Array.from(this.#datatypes.keys()).filter((name) => !sessionBaseDatatypes.has(name)),
       );
@@ -771,8 +776,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
           }
 
           // Add type definitions for service response and request
-          this.#updateDataTypes(parsedRequest.datatypes);
-          this.#updateDataTypes(parsedResponse.datatypes);
+          this.#updateDataTypes([parsedRequest.datatypes, parsedResponse.datatypes]);
 
           const resolvedService: ResolvedService = {
             service,
@@ -905,7 +909,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
     // Update the _datatypes map;
     this.#updateDataTypes(
-      ...Array.from(this.#channelsById.values(), ({ parsedChannel }) => parsedChannel.datatypes),
+      Array.from(this.#channelsById.values(), ({ parsedChannel }) => parsedChannel.datatypes),
     );
 
     this.#emitState();
@@ -1415,7 +1419,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
     }
   }
 
-  #updateDataTypes(...datatypesList: MessageDefinitionMap[]): void {
+  #updateDataTypes(datatypesList: Iterable<MessageDefinitionMap>): void {
     let updatedDatatypes: MessageDefinitionMap | undefined = undefined;
     const maybeRos = ["ros1", "ros2"].includes(this.#profile ?? "");
     for (const datatypes of datatypesList) {
