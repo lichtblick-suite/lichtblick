@@ -55,15 +55,21 @@ Human checkpoint:
 
 ## Phase 5: Implement and verify
 
-1. Implement the fix.
-2. Add or update regression tests.
-3. Run validation and report outcomes.
+1. **Write the regression test first** and run it: it must fail on the current code for the reason
+   in the root-cause statement. If it passes, the diagnosis or the test is wrong; go back to
+   Phase 3. If the bug can't be reproduced in a test (e.g. timing on real hardware), say so and
+   record how you reproduced it instead.
+2. Implement the fix.
+3. Run the same test: it must now pass. Then run the related tests, `yarn run tsc --noEmit` and
+   `yarn lint` for the touched files.
+4. For visible or hot-path bugs, also run the `visual-verify` or `perf-verify` skill.
+5. Report each command with its result.
 
 ## Output format
 
 - Reproduction status
 - Root cause statement
 - Planned fix
-- Test changes
+- Test changes (with the failing-before / passing-after runs)
 - Validation results
 - Residual risks

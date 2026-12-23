@@ -44,6 +44,8 @@ Use the `github` MCP server to:
 3. Fill each template section:
    - **User-Facing Changes**: Describe changes visible to end users (used as changelog entry).
    - **Description**: Link relevant GitHub issues (`Closes #<number>`). Add context about the implementation approach.
+   - **Performance Evidence**: Paste the `yarn test:e2e:benchmark:compare` output from the
+     `perf-verify` skill for `perf:` PRs and hot-path changes; otherwise write "N/A".
    - **Checklist**: Mark completed items; leave unchecked items with a note if not applicable.
 4. Append the following after the template sections:
    - Acceptance criteria coverage (cross-check against linked issue)

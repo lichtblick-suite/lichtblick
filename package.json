@@ -68,6 +68,7 @@
     "test:e2e:benchmark:web": "playwright test --config=benchmark/e2e/playwright.config.ts --project=web",
     "test:e2e:benchmark:web:ci": "CI=true PLAYWRIGHT_JSON_OUTPUT_NAME=reports/results-web.json playwright test --config=benchmark/e2e/playwright.config.ts --project=web --reporter=list,json",
     "test:e2e:benchmark:summary": "ts-node benchmark/e2e/ci-helpers/generate-benchmark-summary.ts",
+    "test:e2e:benchmark:compare": "ts-node benchmark/e2e/ci-helpers/compare-benchmark-runs.ts",
     "test:e2e:benchmark:viewer": "ts-node benchmark/e2e/report/htmlReportCli.ts",
     "package:win": "yarn package --win",
     "package:darwin": "yarn package --mac",

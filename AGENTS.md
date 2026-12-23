@@ -40,8 +40,9 @@ Never run the `:debug` E2E scripts yourself: they open the Playwright Inspector 
 2. **Plan**: for anything beyond a small fix, write the plan and get approval before editing.
 3. **Implement** the smallest change that fully solves the task, matching surrounding code.
 4. **Verify** before claiming done: run the targeted unit tests, `tsc` and lint for the touched
-   files. For bug fixes, write the failing test first. For UI changes, check desktop and web. For
-   hot-path changes, provide benchmark evidence (PR template, Performance Evidence).
+   files. For bug fixes, write the failing test first. For UI changes, check desktop and web
+   (`visual-verify` skill). For hot-path changes, measure base vs head (`perf-verify` skill) and
+   fill the PR template's Performance Evidence section.
 5. Report exactly what you ran and the result; say what you could not verify.
 
 Ask before acting when:
@@ -81,7 +82,8 @@ Load the listed skill before changing code in these paths (skills also auto-load
 | Unit tests | `unit-testing`, `test-conventions` |
 | `e2e/**` | `e2e-playwright-mcp`, `test-conventions` (or the `@lb-e2e-test` agent) |
 | `benchmark/**`, benchmark results | `benchmark-analysis` (or the `@lb-benchmark-analyst` agent) |
-| Hot paths in general | `performance` |
+| Hot paths in general | `performance`; measure with `perf-verify` |
+| Visible UI or rendering changes | `visual-verify` |
 | Async generators, cache budgets, worker transfer, render-state stability, `pauseFrame` | `runtime-invariants` |
 | Releases | `release-process` |
 | Storybook mocks | `storybook-ui-mock` |

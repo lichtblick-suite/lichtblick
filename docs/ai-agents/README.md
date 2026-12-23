@@ -69,6 +69,7 @@ Loaded automatically when a task matches. The path → skill map is in `AGENTS.m
 | Platform | `electron-internals`, `web-platform`, `extensions-internals`, `layouts-internals`, `theme` |
 | Cross-cutting | `runtime-invariants`, `performance`, `web-workers` |
 | Testing | `unit-testing`, `test-conventions`, `e2e-playwright-mcp` |
+| Verification | `perf-verify` (base vs head benchmark A/B), `visual-verify` (screenshots + assertions) |
 | Benchmarks and release | `benchmark-analysis`, `release-process`, `storybook-ui-mock` |
 
 ## Instructions and Hooks

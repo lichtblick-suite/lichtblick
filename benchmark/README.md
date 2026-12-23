@@ -30,6 +30,10 @@ yarn test:e2e:benchmark:web                            # Playwright project "web
 # Markdown summary of benchmark/.artifacts and benchmark/e2e/reports
 yarn test:e2e:benchmark:summary
 
+# A/B of two directories of results (base vs head): median, exact CI95 and verdict per KPI
+# (6+ runs per arm; see .github/skills/perf-verify/SKILL.md)
+yarn test:e2e:benchmark:compare <base dir> <head dir>
+
 # Interim offline HTML report: benchmark/.artifacts/report/index.html (see "Viewing results")
 yarn test:e2e:benchmark:viewer --open
 ```
