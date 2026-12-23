@@ -82,6 +82,7 @@ Load the listed skill before changing code in these paths (skills also auto-load
 | `e2e/**` | `e2e-playwright-mcp`, `test-conventions` (or the `@lb-e2e-test` agent) |
 | `benchmark/**`, benchmark results | `benchmark-analysis` (or the `@lb-benchmark-analyst` agent) |
 | Hot paths in general | `performance` |
+| Async generators, cache budgets, worker transfer, render-state stability, `pauseFrame` | `runtime-invariants` |
 | Releases | `release-process` |
 | Storybook mocks | `storybook-ui-mock` |
 

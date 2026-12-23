@@ -26,7 +26,8 @@ and shell commands outside a read-only allowlist (`git --no-pager log|show|diff|
 2. **State the assumed load** in one line (e.g. "one desktop user, one large recording, several
    range panels open"). Severity depends on it.
 3. **Load context.** Read the subsystem skill for each touched path (subsystem map in
-   `AGENTS.md`). For hot paths, also load the `performance` skill.
+   `AGENTS.md`). Always walk the checks in the `runtime-invariants` skill for players, pipeline,
+   panel adapter, worker and cache code; for other hot paths, also load `performance`.
 4. **Read connected code, not only the diff**: callers, the other side of every async or worker
    boundary, cleanup paths, and existing tests.
 5. **Check what CodeRabbit already raised** and don't repeat it. Add to it only when you have a

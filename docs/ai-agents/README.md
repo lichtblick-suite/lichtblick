@@ -67,7 +67,7 @@ Loaded automatically when a task matches. The path → skill map is in `AGENTS.m
 | Pipeline and panel framework | `message-pipeline`, `panel-extension-api`, `message-path` |
 | Panels | `3d-rendering`, `panel-image`, `plot-internals`, `panel-raw-messages`, `panel-state-transitions`, `panel-log`, `panel-map`, `panel-user-scripts` |
 | Platform | `electron-internals`, `web-platform`, `extensions-internals`, `layouts-internals`, `theme` |
-| Cross-cutting | `performance`, `web-workers` |
+| Cross-cutting | `runtime-invariants`, `performance`, `web-workers` |
 | Testing | `unit-testing`, `test-conventions`, `e2e-playwright-mcp` |
 | Benchmarks and release | `benchmark-analysis`, `release-process`, `storybook-ui-mock` |
 
