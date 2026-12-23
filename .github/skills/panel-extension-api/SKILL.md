@@ -27,7 +27,7 @@ Panel Component (renders data)
 |------|------|
 | `packages/suite-base/src/components/PanelExtensionAdapter/PanelExtensionAdapter.tsx` | React component, manages panel lifecycle + subscriptions |
 | `packages/suite-base/src/components/PanelExtensionAdapter/renderState.ts` | Incrementally builds `RenderState` from pipeline state |
-| `packages/suite-base/src/context/PanelExtensionContext.ts` | Context type panels consume |
+| `packages/suite/src/index.ts` (`PanelExtensionContext`) | Context type panels consume |
 | `packages/suite-base/src/PanelAPI/` | Internal hooks for built-in panels |
 
 ## RenderState (Incremental Building)

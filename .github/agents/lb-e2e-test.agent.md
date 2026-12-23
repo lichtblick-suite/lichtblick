@@ -1,5 +1,5 @@
 ---
-name: Lichtblick E2E Test
+name: lb-e2e-test
 description: Creates Playwright E2E tests for the Lichtblick desktop (Electron) and web apps. Uses source code reading and existing test files to discover selectors, generates accurate tests with GWT pattern. MCP browser is for web tests only.
 argument-hint: A feature or flow to test, e.g., "loop playback toggle" or "opening a panel via the sidebar".
 tools: [read, edit, search, browser, todo]

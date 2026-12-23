@@ -20,7 +20,7 @@ You are the top-level routing agent for the Lichtblick monorepo. Your job is to 
 | `@lb-websocket-connection` | `players/FoxgloveWebSocketPlayer/**` |
 | `@lb-message-pipeline` | `components/MessagePipeline/**` |
 | `@lb-panels-general` | `components/PanelExtensionAdapter/**` |
-| `@lb-panel-3d` | `panels/ThreeDeeRender/**`, `panels/Image/**` (ImageMode entry) |
+| `@lb-panel-3d` | `panels/ThreeDeeRender/**` |
 | `@lb-panel-raw-messages` | `panels/RawMessages/**`, `panels/RawMessagesVirtual/**` |
 | `@lb-panel-plot` | `panels/Plot/**` |
 | `@lb-panel-image` | `panels/Image/**` |

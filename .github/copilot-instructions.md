@@ -85,7 +85,7 @@ yarn desktop:start           # Launch Electron app (requires desktop:serve)
 yarn test                    # All unit tests (Jest)
 yarn test:watch              # Watch mode
 yarn test:coverage           # Unit tests with coverage
-yarn lint                    # ESLint + Prettier
+yarn lint                    # ESLint (formatting: Biome)
 yarn test:e2e:web            # Web E2E tests (Playwright)
 yarn test:e2e:desktop        # Desktop E2E tests (Playwright + Electron)
 ```

@@ -8,6 +8,15 @@
 <!-- add `docs` label if this PR requires documentation updates -->
 <!-- add relevant metric tracking for experimental / new features -->
 
+## Performance Evidence
+
+<!-- Required for `perf:` PRs and for changes to players/, MessagePipeline/, ThreeDeeRender/, Plot/ or workers; otherwise write "N/A". -->
+<!-- Run the same scenario on the base commit and on this branch (see benchmark/README.md). -->
+
+| Scenario | Platform | KPI | Base | This PR | Runs (n) |
+| -------- | -------- | --- | ---- | ------- | -------- |
+|          |          |     |      |         |          |
+
 ## Checklist
 
 - [ ] The web version was tested and it is running ok

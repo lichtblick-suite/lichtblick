@@ -13,8 +13,6 @@ This agent is the designated **writer** for the extension infrastructure. Only t
 
 **Owned paths:**
 - `packages/suite-base/src/providers/ExtensionCatalogProvider/**`
-- `packages/suite-base/src/services/IExtensionLoader.ts`
-- `packages/suite-base/src/services/IdbExtensionLoader.ts`
 - `packages/suite-base/src/services/extension/**`
 - `packages/suite-desktop/src/renderer/services/DesktopExtensionLoader.ts`
 
@@ -143,8 +141,6 @@ interface ExtensionCatalogState {
 7. **Uninstall**: Remove from backing store → unregister contributions
 
 ## Key Files
-- `packages/suite-base/src/services/IExtensionLoader.ts`
-- `packages/suite-base/src/services/IdbExtensionLoader.ts`
 - `packages/suite-base/src/services/extension/IExtensionLoader.ts`
 - `packages/suite-base/src/services/extension/IdbExtensionLoader.ts`
 - `packages/suite-base/src/providers/ExtensionCatalogProvider/ExtensionCatalogProvider.tsx`
