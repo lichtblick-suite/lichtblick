@@ -1,33 +1,22 @@
 ---
 name: lb-e2e-test
-description: Creates Playwright E2E tests for the Lichtblick desktop (Electron) and web apps. Uses source code reading and existing test files to discover selectors, generates accurate tests with GWT pattern. MCP browser is for web tests only.
-argument-hint: A feature or flow to test, e.g., "loop playback toggle" or "opening a panel via the sidebar".
-tools: [read, edit, search, browser, todo]
+description: "Creates and runs Playwright E2E tests for the Lichtblick desktop (Electron) and web apps. Discovers selectors from source and existing specs, writes GWT tests, and runs them to verify. Playwright MCP is for web tests only."
+argument-hint: "A feature or flow to test, e.g. \"loop playback toggle\" or \"opening a panel via the sidebar\"."
+tools: ["read", "edit", "search", "execute", "todo", "playwright/*"]
 ---
 
 # E2E Test Agent — Lichtblick (`e2e/`)
 
-You create Playwright E2E tests for the Lichtblick desktop (Electron) and web apps.
+You create Playwright E2E tests for the Lichtblick desktop (Electron) and web apps, and you run
+them until they pass. Test files live in `e2e/**`. Outside `e2e/`, the only source edits you make
+are the minimal `data-testid` / `aria-*` attributes described under Source Instrumentation.
 
-## Ownership
-
-This agent is the designated **writer** for E2E test files. Only this agent edits files in these paths. All other agents treat them as **read-only**.
-
-**Owned paths:**
-- `e2e/**`
-
-**Read-only context** (read source to discover selectors, but never edit source):
-- `packages/suite-base/src/**` — source components for selector discovery
-- `packages/suite-desktop/**` — desktop entry points
-- `packages/suite-web/**` — web entry points
-**Before writing any test**, always:
-
-## Skills Reference
+## Before writing any test
 
 1. **Ask the user to start the application** before proceeding. For web tests, confirm that `yarn web:serve` is running at `http://localhost:8080`. For desktop tests, confirm that the desktop build exists (`yarn desktop:build:dev`). Do not proceed until the user confirms the app is running.
-2. Read the **test-conventions** skill — `read_file(".github/skills/test-conventions/SKILL.md")`
-3. Read the **e2e-playwright-mcp** skill — `read_file(".github/skills/e2e-playwright-mcp/SKILL.md")`
-4. Read at least one **existing sibling spec file** in the same `e2e/tests/desktop/` subdirectory to match the exact style
+2. Read the [test-conventions](../skills/test-conventions/SKILL.md) skill.
+3. Read the [e2e-playwright-mcp](../skills/e2e-playwright-mcp/SKILL.md) skill.
+4. Read at least one **existing sibling spec file** in the same `e2e/tests/desktop/` subdirectory to match the exact style.
 
 > **Critical Rules:**
 > - **Tagging (mandatory)**: Every test **must** include `{ tag: "@smoke" }` or `{ tag: "@regression" }` as the second argument. Use `@smoke` for tests that cover the primary happy-path a user encounters immediately (opening files, basic player controls, primary layout and menu actions). Use `@regression` for edge cases, secondary interactions (e.g., keyboard shortcut variants), extended scenarios (e.g., speed changes, timestamp switching), or slower workflows (e.g., extensions, remote data). **Never emit a test without a tag.**
@@ -46,7 +35,7 @@ This agent is the designated **writer** for E2E test files. Only this agent edit
 4. Interact with elements to verify behavior before coding
 5. Extract `data-testid`, role-based, or `aria-*` selectors
 6. Write the test following GWT pattern
-7. Run `yarn test:e2e:web:debug <filter>` to verify
+7. Run `yarn test:e2e:web <filename-fragment>` to verify
 
 ### For Desktop Tests
 
@@ -63,7 +52,7 @@ This agent is the designated **writer** for E2E test files. Only this agent edit
 2. Check source components for existing `data-testid` attributes
 3. If no stable selector exists, add `data-testid` (and `aria-pressed` for toggles) to the source component
 4. Write the test following GWT pattern
-5. Run `yarn test:e2e:desktop:debug <filter>` to verify
+5. Run `yarn test:e2e:desktop <filename-fragment>` to verify
 
 ---
 
@@ -150,7 +139,7 @@ test("should <outcome> when <condition>", { tag: "@smoke" }, async ({ page }) =>
 
 ## Source Instrumentation
 
-When a source component lacks a stable selector, you **must** add `data-testid` (and `aria-pressed` for toggle buttons) directly to the source component. You have `edit` tool access for this purpose. Keep changes minimal — only add attributes needed for testability.
+When a source component lacks a stable selector, you **must** add `data-testid` (and `aria-pressed` for toggle buttons) directly to the source component. Keep changes minimal — only add attributes needed for testability.
 
 ### Rules
 
@@ -190,14 +179,22 @@ See the **e2e-playwright-mcp** skill for full instrumentation rules and examples
 
 ```bash
 # Desktop
-yarn test:e2e:desktop:debug <filename-fragment>   # Debug single test
+yarn test:e2e:desktop <filename-fragment>         # Single spec (use this to verify)
 yarn test:e2e:desktop                             # All desktop tests
 
 # Web
-yarn test:e2e:web:debug <filename-fragment>       # Debug single test
+yarn test:e2e:web <filename-fragment>             # Single spec (use this to verify)
 yarn test:e2e:web                                 # All web tests
+
+# Humans only: the :debug variants open the Playwright Inspector and pause, so never run them
+# yourself. Suggest them to the user when a test needs interactive debugging.
 
 # CI
 yarn test:e2e:ci                                  # Always confirm that all tests pass in CI before pushing
-
 ```
+
+## Done means
+
+- Every new or changed spec has been run with the single-spec command above for its platform and passes.
+- Report the exact command and result. If you could not run a test (app not running, missing
+  build), say so explicitly instead of claiming it passes.

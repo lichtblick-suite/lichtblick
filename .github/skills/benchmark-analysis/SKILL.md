@@ -629,22 +629,22 @@ at `benchmark/e2e/result/constants.ts` (`PHASES_ORIGINS`).
    - View: `yarn test:e2e:benchmark:viewer --dir <dir> --open`; summary:
      `yarn test:e2e:benchmark:summary`.
    - Harness unit tests after harness questions: `yarn jest --selectProjects benchmark-e2e`.
-8. **Route fixes** to the owning agent (Write-Ownership in `.github/agents/lb-orchestrator.agent.md`):
+8. **Route fixes** by subsystem: name the skill whoever implements the fix should load (see the subsystem map in `AGENTS.md`):
 
-| Code area                                                                                                                   | Owner agent                                     |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `packages/suite-base/src/players/**` (IterablePlayer, BlockLoader, caches, pool, MCAP)                                      | `@lb-player`                                    |
-| `packages/suite-base/src/components/MessagePipeline/**`                                                                     | `@lb-message-pipeline`                          |
-| `packages/suite-base/src/components/PanelExtensionAdapter/**`                                                               | `@lb-panels-general`                            |
-| `packages/suite-base/src/panels/ThreeDeeRender/**`                                                                          | `@lb-panel-3d`                                  |
-| `packages/suite-base/src/panels/Plot/**`                                                                                    | `@lb-panel-plot`                                |
-| `packages/suite-base/src/panels/RawMessages/**`                                                                             | `@lb-panel-raw-messages`                        |
-| `packages/suite-base/src/components/**` (other), `hooks/**`, `context/**`                                                   | `@lb-frontend-dev`                              |
-| `packages/suite-base/src/providers/CurrentLayoutProvider/**`                                                                | `@lb-layouts`                                   |
-| `desktop/**`, `packages/suite-desktop/**`                                                                                   | `@lb-desktop`                                   |
-| `web/**`, `packages/suite-web/**`                                                                                           | `@lb-web`                                       |
-| Unit tests                                                                                                                  | `@lb-unit-test`                                 |
-| `benchmark/**` (harness), `packages/suite-base/src/util/**` (incl. `util/telemetry`), `packages/suite-base/src/PanelAPI/**` | no owning agent: human or general-purpose agent |
+| Code area                                                                                                                   | Subsystem skill              |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `packages/suite-base/src/players/**` (IterablePlayer, BlockLoader, caches, pool, MCAP)                                      | `player-internals`           |
+| `packages/suite-base/src/components/MessagePipeline/**`                                                                     | `message-pipeline`           |
+| `packages/suite-base/src/components/PanelExtensionAdapter/**`                                                               | `panel-extension-api`        |
+| `packages/suite-base/src/panels/ThreeDeeRender/**`                                                                          | `3d-rendering`               |
+| `packages/suite-base/src/panels/Plot/**`                                                                                    | `plot-internals`             |
+| `packages/suite-base/src/panels/RawMessages/**`                                                                             | `panel-raw-messages`         |
+| `packages/suite-base/src/components/**` (other), `hooks/**`, `context/**`                                                   | (conventions in `AGENTS.md`) |
+| `packages/suite-base/src/providers/CurrentLayoutProvider/**`                                                                | `layouts-internals`          |
+| `desktop/**`, `packages/suite-desktop/**`                                                                                   | `electron-internals`         |
+| `web/**`, `packages/suite-web/**`                                                                                           | `web-platform`               |
+| Unit tests                                                                                                                  | `unit-testing`               |
+| `benchmark/**` (harness), `packages/suite-base/src/util/**` (incl. `util/telemetry`), `packages/suite-base/src/PanelAPI/**` | none: ask the user           |
 
 ---
 
@@ -655,12 +655,12 @@ at `benchmark/e2e/result/constants.ts` (`PHASES_ORIGINS`).
 2. **Findings**, ranked by confidence and impact, **at most ~8** unless the user asks for more.
    Either the wide table:
 
-   | #   | Metric evidence (file → JSON path = value) | Code evidence (path:line) | Interpretation | Confidence (high/med/low) | Suggested action / experiment | Owner agent |
+   | #   | Metric evidence (file → JSON path = value) | Code evidence (path:line) | Interpretation | Confidence (high/med/low) | Suggested action / experiment | Subsystem skill |
    | --- | ------------------------------------------ | ------------------------- | -------------- | ------------------------- | ----------------------------- | ----------- |
 
    or, for CLI readability, a compact table plus one evidence list per finding (same content):
 
-   | #   | Finding | Confidence | Owner agent |
+   | #   | Finding | Confidence | Subsystem skill |
    | --- | ------- | ---------- | ----------- |
 
    ```
@@ -679,7 +679,7 @@ at `benchmark/e2e/result/constants.ts` (`PHASES_ORIGINS`).
 Rules: never invent numbers — every number is quoted from an artifact with its file and JSON
 path (or computed from quoted numbers, showing the formula). Quote identifiers verbatim. Answer
 in the user's language. Never modify, create or delete files; shell use is limited to the
-read-only commands of §2.4 / §6; route fixes to owner agents.
+read-only commands of §2.4 / §6; route fixes by subsystem skill.
 
 ---
 

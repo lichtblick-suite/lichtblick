@@ -1,44 +1,77 @@
 ---
 name: "remote-caching"
-description: "Deep implementation details of HTTP-layer caching for remote file access: CachedFilelike, VirtualLRUBuffer, connection management algorithm, BrowserHttpReader, FetchReader streaming, and RequestQueue concurrency control."
+description: "Remote file loading and HTTP-layer caching: BrowserHttpReader range requests, FetchReader, RequestQueue, CachedFilelike/VirtualLRUBuffer/getNewConnection, RemoteFileReadable, MCAP indexed vs unindexed, MultiIterableSource, HydratedSourcePool, mergeSequentialIterators. Use when debugging remote/URL playback, Range/CORS errors, byte-cache budgets or multi-file sessions, or when editing packages/suite-base/src/util/{CachedFilelike,VirtualLRUBuffer,getNewConnection,BrowserHttpReader,FetchReader,RequestQueue}.ts, players/IterablePlayer/Mcap/** or players/IterablePlayer/shared/**."
 ---
 
 # Remote Caching Skill
 
-## Full Pipeline (Remote MCAP)
+## Full Pipeline
+
+### Single Remote File
 
 ```text
-BrowserHttpReader (fetch + Range headers)
+Remote URL (.mcap / .bag)
      │
      ▼
-FetchReader (Streams API → EventEmitter: data/error/end)
+BrowserHttpReader (open: edge-range/probe/GET+abort; fetch: Range requests)
      │
      ▼
-CachedFilelike (LRU block cache via VirtualLRUBuffer)
+FetchReader (Streams API → EventEmitter: data/error/end; queued via globalRequestQueue)
      │
      ▼
-BatchingReadable (coalesces nearby read() calls within a microtask tick)
+CachedFilelike (VirtualLRUBuffer, 10 MiB blocks, ≤ maxConcurrentConnections streams)
+     │
+     ▼
+BatchingReadable (coalesces read() calls in the same microtask tick)
      │
      ▼
 RemoteFileReadable (IReadable adapter: size(), read(offset, size))
      │
-     ▼                              ┌─── Worker boundary ───┐
-McapIndexedReader (footer → summary → chunk index)           │
-     │                                                       │
-     ▼                                                       │
-McapIndexedIterableSource (messageIterator, getBackfillMessages)
-     │                                                       │
-     └───────────────────────────────────────────────────────┘
+     ▼                              ┌─── Worker boundary ───────────────────────┐
+FooterPrefetchingReadable → McapIndexedReader (footer → summary → chunk index)  │
+     │                                                                          │
+     ▼                                                                          │
+McapIndexedIterableSource (messageIterator, getBackfillMessages)                │
+     └──────────────────────────────────────────────────────────────────────────┘
      │
      ▼
-BufferedIterableSource (10s read-ahead, 300MB max, producer-consumer)
+WorkerSerializedIterableSource (Comlink RPC, 17 ms batch reads)
      │
      ▼
-DeserializingIterableSource (lazy deserialization)
+BufferedIterableSource (10 s read-ahead, 300 MB max, producer-consumer)
+     │
+     ▼
+DeserializingIterableSource (lazy deserialization + sampling)
      │
      ▼
 IterablePlayer (tick loop, state machine)
 ```
+
+### Multiple Remote Files
+
+```text
+URLs: [url1.mcap, url2.mcap, url3.mcap]   (comma-separated `url` param)
+     │
+     ▼
+MultiIterableSource (500 MiB total ÷ N, floored at 10 MiB per source)
+     ├── shared HydratedSourcePool (bounds resident McapIndexedReaders by count + bytes)
+     │      ├── McapIterableSource(url1, ~166 MiB cache)
+     │      ├── McapIterableSource(url2, ~166 MiB cache)
+     │      └── McapIterableSource(url3, ~166 MiB cache)
+     ▼ (initialized under a Semaphore)
+mergeSequentialIterators (min-heap, lazy source activation)
+     │
+     ▼
+WorkerSerializedIterableSource → BufferedIterableSource → DeserializingIterableSource → Player
+```
+
+### Cache Layers
+
+1. **VirtualLRUBuffer** — byte-level LRU of the file (10 MiB blocks).
+2. **getNewConnection** — when to open HTTP streams and how far to read ahead (50 MiB default).
+3. **HydratedSourcePool** — resident parsed readers (multi-file only).
+4. **BufferedIterableSource/CachingIterableSource** — time-based read-ahead of messages above the
+   file layer (see [caching-internals](../caching-internals/SKILL.md)).
 
 ---
 
@@ -47,57 +80,75 @@ IterablePlayer (tick loop, state machine)
 **Source**: `packages/suite-base/src/util/CachedFilelike.ts`
 
 ### Purpose
-Provides in-memory LRU caching for streaming file reads. Sits between `BrowserHttpReader` (network) and `RemoteFileReadable` (MCAP reader). Manages a single HTTP connection at a time and intelligently decides when to open new connections.
+Streamed `Filelike` backed by a `VirtualLRUBuffer`. Serves byte ranges from the LRU cache, keeps at
+most `maxConcurrentConnections` underlying fetches active, and optionally performs bounded
+read-ahead / reconnect behavior.
 
 ### Constants
 
 | Constant | Value | Purpose |
 |----------|-------|---------|
 | `CACHE_BLOCK_SIZE` | 10 MiB | VirtualLRUBuffer block granularity |
-| `CLOSE_ENOUGH_BYTES_TO_NOT_START_NEW_CONNECTION` | 5 MiB | Don't interrupt current download if it's within 5MB of the needed byte |
-| `LOGGING_INTERVAL_IN_BYTES` | 300 MiB | Progress log frequency |
-| Default `cacheSizeInBytes` (RemoteFileReadable) | 500 MiB | Total in-memory cache budget |
-
+| `CLOSE_ENOUGH_BYTES_TO_NOT_START_NEW_CONNECTION` | 5 MiB | Don't interrupt a download within 5 MiB of the needed byte |
+| `DEFAULT_MAX_CONCURRENT_CONNECTIONS` | 1 | `McapIterableSource` URL sources and `MultiIterableSource` pass 2 |
+| `LOGGING_INTERVAL_IN_BYTES` | 300 MiB | Download-speed log frequency |
+| Default `cacheSizeInBytes` (RemoteFileReadable) | 500 MiB | `Mcap/constants.ts` `DEFAULT_CACHE_SIZE_BYTES` |
 
 ### Architecture
 ```typescript
 class CachedFilelike {
-  #fileReader: FileReader;           // BrowserHttpReader instance
-  #cacheSizeInBytes: number;         // Max memory (default: Infinity, RemoteFileReadable sets 500MB)
-  #virtualBuffer: VirtualLRUBuffer;  // Block-based LRU memory
-  #currentConnection?: { stream, remainingRange };  // Single active HTTP stream
-  #readRequests: { range, resolve, reject }[];      // Pending read queue
-  #lastResolvedCallbackEnd?: number;                // Read-ahead hint
+  #fileReader: FileReader;              // BrowserHttpReader
+  #cacheSizeInBytes: number;            // default Infinity; RemoteFileReadable sets 500 MiB
+  #readAheadEnabled: boolean;           // default true
+  #readAheadBufferBytes?: number;       // undefined → getNewConnection's 50 MiB default
+  #maxConcurrentConnections: number;
+  #virtualBuffer: VirtualLRUBuffer;
+  #connections: { stream; remainingRange; retryOfErrorAt? }[];
+  #readRequests: { range, resolve, reject, requestTime }[];
+  #activeUncachedReads: Set<{ cancel }>;
+  #lastResolvedCallbackEnd?: number;    // read-ahead hint
 }
 ```
 
+### `open()`
+- Calls `fileReader.open()` → `{ size, prefetched? }`, sizes the `VirtualLRUBuffer` (below) and
+  copies any prefetched edge ranges into it.
+- `setReadAheadBufferBytes()`, `pauseIdleReadAhead()` / `resumeIdleReadAhead()` tune read-ahead
+  (used by `RemoteFileReadable.limitReadAheadForStartup()` / `restoreReadAhead()` during MCAP index
+  initialization, `STARTUP_READ_AHEAD_BUFFER_BYTES` = 64 KiB).
+
 ### Read Flow
-1. `read(offset, length)` → queues a `readRequest` with range and promise
-2. `#updateState()` fires:
-   - Resolves any read requests whose data is already cached (`virtualBuffer.hasData()`)
-   - Calls `getNewConnection()` to decide if a new HTTP stream is needed
-3. If new connection needed → `#setConnection(range)`:
-   - Destroys previous stream
-   - Opens `fileReader.fetch(start, length)` → streaming `FetchReader`
-   - On `data` chunks: copies into `VirtualLRUBuffer`, updates `remainingRange.start`
-   - After each chunk: calls `#updateState()` to resolve newly-satisfiable reads
+1. `read(offset, length)`: if `length > cacheSizeInBytes`, `#readUncached()` fetches the exact range
+   without caching (e.g. a large MCAP summary in a small per-source slice). Otherwise queue a
+   `readRequest` and call `#updateState()`.
+2. `#updateState()`:
+   - `#resolveSatisfiedReadRequests()` — resolve requests whose data `hasData()`.
+   - No pending reads → `#readAheadWhenIdle()` (only when no connection is open and idle read-ahead
+     isn't paused).
+   - Pending reads → `#openConnectionsForReadRequests()`: oldest request has priority; later requests
+     can't evict connections serving earlier ones. At capacity, `#setConnection()` evicts the
+     unprotected connection farthest from the new range.
+3. On `data`: copy into `VirtualLRUBuffer`, advance `remainingRange`, destroy the stream when its
+   range is complete, then `#updateState()`.
 
 ### Error Handling
-- **With `keepReconnectingCallback`**: unlimited retries, callback notified of reconnection state
-- **Without callback**: two errors within 100ms → fatal via `#closeWithError()` (destroys the active stream, rejects all pending `#readRequests`, cancels all `#activeUncachedReads`, resets `#virtualBuffer` to an empty `VirtualLRUBuffer`, and closes)
-- **Single error**: destroys stream, clears connection, calls `#updateState()` to retry
-- `close()` also funnels through `#closeWithError()` so explicit close and fatal shutdown share the same cleanup path
+- **With `keepReconnectingCallback`**: unlimited retries; callback notified on first interruption and
+  on recovery (first data after an error).
+- **Without callback**: if a *retry* connection is interrupted again within 100 ms of the error that
+  caused it, `#closeWithError()` (destroys streams, rejects `#readRequests`, cancels
+  `#activeUncachedReads`, resets the buffer). Concurrent connections failing together are not
+  counted as retries of each other.
+- **Single interruption**: destroy that stream, record `#lastErrorTime`, `#updateState()` retries.
+- `close()` funnels through `#closeWithError()`.
 
 ### VirtualLRUBuffer Initialization
 ```typescript
 if (cacheSizeInBytes >= fileSize) {
-  // Single block covering entire file (no eviction needed)
-  new VirtualLRUBuffer({ size: fileSize });
+  new VirtualLRUBuffer({ size: fileSize });             // single block, no eviction
 } else {
-  // Multiple 10MB blocks with LRU eviction
   new VirtualLRUBuffer({
     size: fileSize,
-    blockSize: CACHE_BLOCK_SIZE,  // 10MB
+    blockSize: CACHE_BLOCK_SIZE,                         // 10 MiB
     numberOfBlocks: Math.ceil(cacheSizeInBytes / CACHE_BLOCK_SIZE) + 2,
   });
 }
@@ -110,38 +161,33 @@ if (cacheSizeInBytes >= fileSize) {
 **Source**: `packages/suite-base/src/util/VirtualLRUBuffer.ts`
 
 ### Purpose
-Represents an entire file in memory using fixed-size blocks, but only keeps `numberOfBlocks` blocks allocated at any time. Evicts least-recently-used blocks to stay within budget.
+Represents an entire file using fixed-size blocks, keeping at most `numberOfBlocks` allocated and
+evicting the least-recently-used ones.
 
 ### Key Properties
-- `byteLength`: total file size this buffer represents
-- `#blockSize`: bytes per block (default ~1GiB, CachedFilelike uses 10MiB)
-- `#numberOfBlocks`: max concurrent blocks (Infinity = no eviction)
-- `#lastAccessedBlockIndices`: LRU order array (tail = most recent)
-- `#rangesWithData`: simplified range array tracking which byte ranges have valid data
+- `byteLength`: total file size represented
+- `#blockSize`: bytes per block (default `kMaxLength / 2`; CachedFilelike uses 10 MiB)
+- `#numberOfBlocks`: max concurrent blocks (`Infinity` = no eviction)
+- `#lastAccessedBlockIndices`: LRU order (tail = most recent)
+- `#rangesWithData`: simplified ranges holding valid data
 
 ### Operations
 
 | Method | Description |
 |--------|-------------|
-| `hasData(start, end)` | Returns true if entire range is cached (backed by `isRangeCoveredByRanges`) |
-| `slice(start, end)` | Returns `Uint8Array` — efficient single-block slice or multi-block copy |
+| `hasData(start, end)` | True if the entire range is cached (`isRangeCoveredByRanges`) |
+| `slice(start, end)` | `Uint8Array` — view for single-block, copy for multi-block |
 | `copyFrom(source, targetStart)` | Writes data, triggers block allocation/eviction |
-| `getRangesWithData()` | Returns minimal list of cached ranges (for `getNewConnection`) |
+| `getRangesWithData()` | Minimal list of cached ranges (input to `getNewConnection`) |
 
 ### Eviction Algorithm
-1. `copyFrom()` calls `#getBlock(index)` for each block the data spans
-2. `#getBlock(index)`:
-   - If block doesn't exist → allocate new `Uint8Array(blockSize)`
-   - Move `index` to end of `#lastAccessedBlockIndices` (mark as most recently used)
-   - If `#lastAccessedBlockIndices.length > #numberOfBlocks`:
-     - `shift()` the least-recently-used index
-     - `delete #blocks[deleteIndex]` (allows GC)
-     - Remove evicted block's range from `#rangesWithData` via interval subtraction
+1. `copyFrom()` calls `#getBlock(index)` for each spanned block.
+2. `#getBlock(index)` allocates `Uint8Array(blockSize)` if missing and moves `index` to the end of
+   `#lastAccessedBlockIndices`.
+3. Over `#numberOfBlocks` → `shift()` the LRU index, `delete #blocks[i]`, subtract its range from
+   `#rangesWithData`.
 
-### Performance Notes
-- When all data fits in one block: `slice()` returns a view (no copy)
-- Multi-block `slice()` requires copying into a new buffer
-- `intervals-fn` library used for range algebra (`simplify`, `unify`, `substract`)
+`intervals-fn` provides the range algebra (`simplify`, `unify`, `substract`).
 
 ---
 
@@ -149,42 +195,34 @@ Represents an entire file in memory using fixed-size blocks, but only keeps `num
 
 **Source**: `packages/suite-base/src/util/getNewConnection.ts`
 
-### Purpose
-Determines whether CachedFilelike should open a new HTTP connection and what byte range to request. Called every time state changes (data received, read resolved, connection closed).
+Decides whether to open a new HTTP connection and for which byte range. Called on every
+`#updateState()`. Inputs include `currentRemainingRange`, `additionalRemainingRanges` (other
+concurrent connections), `readRequestRange`, `downloadedRanges`, `lastResolvedCallbackEnd`,
+`maxRequestSize` (cache size), `fileSize`, `continueDownloadingThreshold` (5 MiB),
+`readAheadEnabled`, `readAheadBufferBytes` (default `READ_AHEAD_BUFFER_SIZE` = 50 MiB).
 
-### Constants
-
-| Constant | Value | Purpose |
-|----------|-------|---------|
-| `READ_AHEAD_BUFFER_SIZE` | 50 MiB | How far ahead to proactively download |
-
-
-### Decision Logic
-
-#### Case 1: Active read request exists
+#### Case 1: Active read request
 ```text
-1. Compute notDownloadedRanges = missingRanges(readRequest, downloadedRanges)
-2. Start new connection if:
-   a. No current connection exists, OR
-   b. Current connection doesn't overlap with needed ranges, OR
-   c. Current connection is >5MB away from first needed byte
-3. If cache ≥ fileSize: download from first gap to next downloaded range
-4. If downloading to end of request: read-ahead up to 50MB from request start
-5. Otherwise: download first missing range
+1. notDownloadedRanges = missingRanges(readRequest, downloadedRanges)
+2. New connection if: no connection, no connection overlaps the needed ranges, or the
+   overlapping one is >5 MiB away from the first needed byte
+3. If cache ≥ fileSize: download from the first gap to the next downloaded range
+4. If downloading to end of request: read ahead up to readAheadBufferBytes from request start
+5. Otherwise: download the first missing range
 ```
 
-#### Case 2: No read request, no connection (proactive read-ahead)
+#### Case 2: No read request, no connection (idle read-ahead)
 ```text
-1. If cache ≥ fileSize: try to download entire file (prefer after lastResolvedCallbackEnd)
-2. If cache < fileSize: download 50MB starting from lastResolvedCallbackEnd
-3. Only download ranges not already cached (via missingRanges)
+1. cache ≥ fileSize: download the whole file (prefer after lastResolvedCallbackEnd)
+2. cache < fileSize: download readAheadBufferBytes from lastResolvedCallbackEnd
+3. Only ranges not already cached
 ```
 
 #### Case 3: Active connection, no read request
-- No action needed — let the current connection continue
+Let it continue.
 
-### Key Insight
-The algorithm prioritizes **sequential reads** — after resolving a read request, it proactively fills the 50MB following that request. This matches MCAP's sequential chunk access pattern during playback.
+Sequential reads are favored: after resolving a read, the following bytes are fetched
+proactively, matching MCAP's sequential chunk access during playback.
 
 ---
 
@@ -192,29 +230,29 @@ The algorithm prioritizes **sequential reads** — after resolving a read reques
 
 **Source**: `packages/suite-base/src/util/BrowserHttpReader.ts`
 
-### `open()` — File Discovery
-1. Makes a full GET request with `cache: "no-store"` (forces fresh response)
-2. **Immediately aborts** the request (only needs headers)
-3. Validates `Accept-Ranges: bytes` header (required for random access)
-4. Extracts `Content-Length` for file size
-5. Returns `{ size, identifier }` where identifier is `ETag` or `Last-Modified`
-
-**Why GET instead of HEAD?**
-- S3 presigned URLs often only permit GET
-- Avoids CORS issues with `Content-Range` exposure
+### `open()` — File Discovery (returns `{ size, identifier, prefetched? }`)
+1. **Same-origin only**: fetch tail (`bytes=-64KiB`) and head (`bytes=0-64KiB`) in parallel
+   (`EDGE_PREFETCH_BYTES`); returned as `prefetched` (footer + small summaries). Suffix ranges are
+   not CORS-safelisted, hence same-origin only.
+2. Otherwise a `bytes=0-0` probe (needs `Content-Range` exposed via CORS).
+3. Fallback: full GET with `cache: "no-store"`, **immediately aborted**; requires
+   `Accept-Ranges: bytes` and `Content-Length`.
+- `identifier` = `ETag` or `Last-Modified`.
+- **GET instead of HEAD**: S3 presigned URLs often allow only GET. `no-store` avoids the browser
+  adding a `range` header that makes some servers omit `accept-ranges`.
 
 ### `fetch(offset, length)` — Range Request
 ```typescript
-const headers = new Headers({ range: `bytes=${offset}-${offset + length - 1}` });
+const headers = new Headers({ range: `bytes=${offset}-${offset + (length - 1)}` });
 const reader = new FetchReader(url, { headers });
 reader.read();
-return reader;  // FileStream interface
+return reader; // FileStream
 ```
 
 ### CORS Requirements (browser)
-- `Access-Control-Allow-Origin` must be set
-- `Access-Control-Expose-Headers` must include `Accept-Ranges`
-- Server must support `Range` request header
+- `Access-Control-Allow-Origin` set
+- `Access-Control-Expose-Headers` includes `Accept-Ranges` (and `Content-Range` for the probe path)
+- Server supports the `Range` header
 
 ---
 
@@ -222,29 +260,11 @@ return reader;  // FileStream interface
 
 **Source**: `packages/suite-base/src/util/FetchReader.ts`
 
-### Purpose
-Wraps the Fetch/Streams API into an EventEmitter pattern (`data`, `error`, `end`) compatible with `CachedFilelike`'s `FileStream` interface.
-
-### Architecture
-```typescript
-class FetchReader extends EventEmitter<{ data, error, end }> {
-  #response: Promise<Response>;    // Queued through globalRequestQueue
-  #reader?: ReadableStreamDefaultReader<Uint8Array>;
-  #controller: AbortController;    // For cancellation
-}
-```
-
-### Read Loop
-```text
-read() → getReader() → reader.read() → emit("data", chunk) → read() [recursive]
-                                      → if done: emit("end")
-                                      → on error: emit("error") unless aborted
-```
-
-### Cancellation
-- `destroy()` sets `#aborted = true` and calls `#controller.abort()`
-- If stream read rejects due to abort → emits `"end"` (graceful)
-- CachedFilelike calls `destroy()` when switching connections
+Wraps Fetch/Streams into an EventEmitter (`data`, `error`, `end`) implementing `FileStream`.
+- `#response` is created through `globalRequestQueue.run(...)`.
+- Read loop: `reader.read()` → `emit("data")` → repeat; `done` → `emit("end")`; errors →
+  `emit("error")` unless aborted.
+- `destroy()` sets `#aborted` and aborts the controller; an abort-caused rejection ends gracefully.
 
 ---
 
@@ -252,24 +272,12 @@ read() → getReader() → reader.read() → emit("data", chunk) → read() [rec
 
 **Source**: `packages/suite-base/src/util/RequestQueue.ts`
 
-### Purpose
-Global concurrency limiter for HTTP fetch requests. Prevents overwhelming the browser's connection pool or the server.
-
-### Configuration
 ```typescript
-const GLOBAL_REQUEST_QUEUE_MAX_CONCURRENT = 10;  // from constants.ts
+// GLOBAL_REQUEST_QUEUE_MAX_CONCURRENT = 10 (packages/suite-base/src/util/constants.ts)
 export const globalRequestQueue = new RequestQueue(GLOBAL_REQUEST_QUEUE_MAX_CONCURRENT);
 ```
-
-### Mechanism
-- `run(fn)`: if `activeCount < maxConcurrent`, executes immediately
-- Otherwise: queues a resolver; when a slot frees, the next queued function is unblocked
-- FIFO ordering for fairness
-
-### Impact on Remote Playback
-- Each `FetchReader` construction goes through this queue
-- Multi-file sources (N files) won't exceed 10 simultaneous HTTP requests even during parallel initialization
-- Prevents browser from queueing requests at the TCP level (which has less visibility)
+- `run(fn)` executes immediately below the limit, otherwise queues FIFO until a slot frees.
+- Every `FetchReader` goes through it, so multi-file sessions never exceed 10 simultaneous fetches.
 
 ---
 
@@ -277,36 +285,25 @@ export const globalRequestQueue = new RequestQueue(GLOBAL_REQUEST_QUEUE_MAX_CONC
 
 **Source**: `packages/suite-base/src/players/IterablePlayer/Mcap/RemoteFileReadable.ts`
 
-### Purpose
-Thin adapter bridging `CachedFilelike` (byte-offset Filelike API) to `McapTypes.IReadable` (bigint offset/size API).
+Adapter from `CachedFilelike` (number offsets) to `McapTypes.IReadable` (bigint offsets).
 
 ```typescript
-const DEFAULT_CACHE_SIZE_BYTES = 1024 * 1024 * 500; // 500MiB
-
+type RemoteFileReadableOptions = {
+  cacheSizeInBytes?: number;        // default 500 MiB
+  readAheadEnabled?: boolean;
+  readAheadBufferBytes?: number;
+  maxConcurrentConnections?: number;
+};
 class RemoteFileReadable {
-  #remoteReader: CachedFilelike;         // Cache size configurable, defaults to 500MiB
-  #batchingReadable: BatchingReadable;   // Coalesces reads before CachedFilelike
-
-  constructor(url: string, options?: { cacheSizeInBytes?: number; readAheadEnabled?: boolean }) {
-    const fileReader = new BrowserHttpReader(url);
-    this.#remoteReader = new CachedFilelike({
-      fileReader,
-      cacheSizeInBytes: options?.cacheSizeInBytes ?? DEFAULT_CACHE_SIZE_BYTES,
-      readAheadEnabled: options?.readAheadEnabled,
-    });
-    const inner = {
-      size: async () => BigInt(this.#remoteReader.size()),
-      read: async (offset, size) => this.#remoteReader.read(Number(offset), Number(size)),
-    };
-    this.#batchingReadable = new BatchingReadable(inner);
-  }
-
-  async size(): Promise<bigint> { return BigInt(this.#remoteReader.size()); }
-  async read(offset: bigint, size: bigint): Promise<Uint8Array> {
-    return await this.#batchingReadable.read(offset, size);  // → coalesced → CachedFilelike
-  }
+  open(): Promise<void>;            // CachedFilelike.open(); call first, may throw
+  size(): Promise<bigint>;
+  read(offset, size): Promise<Uint8Array>; // → BatchingReadable → CachedFilelike (+ telemetry)
+  close(): void;
+  limitReadAheadForStartup(): void; // ≤64 KiB read-ahead, pause idle read-ahead
+  restoreReadAhead(): void;
 }
 ```
+Reads beyond `Number.MAX_SAFE_INTEGER` throw.
 
 ---
 
@@ -314,189 +311,289 @@ class RemoteFileReadable {
 
 **Source**: `packages/suite-base/src/players/IterablePlayer/Mcap/BatchingReadable.ts`
 
-### Purpose
-Coalescing layer between `McapIndexedReader` and `CachedFilelike`. Accumulates `read()` calls that arrive within the same microtask tick, sorts them by offset, and merges those whose gap is `< 64 KiB` (up to a `4 MiB` merged span) into a single underlying read — cutting HTTP Range requests for MCAP files with many small chunks.
+Accumulates `read()` calls in the same microtask tick, sorts by offset, merges those with a gap
+`< 64 KiB` (`BATCH_GAP_THRESHOLD_BYTES`) up to a `4 MiB` span (`BATCH_MAX_COALESCED_BYTES`).
+- Single-member groups are zero-copy; multi-member groups are sliced (copied) so a small result
+  doesn't pin the merged buffer.
+- Only concurrently pending reads coalesce; `McapIndexedReader` reads mostly sequentially, so
+  validate request-count reduction empirically.
 
-### Notes
-- Single-member groups are forwarded zero-copy; multi-member groups are sliced (copied) per request so a small result does not pin the full merged buffer in memory.
-- Only coalesces reads that are concurrently pending in the same tick. `McapIndexedReader` issues reads strictly sequentially (each awaited before the next), so real coalescing depends on concurrent access — validate request-count reduction empirically for a given workload.
+`FooterPrefetchingReadable` (`Mcap/FooterPrefetchingReadable.ts`) wraps the readable during
+`McapIndexedReader.Initialize()` and starts the footer read (37 bytes) as soon as `size()` resolves,
+in parallel with the header reads.
+
+---
+
+## Indexed vs Streaming Decision
+
+**Source**: `packages/suite-base/src/players/IterablePlayer/Mcap/McapIterableSource.ts`
+
+1. `loadDecompressHandlers()` preloads WASM decompression before any read.
+2. `tryCreateIndexedReader()` → `indexed` | `unindexed` | `failed`:
+   - `"File is not indexed"` error, or `chunkIndexes.length === 0` / `channelsById.size === 0` →
+     `unindexed`.
+   - Any other error → `failed` and is **thrown** (never masked as unindexed).
+3. Indexed → `McapIndexedIterableSource` (random access, fast seek).
+4. Unindexed URL → close the readable and stream the whole file via `fetch()` into
+   `McapUnindexedIterableSource` (requires `Content-Length`; files > 1 GB rejected).
+
+### Why indexed reading matters remotely
+- The summary is at the **end** of the file: footer → summary offset → chunk indexes.
+- Afterwards only needed chunks are fetched (`readMessages({ startTime, endTime, topics })`).
+- `McapIndexedIterableSource` uses `validateCrcs: false`; `getBackfillMessages()` runs one
+  `reverse: true` read per topic and stops at the first message.
 
 ---
 
 ## HydratedSourcePool
 
 **Source**: `packages/suite-base/src/players/IterablePlayer/shared/HydratedSourcePool.ts`
+(types in `shared/types.ts`)
 
 ### Purpose
-Bounds resident heavyweight per-file reader objects (for example `McapIndexedReader` instances with chunk indexes, channel schemas, and deserializers) using a hybrid **count + byte** budget. This is a separate layer from `CachedFilelike`: it manages parsed reader objects, not raw downloaded file bytes and not decoded message payloads.
+Bounds resident heavyweight per-file reader objects (e.g. `McapIndexedReader` with chunk indexes,
+channel schemas, deserializers) with a hybrid **count + byte** budget. Separate from
+`CachedFilelike`: it manages parsed reader objects, not downloaded bytes or decoded messages.
 
 ### Key Properties
-- Constructor options are all optional: `HydratedSourcePoolOptions = { maxBytes?, maxCount?, minResident? }`
-- `maxCount` is normalized to `Math.max(1, Math.floor(...))`, or `Infinity` when unset
+- `HydratedSourcePoolOptions = { maxBytes?, maxCount?, minResident?, telemetry?, poolId?, now? }`
+- `maxCount` normalized to `Math.max(1, Math.floor(...))`, or `Infinity` when unset
 - `maxBytes` defaults to `Infinity`
-- `minResident` defaults to `1`, then clamps to `Math.min(maxCount, Math.max(1, Math.floor(...)))`
-- Internal state is a `Map<object, Entry>` where:
-  - `token` = caller-owned identity object for one source
-  - `Entry = { hydrator, value: Promise<unknown>, pins: number, weight: number }`
-- JavaScript `Map` preserves insertion order. Deleting and re-setting an entry on access refreshes recency, so iteration order is LRU order (first entry = least recently used).
+- `minResident` defaults to `1`, clamped to `Math.min(maxCount, Math.max(1, Math.floor(...)))`
+- State is a `Map<object, Entry>` (`token` = caller-owned identity;
+  `Entry = { hydrator, value: Promise<unknown>, pins, weight }`). Delete + re-set on access keeps
+  iteration order = LRU order.
+- `getStats()` and telemetry gauges/counters under `pipeline.hydratedSourcePool.*`
+  (`shared/constants.ts`).
 
-### Architecture
 ```typescript
 type SourceHydrator<T> = {
   open: () => Promise<T>;
   close: (value: T) => Promise<void>;
-  weigh?: (value: T) => number;
+  weigh?: (value: T) => number; // default 1 → pure count cap
 };
-
-type Entry = {
-  hydrator: SourceHydrator<unknown>;
-  value: Promise<unknown>;
-  pins: number;
-  weight: number;
-};
-
-class HydratedSourcePool {
-  #entries: Map<object, Entry>;  // insertion order = LRU order
-  #totalWeight: number;          // sum of resident entry weights
-  #terminated: boolean;
-}
 ```
 
 ### Operations
 
 | Method | Description |
 |--------|-------------|
-| `acquire(token, hydrator)` | Returns a resident value, opening it on demand and pinning it while in use |
-| `release(token)` | Decrements the pin count (never below 0) and opportunistically triggers eviction |
-| `admit(token, hydrator, value)` | Seeds the pool with an already-open value, usually from a source's own initialization path |
-| `terminate()` | Prevents future admission/hydration, clears the pool, and closes every resident value |
+| `acquire(token, hydrator)` | Returns a resident value, opening on demand and pinning while in use |
+| `release(token)` | Decrements pins (never below 0) and fire-and-forgets eviction |
+| `admit(token, hydrator, value)` | Seeds an already-open value (e.g. from `initialize()`/prewarm) |
+| `terminate()` | Blocks future admission/hydration, clears the pool, closes every value |
 
 ### `acquire()` / `release()` lifecycle
-1. `acquire(token, hydrator)` checks `#terminated` first and immediately throws `"HydratedSourcePool has been terminated"` when shutdown has started.
-2. If the token is already resident:
-   - delete + re-set the `Map` entry to refresh LRU position
-   - increment `pins`
-   - await and return the cached `value` promise
-   - if that promise rejects, roll back the pin increment and rethrow so a co-pending failed `open()` does not leak a phantom pin
-3. If the token is not resident:
-   - insert a new entry with `pins: 1`, `value: hydrator.open()`, `weight: 0`
-   - await the value
-   - compute `weight = Math.max(0, hydrator.weigh?.(value) ?? 1)`
-   - add the weight to `#totalWeight`
-   - run eviction and return the value
-4. If a new entry's hydration rejects:
-   - decrement `pins`
-   - only delete the map entry when `this.#entries.get(token) === entry`
-   - this identity guard prevents a late rejection from deleting a newer entry recreated for the same token by another caller
-5. `release(token)` decrements `pins` when the entry still exists, then fires-and-forgets `#evictBeyondCapacity()` so newly unpinned entries can be reclaimed.
+1. Throws `"HydratedSourcePool has been terminated"` after shutdown starts.
+2. Resident token: refresh LRU, increment `pins`, await `value`; on rejection roll back the pin and
+   rethrow (no phantom pin from a co-pending failed `open()`).
+3. New token: insert `{ pins: 1, value: hydrator.open(), weight: 0 }`, await, set
+   `weight = Math.max(0, weigh?.(value) ?? 1)`, add to `#totalWeight` only if the entry is still
+   resident, evict, return.
+4. Hydration failure: decrement `pins`; delete only if `#entries.get(token) === entry` (a late
+   rejection can't delete a newer entry for the same token).
+5. Callers MUST `release(token)` exactly once per `acquire`, ideally in `finally`.
 
 ### `admit()` and `terminate()`
-- `admit(token, hydrator, value)` lets callers seed the pool with an already-hydrated value, avoiding a redundant `open()` call.
-- If the pool is already terminated, `admit()` immediately closes the supplied value instead of retaining it.
-- If the token is already resident, the pool keeps the existing entry, refreshes its LRU position, and closes the redundant newly supplied value.
-- Otherwise it inserts the value as an **unpinned** entry (`pins: 0`), computes weight, updates `#totalWeight`, and runs eviction. A newly admitted value may be evicted immediately if the pool is already over budget.
-- `terminate()` sets `#terminated = true` **before** clearing the map so concurrent or later `acquire()` / `admit()` calls cannot repopulate the pool during shutdown.
-- Shutdown snapshots the entries, clears the map, resets `#totalWeight` to 0, and closes every resolved value in parallel. Each close is individually guarded so one failing `close()` does not stop the rest.
+- Terminated pool → close the supplied value immediately.
+- Token already resident → keep the existing entry, refresh LRU, close the redundant value.
+- Otherwise insert **unpinned** (`pins: 0`), add weight, evict (may evict it immediately).
+- `terminate()` sets `#terminated = true` **before** clearing, resets `#totalWeight`, then closes all
+  values in parallel, each guarded so one failing `close()` doesn't stop the rest.
 
 ### Eviction Algorithm
-`#isOverCapacity()` returns:
-- `false` when `entries.size <= minResident`
-- otherwise `true` when either:
-  - `entries.size > maxCount`, or
-  - `#totalWeight > maxBytes`
+`#isOverCapacity()`: `false` when `size <= minResident`; else `size > maxCount || totalWeight > maxBytes`.
 
-`#evictBeyondCapacity()` then:
-1. Loops while `#isOverCapacity()` remains true
-2. Scans current `Map` iteration order (LRU order)
-3. Picks the **first** entry with `pins === 0`
-4. Deletes it from the map **before** awaiting `close()` so concurrent eviction passes cannot target it twice
-5. Subtracts its weight from `#totalWeight`
-6. Awaits `hydrator.close(value)` and logs errors instead of throwing
+`#evictBeyondCapacity()` repeatedly removes the first (LRU) entry with `pins === 0`, deleting it
+from the map **before** awaiting `close()` (no double eviction), subtracting its weight, and logging
+close errors. If every remaining entry is pinned it stops; the pool may stay over budget by design.
 
-If every remaining entry is pinned, eviction stops early. The pool may temporarily remain over `maxCount` and/or `maxBytes`; that is intentional because pinned entries are actively in use and cannot be evicted.
-
-### Termination Semantics
-- `#terminated` is a hard gate, not just a best-effort hint
-- `acquire()` after termination throws immediately
-- `admit()` after termination discards and closes the supplied value immediately
-- Because the flag is set before the map is cleared, concurrent shutdown cannot race with a new resident entry being retained after `terminate()`
-
-### readerWeight.ts / `estimateReaderWeightBytes`
+### `readerWeight.ts` / `estimateReaderWeightBytes`
 
 **Source**: `packages/suite-base/src/players/IterablePlayer/Mcap/readerWeight.ts`
 
 ```typescript
-export const READER_BASE_BYTES = 2 * 1024 * 1024; // fixed reader/deserializer overhead
-const BYTES_PER_CHUNK_INDEX_BASE = 128; // fixed scalar fields of one ChunkIndex
-const BYTES_PER_MESSAGE_INDEX_ENTRY = 64; // one messageIndexOffsets entry per (chunk, channel)
-const BYTES_PER_CHANNEL = 16 * 1024; // parsed schema + per-channel deserializer
+export const READER_BASE_BYTES = 2 * 1024 * 1024;
+const BYTES_PER_CHUNK_INDEX_BASE = 128;
+const BYTES_PER_MESSAGE_INDEX_ENTRY = 64;   // per (chunk, channel)
+const BYTES_PER_CHANNEL = 16 * 1024;        // parsed schema + deserializer
 
-export function estimateReaderWeightBytes(reader: McapIndexedReader): number {
-  let messageIndexEntries = 0;
-  for (const chunkIndex of reader.chunkIndexes) {
-    messageIndexEntries += chunkIndex.messageIndexOffsets.size;
-  }
-  return (
-    READER_BASE_BYTES +
-    reader.chunkIndexes.length * BYTES_PER_CHUNK_INDEX_BASE +
-    messageIndexEntries * BYTES_PER_MESSAGE_INDEX_ENTRY +
-    reader.channelsById.size * BYTES_PER_CHANNEL
-  );
-}
+READER_BASE_BYTES +
+  reader.chunkIndexes.length * BYTES_PER_CHUNK_INDEX_BASE +
+  messageIndexEntries * BYTES_PER_MESSAGE_INDEX_ENTRY +   // Σ chunkIndex.messageIndexOffsets.size
+  reader.channelsById.size * BYTES_PER_CHANNEL
 ```
 
-This is the `weigh()` heuristic for pooled MCAP readers:
-- `READER_BASE_BYTES` models fixed parser/deserializer overhead
-- chunk-index count, message-index-entry count, and channel count scale the estimate with file complexity
-- there is no `cacheBytes` parameter — the weight reflects only reader/index/channel structure size, not each source's byte-cache allocation (for example its `CachedFilelike` budget)
-
-Absolute values are approximate; the relative weighting is what matters. Heavier readers do not get special eviction priority directly — eviction still removes the next LRU unpinned entry — but heavier readers push the pool over `maxBytes` sooner, causing LRU eviction pressure earlier.
+No byte-cache term — weight reflects reader/index/channel structure only. Absolute values are
+approximate; heavier readers push the pool over `maxBytes` sooner, but eviction is still plain LRU.
 
 ### Session-Persistent Connections & Unpooled Fallback
 
-- **`type: "url"` persistent transport**: pooled indexed URL sources create `RemoteFileReadable` once, stash it in `#persistentReadable`, and reuse that same connection + internal `CachedFilelike` byte cache across every later `HydratedSourcePool.acquire()` re-hydration; the source hydrator's `close()` only tears down the heavyweight `McapIndexedReader` / parsed-channel state. `#persistentReadable.close()` happens in three cases: indexed initialization itself fails, the source falls back to the unindexed streaming path (raw `fetch()` bypasses the pool/readable entirely), or the whole `McapIterableSource` is `terminate()`d at normal session end (the common case for a healthy indexed source). `type: "file"` has no analogous persistent transport because the backing `Blob` is already resident.
-- **Unindexed sources bypass the pool**: if a source ends up unindexed (`chunkIndexes.length === 0`, `channelsById.size === 0`, or the URL fallback path triggers), `McapIterableSource` does **not** `admit()` / `acquire()` it from `HydratedSourcePool` even when a pool exists; it stores the resulting `McapUnindexedIterableSource` in `#eagerInner` for the full session instead, because re-hydrating it would require replaying the whole stream/file from scratch. This still bypasses `maxHydratedSources` / `maxHydratedBytes` (those only bound the indexed/pooled path), but it is no longer untracked: `MultiIterableSource` constructs one `EagerUnindexedGuard` (`shared/EagerUnindexedGuard.ts`) per session and hands it to every source via `McapSource.eagerUnindexedGuard`. On the unindexed branch of `initialize()`, `McapIterableSource` calls `guard.register(sizeBytes)` with the raw file size / `Content-Length` (a cheap, best-effort proxy — `McapUnindexedIterableSource` loads the whole file into memory, so encoded size roughly tracks resident footprint), and `guard.unregister(sizeBytes)` in `terminate()`. The guard only tracks aggregate count/bytes across the session and logs a single `log.warn` the first time `maxEagerUnindexedSources` (default 3) or `maxEagerUnindexedBytes` (default 2 GiB) is exceeded — it never evicts, blocks, or fails a source open, since that would make an otherwise-playable unindexed MCAP unplayable.
+- **`type: "url"` persistent transport**: indexed URL sources create `RemoteFileReadable` once
+  (`#persistentReadable`) and reuse it (connection + `CachedFilelike` cache) across every pool
+  re-hydration; the hydrator's `close()` only drops the `McapIndexedReader`/parsed channels.
+  `#persistentReadable` is closed when indexed init fails, when the source falls back to unindexed
+  streaming, or on `terminate()` (normal session end). `type: "file"` needs no persistent transport
+  (`Blob` is resident).
+- **Unindexed sources bypass the pool**: they are kept in `#eagerInner` for the whole session
+  (re-hydration would replay the whole stream), outside `maxHydratedSources` / `maxHydratedBytes`.
 
 ---
 
-## Multi-File Cache Budget Distribution
+## MultiIterableSource
 
-When `MultiIterableSource` handles multiple remote URLs:
+**Source**: `packages/suite-base/src/players/IterablePlayer/shared/MultiIterableSource.ts`
+
+### Defaults
+
+| Option (`MultiSource`) | Default | Notes |
+|------------------------|---------|-------|
+| `totalCacheSizeInBytes` | 500 MiB | Split across URLs |
+| `minCachePerSourceBytes` | 10 MiB | Floor per source |
+| `readAheadEnabled` | `true` | |
+| `readAheadBufferBytes` | `min(2 MiB, perSourceCache / 4)` when `urls.length > 1` | Single URL: getNewConnection's 50 MiB |
+| `maxConcurrentConnections` | 2 | Lets a disjoint seek open its own connection |
+| `maxHydratedSources` | 4 | Pool `maxCount` |
+| `maxHydratedBytes` | 512 MiB | Pool `maxBytes` |
+| `initConcurrency` | 8 | Normalized to a positive integer |
+| `PREWARM_EARLIEST_COUNT` | 3 | Fixed |
+
+`shared/multiFileHydrationOptions.ts` merges `maxHydratedSources`/`maxHydratedBytes`/
+`initConcurrency` overrides for data source factories and the MCAP worker.
+
+### Cache Budget Distribution
 ```typescript
-const totalCache = dataSource.totalCacheSizeInBytes ?? 500 * 1024 * 1024;  // 500MB total
-const minPerSource = dataSource.minCachePerSourceBytes ?? 10 * 1024 * 1024;  // 10MiB floor
 const perSourceCache = Math.max(minPerSource, Math.floor(totalCache / urls.length));
-// Each McapIterableSource gets perSourceCache for its RemoteFileReadable
+```
+- 2 files → 250 MiB each, 3 → ~166 MiB, 5 → 100 MiB; hundreds → 10 MiB floor.
+- `totalCacheSizeInBytes` is **not a hard cap**: when `perSourceCache * N > totalCache` a
+  `log.warn` reports that the aggregate exceeds the nominal budget.
+- More files = less cache per file = more re-fetches; raise `totalCacheSizeInBytes` for large sets.
+- Raw byte cache (`CachedFilelike`) and `HydratedSourcePool` budgets apply simultaneously and solve
+  different memory problems.
+
+### Initialization
+1. Build one shared `HydratedSourcePool` before branching on `files` vs `urls`; pass `pool` to every
+   source.
+2. Construct N sources with the per-source options above.
+3. `initializeSources()` runs `source.initialize()` under a `Semaphore(initConcurrency)`; results
+   keep input order.
+4. Merge initializations (topics, datatypes, metadata, topicStats, alerts, publishers).
+5. Sort sources by `getStart()`, then `#prewarmEarliestSources()` prewarms the earliest 3 in
+   **reverse** order so the t=0 source is most-recently-used; failures are debug-logged.
+
+- `terminate()`: `Promise.allSettled` over `source.terminate?.()`, logs each rejection, rethrows the
+  first, and always runs `pool.terminate()` in `finally`.
+
+### Iteration and Backfill
+- `messageIterator(opt)`: `filterSourcesByTimeRange(sources, opt.start, opt.end)` →
+  `mergeSequentialIterators`.
+- `getBackfillMessages(args)`: `filterSourcesForBackfill(sources, time)`, then queries sources
+  **newest-first, sequentially**, passing only still-missing topics and stopping once every topic
+  has a message.
+
+### mergeSequentialIterators
+
+**Source**: `packages/suite-base/src/players/IterablePlayer/shared/utils/mergeSequentialIterators.ts`
+
+Min-heap (`heap-js`) merge that only **activates** a source's iterator when playback reaches its
+range — avoiding simultaneous HTTP streams to every file.
+1. Split into `sourcesWithTime` (sorted by start) and `sourcesWithoutTime` (started eagerly).
+2. With `args.start` (seek): skip sources ending before it, activate those containing it. Without:
+   activate only the earliest. Empty initial sources advance to the next pending one.
+3. Before taking the next timed result, activate pending sources starting no later than it. Ties
+   break by source position, so repeated reads return identical order. Alerts pass through.
+4. `finally` closes every active iterator — including the one mid-yield — so pinned pool entries
+   are released.
+
+### sourceTimeOverlap
+
+**Source**: `packages/suite-base/src/players/IterablePlayer/shared/utils/sourceTimeOverlap.ts`
+
+| Function | Logic |
+|----------|-------|
+| `sourceOverlapsRange(source, start, end)` | `[sourceStart, sourceEnd]` overlaps `[start, end]` |
+| `filterSourcesByTimeRange(sources, start, end)` | Keeps overlapping sources |
+| `filterSourcesForBackfill(sources, time)` | Keeps sources with `sourceStart <= time` |
+
+Sources without `getStart()`/`getEnd()` are always included.
+
+---
+
+## Data Source Factory & Worker Pipeline
+
+**Source**: `packages/suite-base/src/dataSources/RemoteDataSourceFactory.tsx`
+
+- `initWorkers` maps `.bag` → `BagIterableSourceWorker.worker` and `.mcap` →
+  `Mcap/McapIterableSourceWorker.worker`.
+- Single URL → `initArgs: { url }`; multiple (comma-separated) →
+  `addMultiFileHydrationOverrides({ urls }, ...)`.
+- `new WorkerSerializedIterableSource({ initWorker, initArgs })` →
+  `new IterablePlayer({ source, readAheadDuration: { sec: 10, nsec: 0 }, ... })`.
+
+```
+Main thread                          Worker
+WorkerSerializedIterableSource       McapIterableSourceWorker.worker.ts
+  initialize() ── Comlink ─────────►   McapIterableSource / MultiIterableSource
+  messageIterator()                    WorkerSerializedIterableSourceWorker
+    ── getMessageCursor() ─────────►   cursor.nextBatch(17 ms)
+    ◄──── results[] ────────────────
 ```
 
-**Example**: 3 remote MCAP files → each gets ~166MB cache budget.
-
-This means:
-- More files = less cache per file = more network re-fetches
-- `MIN_CACHE_PER_SOURCE_BYTES = 10 MiB` prevents multi-file sessions from slicing the total budget so small that a single MCAP summary/index read can crash `CachedFilelike`
-- `dataSource.minCachePerSourceBytes` overrides that floor when a caller needs a different minimum
-- `totalCacheSizeInBytes` is **not a hard aggregate cap**: because `perSourceCache = Math.max(minPerSource, Math.floor(totalCache / numSources))`, the per-source floor can win when there are many sources. When `perSourceCache * numSources > totalCache`, a `log.warn` reports it and the real aggregate cache usage exceeds the nominal `totalCacheSizeInBytes`
-- `readAheadEnabled` still defaults to `true` for both single- and multi-file sessions (unless `dataSource.readAheadEnabled` overrides it); what changes for `urls.length > 1` is `readAheadBufferBytes`, which defaults to `min(2 MiB, perSourceCache / 4)` instead of the legacy 50 MiB default, bounding read-ahead so it doesn't outrun the smaller per-source cache slice
-- For large multi-file datasets, consider increasing `totalCacheSizeInBytes`
-- Each file's CachedFilelike manages its own VirtualLRUBuffer independently
-
-> `totalCacheSizeInBytes` / `perSourceCache` govern the **raw byte cache** for each source's `CachedFilelike` / `RemoteFileReadable`. `HydratedSourcePool` adds a separate resident-reader-object budget (`maxBytes` / `maxCount`) for parsed `McapIndexedReader` instances. Both budgets apply at the same time and solve different memory problems.
+17 ms batches ≈ one 60 fps frame: larger batches delay rendering, smaller ones add RPC overhead.
 
 ---
+
+## Performance Considerations
+
+1. Range requests read only needed MCAP chunks; indexed MCAP is required for good remote performance.
+2. 500 MiB / 10 MiB-block LRU prevents redundant fetches; 50 MiB read-ahead favors sequential access.
+3. Edge-range prefetch and `FooterPrefetchingReadable` cut startup round trips.
+4. Worker sources keep HTTP I/O and parsing off the main thread.
+5. `RequestQueue` (10) prevents connection-pool exhaustion; lazy merge keeps 1–2 streams active.
+6. WASM decompression preload avoids init failures on slow networks.
+7. Many small files hit the 10 MiB floor → more re-fetches and reader churn.
+8. `BatchingReadable` merges same-tick reads before `CachedFilelike`.
+
+## Common Pitfalls
+
+- Missing `Accept-Ranges: bytes` → fails at `open()`.
+- CORS not exposing `Accept-Ranges` / `Content-Range` → range support/size can't be detected.
+- Unindexed MCAP over HTTP → full streaming download, limited to 1 GB.
+- Too many files → per-source floor, aggregate cache above nominal budget, reader churn.
+- Worker teardown races → follow the capture-before-`await` + dispose-in-`finally` pattern of
+  `WorkerSerializedIterableSource.terminate()`.
+- S3 presigned URLs signed for a non-GET method → `BrowserHttpReader.open()` needs GET.
+- Forgetting `release(token)` after `HydratedSourcePool.acquire()` pins entries forever.
 
 ## Key Files Reference
 
 | File | Role |
 |------|------|
 | `packages/suite-base/src/util/CachedFilelike.ts` | LRU-cached streaming file reader |
-| `packages/suite-base/src/util/VirtualLRUBuffer.ts` | Block-level LRU memory management |
+| `packages/suite-base/src/util/VirtualLRUBuffer.ts` | Block-level LRU memory |
 | `packages/suite-base/src/util/getNewConnection.ts` | HTTP connection decision algorithm |
-| `packages/suite-base/src/util/BrowserHttpReader.ts` | HTTP Range request implementation |
-| `packages/suite-base/src/util/FetchReader.ts` | Streams API EventEmitter adapter |
-| `packages/suite-base/src/util/RequestQueue.ts` | Global concurrency limiter (10 max) |
-| `packages/suite-base/src/players/IterablePlayer/Mcap/RemoteFileReadable.ts` | IReadable adapter (500MB default); reads pass through BatchingReadable |
-| `packages/suite-base/src/players/IterablePlayer/Mcap/BatchingReadable.ts` | Coalesces nearby `read()` calls (gap <64KiB, ≤4MiB span) into fewer inner reads |
-| `packages/suite-base/src/players/IterablePlayer/shared/HydratedSourcePool.ts` | Resident-reader pool with LRU eviction across count and byte budgets |
-| `packages/suite-base/src/players/IterablePlayer/shared/multiFileHydrationOptions.ts` | Shared multi-file hydration override merging, used by both data source factories and the MCAP worker |
-| `packages/suite-base/src/players/IterablePlayer/shared/types.ts` | `SourceHydrator` and `HydratedSourcePoolOptions` type definitions |
-| `packages/suite-base/src/players/IterablePlayer/Mcap/readerWeight.ts` | Heuristic weight estimate for pooled MCAP readers |
+| `packages/suite-base/src/util/BrowserHttpReader.ts` | Open + Range requests |
+| `packages/suite-base/src/util/FetchReader.ts` | Streams → EventEmitter adapter |
+| `packages/suite-base/src/util/RequestQueue.ts` | Global concurrency limiter (10) |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/RemoteFileReadable.ts` | `IReadable` adapter (500 MiB default) |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/BatchingReadable.ts` | Read coalescing |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/FooterPrefetchingReadable.ts` | Parallel footer read on init |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/McapIterableSource.ts` | Indexed vs unindexed, pool integration |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/McapIndexedIterableSource.ts` | Chunk-index random access |
+| `packages/suite-base/src/players/IterablePlayer/Mcap/readerWeight.ts` | Pool weight heuristic |
+| `packages/suite-base/src/players/IterablePlayer/shared/HydratedSourcePool.ts` | Resident-reader LRU pool |
+| `packages/suite-base/src/players/IterablePlayer/shared/MultiIterableSource.ts` | Multi-file orchestration |
+| `packages/suite-base/src/players/IterablePlayer/shared/multiFileHydrationOptions.ts` | Hydration override merging |
+| `packages/suite-base/src/players/IterablePlayer/shared/types.ts` | `SourceHydrator`, `HydratedSourcePoolOptions`, `MultiSource` |
+| `packages/suite-base/src/players/IterablePlayer/shared/utils/mergeSequentialIterators.ts` | Lazy heap merge |
+| `packages/suite-base/src/players/IterablePlayer/shared/utils/sourceTimeOverlap.ts` | Time-range filtering |
+| `packages/suite-base/src/dataSources/RemoteDataSourceFactory.tsx` | Remote player creation |
+
+## Related Skills
+
+- [mcap-format](../mcap-format/SKILL.md) — MCAP structure and indexed reading
+- [web-workers](../web-workers/SKILL.md) — Comlink worker patterns
+- [caching-internals](../caching-internals/SKILL.md) — BufferedIterableSource, BlockLoader
+- [player-internals](../player-internals/SKILL.md) — IterablePlayer state machine
+- [performance](../performance/SKILL.md) — network/read latency profiling

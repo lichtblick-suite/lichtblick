@@ -46,7 +46,7 @@ Determine the contributor's git context:
 
 1. Propose the smallest safe fix.
 2. Define regression tests:
-   - Unit tests via `@lb-unit-test`
+   - Unit tests (load the `unit-testing` and `test-conventions` skills)
    - E2E tests via `@lb-e2e-test` when behavior is integration-level
 3. Define validation commands.
 

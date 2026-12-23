@@ -52,7 +52,7 @@ This context is carried forward to Phase 5 (PR creation via the `/lb-open-pr` sk
 1. Analyze impacted areas in the codebase.
 2. Propose implementation steps and testing strategy.
 3. Identify risks and rollback strategy.
-4. Suggest specialist delegation through `@lb-orchestrator` when needed.
+4. Load the subsystem skills for the impacted areas (subsystem map in `AGENTS.md`).
 
 Human checkpoint:
 - Wait for approval of the plan before editing files.

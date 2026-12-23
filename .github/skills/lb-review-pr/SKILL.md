@@ -7,6 +7,8 @@ disable-model-invocation: true
 
 Use this workflow to review a pull request before merge.
 It has two independent phases — run them separately or together depending on what you need.
+Run Phase 1 with the read-only `@lb-reviewer` agent, which follows the output contract in
+`.github/agents/lb-reviewer.agent.md`. Run Phase 2 with the default agent.
 
 ---
 
@@ -107,21 +109,13 @@ and suggested fixes — ready to be given directly to a coding agent.
 Human checkpoint:
 - Show the extracted CodeRabbit prompt and ask the user to confirm before implementing.
 
-6. Once confirmed, delegate implementation to the appropriate specialist agents based on the
-   affected files and finding types:
-
-   | Finding type / affected path | Delegate to |
-   |------------------------------|-------------|
-   | `packages/**/*.tsx`, `packages/**/*.ts` (React/UI) | `@lb-frontend-dev` |
-   | `**/*.test.ts`, `**/*.test.tsx` | `@lb-unit-test` |
-   | `e2e/**` | `@lb-e2e-test` |
-   | `packages/suite-base/src/players/**` | `@lb-player` |
-   | `packages/suite-base/src/panels/**` | relevant `@lb-panel-*` or `@lb-panels-general` |
-   | Cross-cutting or unclear | `@lb-orchestrator` |
+6. Once confirmed, implement the findings yourself. For each affected path, load the subsystem
+   skill listed in the subsystem map in `AGENTS.md` (e.g. `player-internals` for
+   `packages/suite-base/src/players/**`). Hand E2E test changes (`e2e/**`) to `@lb-e2e-test`.
 
 7. After each fix is applied, verify:
    - `yarn lint` passes on affected files
-   - Related tests still pass: `yarn test --testPathPattern=<affected file>`
+   - Related tests still pass: `yarn test <affected test file or directory>`
 8. Do not implement findings marked as **nitpick** or **informational** unless the user
    explicitly requests it.
 

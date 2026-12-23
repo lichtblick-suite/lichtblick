@@ -1084,8 +1084,8 @@ The analysis-only `@lb-benchmark-analyst` agent
 ([`.github/agents/lb-benchmark-analyst.agent.md`](../.github/agents/lb-benchmark-analyst.agent.md))
 interprets the result and overhead JSON files, correlates metric evidence (file → JSON path) with
 code evidence (`path:line`), compares against an optional baseline directory and proposes ranked
-hypotheses and experiments; it never edits files and routes fixes to the owning agent. Its
-knowledge base is the `benchmark-analysis` skill
+hypotheses and experiments; it never edits files (a `preToolUse` hook keeps it read-only) and names
+the subsystem skill for each fix. Its knowledge base is the `benchmark-analysis` skill
 ([`.github/skills/benchmark-analysis/SKILL.md`](../.github/skills/benchmark-analysis/SKILL.md)),
 which maps every telemetry metric, event and KPI to its producer. Example:
 
