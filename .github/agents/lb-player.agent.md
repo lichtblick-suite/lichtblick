@@ -55,7 +55,7 @@ Defined in `packages/suite-base/src/players/constants.ts`:
 - `callServices` — RPC service calls
 - `setSpeed` — non-real-time speed control
 - `playbackControl` — play, pause, seek
-- `pauseLive` — pause/resume a live source (no seek); messages received while paused are discarded. Implemented by `FoxgloveWebSocketPlayer`, `RosbridgePlayer`, `Ros1Player` and `VelodynePlayer` with the shared `players/utils/LivePause` helper
+- `pauseLive` — pause/resume a live source (no seek); messages received while paused are discarded but still counted in the topic stats. Implemented by `FoxgloveWebSocketPlayer`, `RosbridgePlayer`, `Ros1Player` and `VelodynePlayer` with the shared `players/utils/LivePause` helper
 - `getParameters` / `setParameters` — remote parameter access
 
 ### PlayerPresence States
