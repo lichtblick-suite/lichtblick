@@ -7,3 +7,5 @@ export type LivePlaybackControlsProps = Readonly<{
   play: NonNullable<Player["startPlayback"]>;
   pause: NonNullable<Player["pausePlayback"]>;
 }>;
+
+export type LiveStatus = "live" | "paused" | "connecting" | "reconnecting" | "disconnected";

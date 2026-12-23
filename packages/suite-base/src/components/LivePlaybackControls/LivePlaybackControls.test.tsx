@@ -93,6 +93,36 @@ describe("LivePlaybackControls", () => {
     expect(status).toBeInTheDocument();
   });
 
+  it.each([
+    { presence: PlayerPresence.PRESENT, label: "Live" },
+    { presence: PlayerPresence.INITIALIZING, label: "Connecting" },
+    { presence: PlayerPresence.RECONNECTING, label: "Reconnecting" },
+    { presence: PlayerPresence.ERROR, label: "Disconnected" },
+  ])("should show the $label status while playing with $presence presence", ({
+    presence,
+    label,
+  }) => {
+    // Given
+    renderControls({ isPlaying: true, presence });
+
+    // When
+    const status = screen.queryByText(label);
+
+    // Then
+    expect(status).toBeInTheDocument();
+  });
+
+  it("should keep showing the paused status while reconnecting", () => {
+    // Given
+    renderControls({ isPlaying: false, presence: PlayerPresence.RECONNECTING });
+
+    // When
+    const status = screen.queryByText("Paused");
+
+    // Then
+    expect(status).toBeInTheDocument();
+  });
+
   it("should not show the paused status before the first data is received", () => {
     // Given
     renderControls({ noActiveData: true });

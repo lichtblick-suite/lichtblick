@@ -15,7 +15,7 @@ import {
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 
 import { useStyles } from "./LivePlaybackControls.style";
-import { LivePlaybackControlsProps } from "./types";
+import { LivePlaybackControlsProps, LiveStatus } from "./types";
 
 const selectPresence = (ctx: MessagePipelineContext) => ctx.playerState.presence;
 const selectHasActiveData = (ctx: MessagePipelineContext) =>
@@ -32,6 +32,29 @@ function isFromInteractiveControl(event: KeyboardEvent): boolean {
   return target instanceof Element && target.closest(INTERACTIVE_CONTROL_SELECTOR) != undefined;
 }
 
+// Pausing is the user's choice, so it is shown even when the connection is lost.
+function getLiveStatus({
+  isPaused,
+  presence,
+}: {
+  isPaused: boolean;
+  presence: PlayerPresence;
+}): LiveStatus {
+  if (isPaused) {
+    return "paused";
+  }
+  switch (presence) {
+    case PlayerPresence.PRESENT:
+      return "live";
+    case PlayerPresence.INITIALIZING:
+      return "connecting";
+    case PlayerPresence.RECONNECTING:
+      return "reconnecting";
+    default:
+      return "disconnected";
+  }
+}
+
 export function LivePlaybackControls({
   play,
   pause,
@@ -42,6 +65,7 @@ export function LivePlaybackControls({
   const hasActiveData = useMessagePipeline(selectHasActiveData);
   const isPaused = useMessagePipeline(selectIsPaused);
   const disabled = !hasActiveData || presence === PlayerPresence.ERROR;
+  const status = getLiveStatus({ isPaused, presence });
 
   const togglePlayPause = useCallback(() => {
     if (disabled) {
@@ -72,9 +96,14 @@ export function LivePlaybackControls({
     <div className={classes.root}>
       <KeyListener global keyDownHandlers={keyDownHandlers} />
       <div className={classes.side}>
-        <span className={cx(classes.indicator, { [classes.indicatorPaused]: isPaused })} />
+        <span
+          className={cx(classes.indicator, {
+            [classes.indicatorPaused]: status === "paused",
+            [classes.indicatorNotConnected]: status !== "paused" && status !== "live",
+          })}
+        />
         <Typography variant="caption" className={classes.label}>
-          {isPaused ? t("paused") : t("live")}
+          {t(status)}
         </Typography>
       </div>
       <HoverableIconButton

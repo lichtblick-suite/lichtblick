@@ -4,6 +4,9 @@
 export const livePlaybackControls = {
   live: "Live",
   paused: "Paused",
+  connecting: "Connecting",
+  reconnecting: "Reconnecting",
+  disconnected: "Disconnected",
   pauseLiveData: "Pause live data",
   resumeLiveData: "Resume live data",
 };

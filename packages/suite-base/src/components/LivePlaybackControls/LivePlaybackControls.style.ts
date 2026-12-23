@@ -29,6 +29,9 @@ export const useStyles = makeStyles()((theme) => ({
   indicatorPaused: {
     backgroundColor: theme.palette.warning.main,
   },
+  indicatorNotConnected: {
+    backgroundColor: theme.palette.text.disabled,
+  },
   label: {
     fontWeight: theme.typography.fontWeightMedium,
     textTransform: "uppercase",
