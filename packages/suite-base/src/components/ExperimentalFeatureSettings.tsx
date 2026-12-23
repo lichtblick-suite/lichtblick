@@ -48,6 +48,11 @@ function useFeatures(): Feature[] {
       name: t("memoryUseIndicator"),
       description: <>{t("memoryUseIndicatorDescription")}</>,
     },
+    {
+      key: AppSetting.UNSUBSCRIBE_ON_LIVE_PAUSE,
+      name: t("unsubscribeOnLivePause"),
+      description: <>{t("unsubscribeOnLivePauseDescription")}</>,
+    },
   ];
 
   if (process.env.NODE_ENV === "development") {

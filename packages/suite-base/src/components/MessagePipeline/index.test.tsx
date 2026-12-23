@@ -22,11 +22,20 @@ import { act, renderHook } from "@testing-library/react";
 import { PropsWithChildren, useCallback, useState } from "react";
 import { DeepPartial } from "ts-essentials";
 
+import { AppSetting } from "@lichtblick/suite-base/AppSetting";
 import { AlertsContext } from "@lichtblick/suite-base/context/AlertsContext";
-import AppConfigurationContext from "@lichtblick/suite-base/context/AppConfigurationContext";
+import AppConfigurationContext, {
+  AppConfigurationValue,
+} from "@lichtblick/suite-base/context/AppConfigurationContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
-import { Player, PlayerPresence, TopicStats } from "@lichtblick/suite-base/players/types";
+import {
+  Player,
+  PlayerPresence,
+  PlayerStateActiveData,
+  TopicStats,
+} from "@lichtblick/suite-base/players/types";
 import MockCurrentLayoutProvider from "@lichtblick/suite-base/providers/CurrentLayoutProvider/MockCurrentLayoutProvider";
+import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
 import delay from "@lichtblick/suite-base/util/delay";
 import { makeMockAppConfiguration } from "@lichtblick/suite-base/util/makeMockAppConfiguration";
 
@@ -48,7 +57,13 @@ async function doubleAct(fn: () => Promise<void>) {
   await act(async () => await promise);
 }
 
-function makeTestHook({ player }: { player?: Player }) {
+function makeTestHook({
+  player,
+  appConfigurationEntries,
+}: {
+  player?: Player;
+  appConfigurationEntries?: [string, AppConfigurationValue][];
+}) {
   const all: MessagePipelineContext[] = [];
   function Hook() {
     const value = useMessagePipeline(useCallback((ctx) => ctx, []));
@@ -57,7 +72,7 @@ function makeTestHook({ player }: { player?: Player }) {
   }
   let currentPlayer = player;
   function Wrapper({ children }: PropsWithChildren) {
-    const [config] = useState(() => makeMockAppConfiguration());
+    const [config] = useState(() => makeMockAppConfiguration(appConfigurationEntries));
     return (
       <AppConfigurationContext.Provider value={config}>
         <AlertsContext.Provider value={alertsStore as never}>
@@ -832,6 +847,92 @@ describe("MessagePipelineProvider/useMessagePipeline", () => {
       pausePlayback: result.current.pausePlayback != undefined,
       seekPlayback: result.current.seekPlayback != undefined,
     }).toEqual({ startPlayback: true, pausePlayback: true, seekPlayback: false });
+  });
+
+  describe("unsubscribing while live data is paused", () => {
+    const SUBSCRIPTIONS = [{ topic: "/live" }];
+
+    async function emitActiveData(
+      player: FakePlayer,
+      activeData: Partial<PlayerStateActiveData>,
+    ): Promise<void> {
+      await doubleAct(async () => {
+        await player.emit({ activeData: PlayerBuilder.activeData(activeData) });
+      });
+      // Flushes the debounced player subscriptions.
+      await act(async () => {
+        await delay(0);
+      });
+    }
+
+    async function renderSubscribedPlayer({
+      capability = PLAYER_CAPABILITIES.pauseLive,
+      unsubscribeOnLivePause,
+    }: {
+      capability?: (typeof PLAYER_CAPABILITIES)[keyof typeof PLAYER_CAPABILITIES];
+      unsubscribeOnLivePause?: boolean;
+    }): Promise<FakePlayer> {
+      const player = new FakePlayer();
+      player.setCapabilities([capability]);
+      const { Hook, Wrapper } = makeTestHook({
+        player,
+        appConfigurationEntries: [[AppSetting.UNSUBSCRIBE_ON_LIVE_PAUSE, unsubscribeOnLivePause]],
+      });
+      const { result } = renderHook(Hook, { wrapper: Wrapper });
+      act(() => {
+        result.current.setSubscriptions("panel", SUBSCRIPTIONS);
+      });
+      await emitActiveData(player, { isPlaying: true });
+      return player;
+    }
+
+    it("should unsubscribe the player while paused when the setting is enabled", async () => {
+      // Given
+      const player = await renderSubscribedPlayer({ unsubscribeOnLivePause: true });
+
+      // When
+      await emitActiveData(player, { isPlaying: false });
+
+      // Then
+      expect(player.subscriptions).toEqual([]);
+    });
+
+    it("should subscribe the player again on resume when the setting is enabled", async () => {
+      // Given
+      const player = await renderSubscribedPlayer({ unsubscribeOnLivePause: true });
+      await emitActiveData(player, { isPlaying: false });
+
+      // When
+      await emitActiveData(player, { isPlaying: true });
+
+      // Then
+      expect(player.subscriptions).toEqual(SUBSCRIPTIONS);
+    });
+
+    it("should keep the player subscriptions while paused by default", async () => {
+      // Given
+      const player = await renderSubscribedPlayer({});
+
+      // When
+      await emitActiveData(player, { isPlaying: false });
+
+      // Then
+      expect(player.subscriptions).toEqual(SUBSCRIPTIONS);
+    });
+
+    it("should keep the player subscriptions while seekable playback is paused", async () => {
+      // Given
+      const player = await renderSubscribedPlayer({
+        capability: PLAYER_CAPABILITIES.playbackControl,
+        unsubscribeOnLivePause: true,
+      });
+
+      // When
+      await emitActiveData(player, { isPlaying: false });
+
+      // Then
+      expect(player.subscriptions).toEqual(SUBSCRIPTIONS);
+    });
   });
 
   it("closes player on unmount", () => {
