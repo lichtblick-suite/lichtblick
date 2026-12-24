@@ -1434,18 +1434,27 @@ export default class FoxgloveWebSocketPlayer implements Player {
           updatedDatatypes ??= new Map(this.#datatypes);
           updatedDatatypes.set(name, types);
 
-          const fullTypeName = dataTypeToFullName(name);
-          if (maybeRos && fullTypeName !== name) {
-            updatedDatatypes.set(fullTypeName, {
-              ...types,
-              name: types.name ? dataTypeToFullName(types.name) : undefined,
-            });
-          }
+          this.#registerRosDatatypeAlias(updatedDatatypes, name, types, { maybeRos });
         }
       }
     }
     if (updatedDatatypes != undefined) {
       this.#datatypes = updatedDatatypes; // Signal that datatypes changed.
+    }
+  }
+
+  #registerRosDatatypeAlias(
+    datatypes: MessageDefinitionMap,
+    name: string,
+    types: MessageDefinition,
+    { maybeRos }: { maybeRos: boolean },
+  ): void {
+    const fullTypeName = dataTypeToFullName(name);
+    if (maybeRos && fullTypeName !== name) {
+      datatypes.set(fullTypeName, {
+        ...types,
+        name: types.name ? dataTypeToFullName(types.name) : undefined,
+      });
     }
   }
 }
