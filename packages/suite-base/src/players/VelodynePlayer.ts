@@ -34,6 +34,7 @@ import {
   Topic,
   TopicStats,
 } from "@lichtblick/suite-base/players/types";
+import { LiveEmitTimer } from "@lichtblick/suite-base/players/utils/LiveEmitTimer";
 import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { Model, RawPacket, ReturnMode, packetRate } from "@lichtblick/velodyne-cloud";
@@ -96,7 +97,12 @@ export default class VelodynePlayer implements Player {
   #parsedMessages: MessageEvent[] = []; // Queue of messages that we'll send in next _emitState() call
   #metricsCollector: PlayerMetricsCollectorInterface;
   #presence: PlayerPresence = PlayerPresence.INITIALIZING;
-  #emitTimer?: ReturnType<typeof setTimeout>;
+  #emitTimer = new LiveEmitTimer({
+    emit: () => {
+      this.#emitState();
+    },
+    livePause: this.#livePause,
+  });
 
   // track issues within the player
   #alerts: PlayerAlert[] = [];
@@ -243,13 +249,7 @@ export default class VelodynePlayer implements Player {
     }
 
     // Time is always moving forward even if we don't get messages from the device.
-    // If we are not connected, don't emit updates since we are not longer getting new data
-    if (this.#presence === PlayerPresence.PRESENT && !this.#livePause.isPaused()) {
-      if (this.#emitTimer != undefined) {
-        clearTimeout(this.#emitTimer);
-      }
-      this.#emitTimer = setTimeout(this.#emitState, 100);
-    }
+    this.#emitTimer.schedule(this.#presence);
 
     const currentTime = this.#livePause.currentTime(fromMillis(Date.now()));
     const messages = this.#parsedMessages;
@@ -312,10 +312,7 @@ export default class VelodynePlayer implements Player {
       void this.#socket.dispose();
       this.#socket = undefined;
     }
-    if (this.#emitTimer != undefined) {
-      clearTimeout(this.#emitTimer);
-      this.#emitTimer = undefined;
-    }
+    this.#emitTimer.cancel();
     // this.#metricsCollector.close();
     this.#totalBytesReceived = 0;
     this.#seq = 0;

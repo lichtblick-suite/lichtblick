@@ -41,6 +41,7 @@ import {
   TopicStats,
   TopicWithSchemaName,
 } from "@lichtblick/suite-base/players/types";
+import { LiveEmitTimer } from "@lichtblick/suite-base/players/utils/LiveEmitTimer";
 import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { bagConnectionsToDatatypes } from "@lichtblick/suite-base/util/bagConnectionsHelper";
@@ -123,7 +124,12 @@ export default class RosbridgePlayer implements Player {
   #metricsCollector: PlayerMetricsCollectorInterface;
   #presence: PlayerPresence = PlayerPresence.NOT_PRESENT;
   #alerts = new PlayerAlertManager();
-  #emitTimer?: ReturnType<typeof setTimeout>;
+  #emitTimer = new LiveEmitTimer({
+    emit: () => {
+      this.#emitState();
+    },
+    livePause: this.#livePause,
+  });
   #serviceTypeCache = new Map<string, Promise<string>>();
   readonly #sourceId: string;
   #rosVersion: 1 | 2 | undefined;
@@ -380,14 +386,8 @@ export default class RosbridgePlayer implements Player {
       });
     }
 
-    // When connected
     // Time is always moving forward even if we don't get messages from the server.
-    if (this.#presence === PlayerPresence.PRESENT && !this.#livePause.isPaused()) {
-      if (this.#emitTimer != undefined) {
-        clearTimeout(this.#emitTimer);
-      }
-      this.#emitTimer = setTimeout(this.#emitState, 100);
-    }
+    this.#emitTimer.schedule(this.#presence);
 
     const currentTime = this.#livePause.currentTime(this.#getCurrentTime());
     const messages = this.#parsedMessages;
@@ -437,10 +437,7 @@ export default class RosbridgePlayer implements Player {
     if (this.#rosClient) {
       this.#rosClient.close();
     }
-    if (this.#emitTimer != undefined) {
-      clearTimeout(this.#emitTimer);
-      this.#emitTimer = undefined;
-    }
+    this.#emitTimer.cancel();
   }
 
   public setSubscriptions(subscriptions: SubscribePayload[]): void {
