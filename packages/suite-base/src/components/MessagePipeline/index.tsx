@@ -26,6 +26,7 @@ import CurrentLayoutContext, {
 } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks/useAppConfigurationValue";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import {
   Player,
   PlayerAlert,
@@ -48,6 +49,7 @@ import { MessagePipelineContext } from "./types";
 export type { MessagePipelineContext };
 
 const EMPTY_GLOBAL_VARIABLES: GlobalVariables = Object.freeze({});
+const EMPTY_SUBSCRIPTIONS: Immutable<SubscribePayload[]> = Object.freeze([]);
 
 // exported only for MockMessagePipelineProvider
 export const ContextInternal = createContext<StoreApi<MessagePipelineInternalState> | undefined>(
@@ -101,6 +103,9 @@ type ProviderProps = {
 
 const selectRenderDone = (state: MessagePipelineInternalState) => state.renderDone;
 const selectSubscriptions = (state: MessagePipelineInternalState) => state.public.subscriptions;
+const selectIsLivePaused = ({ public: { playerState } }: MessagePipelineInternalState) =>
+  playerState.activeData?.isPlaying === false &&
+  playerState.capabilities.includes(PLAYER_CAPABILITIES.pauseLive);
 
 export function MessagePipelineProvider({ children, player }: ProviderProps): React.ReactElement {
   const promisesToWaitForRef = useRef<FramePromise[]>([]);
@@ -122,6 +127,13 @@ export function MessagePipelineProvider({ children, player }: ProviderProps): Re
   }, [player]);
 
   const subscriptions = useStore(store, selectSubscriptions);
+  const isLivePaused = useStore(store, selectIsLivePaused);
+  const [unsubscribeOnLivePause = false] = useAppConfigurationValue<boolean>(
+    AppSetting.UNSUBSCRIBE_ON_LIVE_PAUSE,
+  );
+  // The panels keep their subscriptions, so they are sent to the player again on resume.
+  const playerSubscriptions =
+    isLivePaused && unsubscribeOnLivePause ? EMPTY_SUBSCRIPTIONS : subscriptions;
 
   // Debounce the subscription updates for players. This batches multiple subscribe calls
   // into one update for the player which avoids fetching data that will be immediately discarded.
@@ -141,8 +153,8 @@ export function MessagePipelineProvider({ children, player }: ProviderProps): Re
   }, [debouncedPlayerSetSubscriptions]);
 
   useEffect(
-    () => debouncedPlayerSetSubscriptions(subscriptions),
-    [debouncedPlayerSetSubscriptions, subscriptions],
+    () => debouncedPlayerSetSubscriptions(playerSubscriptions),
+    [debouncedPlayerSetSubscriptions, playerSubscriptions],
   );
 
   // Slow down the message pipeline framerate to the given FPS if it is set to less than 60

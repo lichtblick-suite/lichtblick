@@ -41,12 +41,18 @@ import {
   TopicStats,
   TopicWithSchemaName,
 } from "@lichtblick/suite-base/players/types";
+import { LiveEmitTimer } from "@lichtblick/suite-base/players/utils/LiveEmitTimer";
+import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { bagConnectionsToDatatypes } from "@lichtblick/suite-base/util/bagConnectionsHelper";
 
 const log = Log.getLogger(__dirname);
 
-const CAPABILITIES = [PLAYER_CAPABILITIES.advertise, PLAYER_CAPABILITIES.callServices];
+const CAPABILITIES = [
+  PLAYER_CAPABILITIES.advertise,
+  PLAYER_CAPABILITIES.callServices,
+  PLAYER_CAPABILITIES.pauseLive,
+];
 
 type RosNodeDetails = Record<
   "subscriptions" | "publications" | "services",
@@ -103,6 +109,7 @@ export default class RosbridgePlayer implements Player {
   } = {};
   #start?: Time; // The time at which we started playing.
   #clockTime?: Time; // The most recent published `/clock` time, if available
+  #livePause = new LivePause();
   // active subscriptions
   #topicSubscriptions = new Map<string, roslib.Topic>();
   #requestedSubscriptions: SubscribePayload[] = []; // Requested subscriptions by setSubscriptions()
@@ -117,7 +124,12 @@ export default class RosbridgePlayer implements Player {
   #metricsCollector: PlayerMetricsCollectorInterface;
   #presence: PlayerPresence = PlayerPresence.NOT_PRESENT;
   #alerts = new PlayerAlertManager();
-  #emitTimer?: ReturnType<typeof setTimeout>;
+  #emitTimer = new LiveEmitTimer({
+    emit: () => {
+      this.#emitState();
+    },
+    livePause: this.#livePause,
+  });
   #serviceTypeCache = new Map<string, Promise<string>>();
   readonly #sourceId: string;
   #rosVersion: 1 | 2 | undefined;
@@ -374,16 +386,10 @@ export default class RosbridgePlayer implements Player {
       });
     }
 
-    // When connected
     // Time is always moving forward even if we don't get messages from the server.
-    if (this.#presence === PlayerPresence.PRESENT) {
-      if (this.#emitTimer != undefined) {
-        clearTimeout(this.#emitTimer);
-      }
-      this.#emitTimer = setTimeout(this.#emitState, 100);
-    }
+    this.#emitTimer.schedule(this.#presence);
 
-    const currentTime = this.#getCurrentTime();
+    const currentTime = this.#livePause.currentTime(this.#getCurrentTime());
     const messages = this.#parsedMessages;
     this.#parsedMessages = [];
     return this.#listener({
@@ -405,7 +411,7 @@ export default class RosbridgePlayer implements Player {
         startTime: start,
         endTime: currentTime,
         currentTime,
-        isPlaying: true,
+        isPlaying: !this.#livePause.isPaused(),
         speed: 1,
         // We don't support seeking, so we need to set this to any fixed value. Just avoid 0 so
         // that we don't accidentally hit falsy checks.
@@ -431,10 +437,7 @@ export default class RosbridgePlayer implements Player {
     if (this.#rosClient) {
       this.#rosClient.close();
     }
-    if (this.#emitTimer != undefined) {
-      clearTimeout(this.#emitTimer);
-      this.#emitTimer = undefined;
-    }
+    this.#emitTimer.cancel();
   }
 
   public setSubscriptions(subscriptions: SubscribePayload[]): void {
@@ -481,6 +484,15 @@ export default class RosbridgePlayer implements Player {
         if (!this.#providerTopics) {
           return;
         }
+        const isPaused = this.#livePause.isPaused();
+        // Messages received while paused are discarded before deserialization, but still counted
+        // so the topic stats show that the stream is alive. /clock is still read to keep the clock
+        // current.
+        if (isPaused && topicName !== "/clock") {
+          this.#countTopicMessage(topicName);
+          this.#emitState();
+          return;
+        }
         try {
           const buffer = (message as { bytes: ArrayBuffer }).bytes;
           const bytes = new Uint8Array(buffer);
@@ -498,12 +510,10 @@ export default class RosbridgePlayer implements Player {
               this.#clockTime = time;
             }
           }
-          const receiveTime = this.#getCurrentTime();
-
-          if (this.#parsedTopics.has(topicName)) {
+          if (!isPaused && this.#parsedTopics.has(topicName)) {
             const msg: MessageEvent = {
               topic: topicName,
-              receiveTime,
+              receiveTime: this.#getCurrentTime(),
               message: innerMessage,
               schemaName,
               sizeInBytes: bytes.byteLength,
@@ -511,16 +521,7 @@ export default class RosbridgePlayer implements Player {
             this.#parsedMessages.push(msg);
           }
           this.#alerts.removeAlert(alertId);
-
-          // Update the message count for this topic
-          let stats = this.#providerTopicsStats.get(topicName);
-          if (this.#topicSubscriptions.has(topicName)) {
-            if (!stats) {
-              stats = { numMessages: 0 };
-              this.#providerTopicsStats.set(topicName, stats);
-            }
-            stats.numMessages++;
-          }
+          this.#countTopicMessage(topicName);
         } catch (error) {
           this.#alerts.addAlert(alertId, {
             severity: "error",
@@ -628,13 +629,17 @@ export default class RosbridgePlayer implements Player {
     });
   }
 
-  // Bunch of unsupported stuff. Just don't do anything for these.
   public startPlayback(): void {
-    // no-op
+    if (this.#livePause.resume()) {
+      this.#emitState();
+    }
   }
   public pausePlayback(): void {
-    // no-op
+    if (this.#livePause.pause()) {
+      this.#emitState();
+    }
   }
+  // Bunch of unsupported stuff. Just don't do anything for these.
   public seekPlayback(_time: Time): void {
     // no-op
   }
@@ -683,6 +688,18 @@ export default class RosbridgePlayer implements Player {
 
   #getCurrentTime(): Time {
     return this.#clockTime ?? fromMillis(Date.now());
+  }
+
+  #countTopicMessage(topicName: string): void {
+    if (!this.#topicSubscriptions.has(topicName)) {
+      return;
+    }
+    let stats = this.#providerTopicsStats.get(topicName);
+    if (!stats) {
+      stats = { numMessages: 0 };
+      this.#providerTopicsStats.set(topicName, stats);
+    }
+    stats.numMessages++;
   }
 
   // Refreshes the full system state graph. Runs in the background so we don't

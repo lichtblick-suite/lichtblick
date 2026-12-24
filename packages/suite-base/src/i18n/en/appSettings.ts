@@ -27,6 +27,9 @@ export const appSettings = {
   stepSize: "Step size",
   memoryUseIndicator: "Memory use indicator",
   memoryUseIndicatorDescription: "Show the app memory use in the sidebar.",
+  unsubscribeOnLivePause: "Unsubscribe while live data is paused",
+  unsubscribeOnLivePauseDescription:
+    "Unsubscribe from all topics while live data is paused to save bandwidth, and subscribe again on resume. Topic statistics stop while paused, and depending on the server, latched topics may not be received again.",
   syncLichtblickInstances: "Sync Lichtblick instances",
   syncLichtblickInstancesDescription:
     "Activates the button in the right lower corner of the application to sync Lichtblick instances opened.",

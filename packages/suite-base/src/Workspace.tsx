@@ -36,6 +36,7 @@ import { EventsList } from "@lichtblick/suite-base/components/EventsList";
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
+import { LivePlaybackControls } from "@lichtblick/suite-base/components/LivePlaybackControls";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -172,7 +173,8 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     availableSources,
     selectSource,
     isPlaying,
-    playerEvents: { play, pause },
+    // Dropping layouts or extensions only pauses seekable playback; live data keeps streaming.
+    playerEvents: seek ? { play, pause } : { play: undefined, pause: undefined },
   });
 
   // Store stable reference to avoid re-running effects unnecessarily
@@ -751,6 +753,11 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
               isPlaying={isPlaying}
               getTimeInfo={getTimeInfo}
             />
+          </div>
+        )}
+        {play && pause && !seek && (
+          <div style={{ flexShrink: 0 }} data-testid="live-playback-controls">
+            <LivePlaybackControls play={play} pause={pause} />
           </div>
         )}
       </div>

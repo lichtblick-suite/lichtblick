@@ -47,6 +47,10 @@ export const PLAYER_CAPABILITIES = {
   // Ability to play, pause, and seek in time.
   playbackControl: "playbackControl",
 
+  // Ability to pause and resume a live data source. Messages received while paused are discarded
+  // and seeking is not supported.
+  pauseLive: "pauseLive",
+
   // List and retrieve values for configuration key/value pairs
   getParameters: "getParameters",
 
