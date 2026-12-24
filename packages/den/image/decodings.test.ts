@@ -205,6 +205,16 @@ describe("decodeMono8", () => {
       ]),
     );
   });
+  it("uses the color converter when there is one", () => {
+    const output = new Uint8ClampedArray(2 * 4);
+    decodeMono8(new Uint8Array([0, 51]), 2, 1, 2, output, (value) => ({
+      r: value / 255,
+      g: 1,
+      b: 0,
+      a: 0,
+    }));
+    expect(output).toEqual(new Uint8ClampedArray([0, 255, 0, 255, 51, 255, 0, 255]));
+  });
   it("rejects invalid row step", () => {
     const width = 4;
     const height = 2;
