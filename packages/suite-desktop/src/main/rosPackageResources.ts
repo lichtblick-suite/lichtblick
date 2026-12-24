@@ -216,9 +216,16 @@ export function registerRosPackageProtocolHandlers(): void {
   });
 }
 
-/** Enable fetch for custom URL schemes. */
+/**
+ * Enable fetch for custom URL schemes.
+ *
+ * The app is loaded from file://, so every request to these schemes is cross-origin and is blocked
+ * without `corsEnabled`.
+ */
 export function registerRosPackageProtocolSchemes(): void {
+  const privileges = { supportFetchAPI: true, corsEnabled: true };
   protocol.registerSchemesAsPrivileged([
-    { scheme: "package", privileges: { supportFetchAPI: true } },
+    { scheme: "package", privileges },
+    { scheme: "x-foxglove-converted-tiff", privileges },
   ]);
 }
