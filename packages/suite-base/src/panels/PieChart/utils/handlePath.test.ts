@@ -93,4 +93,88 @@ describe("handlePath", () => {
 
     expect(newState.latestMessage).toEqual(initialState.latestMessage);
   });
+
+  it("should detect variable slices inside nested unary, binary, and call expressions", () => {
+    // Given
+    const astWithVar = {
+      topicName: "/a",
+      raw: "abs(-(/a.arr[$idx] + 1))",
+      ast: {
+        type: "call",
+        functionName: "abs",
+        syntax: "prefix",
+        args: [
+          {
+            type: "unary",
+            operator: "-",
+            operand: {
+              type: "binary",
+              operator: "+",
+              left: {
+                type: "path",
+                path: {
+                  topicName: "/a",
+                  topicNameRepr: "/a",
+                  messagePath: [
+                    { type: "name", name: "arr", repr: "arr" },
+                    { type: "slice", start: { variableName: "idx", startLoc: 13 }, end: 5 },
+                  ],
+                },
+              },
+              right: { type: "literal", value: 1n, repr: "1" },
+            },
+          },
+        ],
+      },
+    };
+    const astWithoutVar = {
+      ...astWithVar,
+      raw: "abs(-(/a.arr[0] + 1))",
+      ast: {
+        ...astWithVar.ast,
+        args: [
+          {
+            type: "unary",
+            operator: "-",
+            operand: {
+              type: "binary",
+              operator: "+",
+              left: {
+                type: "path",
+                path: {
+                  topicName: "/a",
+                  topicNameRepr: "/a",
+                  messagePath: [
+                    { type: "name", name: "arr", repr: "arr" },
+                    { type: "slice", start: 0, end: 0 },
+                  ],
+                },
+              },
+              right: { type: "literal", value: 1n, repr: "1" },
+            },
+          },
+        ],
+      },
+    };
+    const initialState = PieChartBuilder.pieChartState();
+
+    // When
+    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(astWithVar);
+    const withVarState = handlePath({
+      state: initialState,
+      action: { type: "path", path: astWithVar.raw },
+    });
+
+    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(astWithoutVar);
+    const withoutVarState = handlePath({
+      state: initialState,
+      action: { type: "path", path: astWithoutVar.raw },
+    });
+
+    // Then
+    expect(withVarState.pathParseError).toBe(
+      "Message paths using variables are not currently supported",
+    );
+    expect(withoutVarState.pathParseError).toBeUndefined();
+  });
 });

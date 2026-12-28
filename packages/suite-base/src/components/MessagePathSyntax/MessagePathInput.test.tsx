@@ -280,5 +280,63 @@ describe("MessagePathInput Component", () => {
       expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
       plotDerivative.unmount();
     });
+
+    it("should validate slices, time structs, unary ops, variables, validTypes, untyped topics, and quoted invalid compound syntax", () => {
+      // Given
+      mockTopics = [
+        { name: "/motor", schemaName: "custom/Motor" },
+        { name: "/untyped" },
+        { name: "/missing_schema", schemaName: "UnknownSchema" },
+      ];
+      mockDatatypes = new Map([
+        [
+          "custom/Motor",
+          {
+            definitions: [
+              { name: "cmd", type: "float64", isArray: false, isComplex: false },
+              { name: "arr", type: "float64", isArray: true, isComplex: false },
+              { name: "stamp", type: "builtin_interfaces/Time", isArray: false, isComplex: true },
+            ],
+          },
+        ],
+        [
+          "builtin_interfaces/Time",
+          {
+            definitions: [
+              { name: "sec", type: "int32", isArray: false, isComplex: false },
+              { name: "nsec", type: "uint32", isArray: false, isComplex: false },
+            ],
+          },
+        ],
+      ]);
+
+      // When / Then: unary negation and Time struct arithmetic are valid
+      for (const validPath of ["-/motor.cmd", "/motor.stamp + 1", "/untyped.x + 1"]) {
+        const view = renderComponent({ path: validPath });
+        expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+        view.unmount();
+      }
+
+      // When / Then: unfiltered multi-slice, missing topic/schema, unset variable, and invalid quoted compound syntax error
+      for (const invalidPath of [
+        "/motor.arr[:] * 2",
+        "/unknown.cmd + 1",
+        "/missing_schema.cmd + 1",
+        "/motor.arr[$unset] * 2",
+        '"/motor \\"x\\"" +',
+      ]) {
+        const view = renderComponent({ path: invalidPath });
+        expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+        view.unmount();
+      }
+
+      // When / Then: non-numeric validTypes rejects compound arithmetic
+      const nonNumericTarget = renderComponent({
+        path: "/motor.cmd + 1",
+        validTypes: ["string"],
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      nonNumericTarget.unmount();
+    });
   });
 });
