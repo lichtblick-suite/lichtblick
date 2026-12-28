@@ -59,8 +59,10 @@ function TablePanel({ config, saveConfig }: Props) {
   const { topics } = useDataSourceInfo();
   const topicsByName = React.useMemo(() => {
     const map: Record<string, true> = {};
-    for (const topic of topics) {
-      map[topic.name] = true;
+    if (Array.isArray(topics)) {
+      for (const topic of topics) {
+        map[topic.name] = true;
+      }
     }
     return map;
   }, [topics]);

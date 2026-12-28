@@ -25,7 +25,7 @@ import {
   tryParseMessagePathExpression,
   MessagePath,
   MessagePathExpression,
-  MessagePathSlice,
+  MessagePathPart,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
   PrimitiveType,
@@ -165,7 +165,9 @@ function hasUnquotedCompoundSyntax(input: string): boolean {
   return false;
 }
 
-function sameSliceBound(a: MessagePathSlice["start"], b: MessagePathSlice["end"]): boolean {
+type SlicePart = Extract<MessagePathPart, { type: "slice" }>;
+
+function sameSliceBound(a: SlicePart["start"], b: SlicePart["end"]): boolean {
   if (typeof a === "object" && typeof b === "object") {
     return a.variableName === b.variableName;
   }

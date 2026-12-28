@@ -78,8 +78,10 @@ function StateTransitions(props: StateTransitionPanelProps) {
   const { topics: dataSourceTopics } = useDataSourceInfo();
   const topicsByName = useMemo(() => {
     const map: Record<string, true> = {};
-    for (const topic of dataSourceTopics) {
-      map[topic.name] = true;
+    if (Array.isArray(dataSourceTopics)) {
+      for (const topic of dataSourceTopics) {
+        map[topic.name] = true;
+      }
     }
     return map;
   }, [dataSourceTopics]);
