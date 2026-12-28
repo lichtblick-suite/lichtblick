@@ -7,7 +7,7 @@
 
 import { Opaque } from "ts-essentials";
 
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePathExpression } from "@lichtblick/message-path";
 import type { Immutable, Time, MessageEvent } from "@lichtblick/suite";
 import type { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import type { PlayerState } from "@lichtblick/suite-base/players/types";
@@ -37,7 +37,7 @@ export type SeriesItem = {
   /** The original index of this series in config.paths */
   configIndex: number;
   messagePath: string;
-  parsed: MessagePath;
+  parsed: Immutable<MessagePathExpression>;
   color: string;
   /** Used for points when lines are also shown to provide extra contrast */
   contrastColor: string;

@@ -7,13 +7,14 @@
 
 import { unwrap } from "@lichtblick/den/monads";
 import { makeComlinkWorkerMock } from "@lichtblick/den/testing";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import {
   MessageBlock,
   PlayerPresence,
   PlayerState,
   PlayerStateActiveData,
 } from "@lichtblick/suite-base/players/types";
+import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 
 import { SeriesConfigKey, SeriesItem } from "./IDatasetsBuilder";
 import { TimestampDatasetsBuilder } from "./TimestampDatasetsBuilder";
@@ -29,7 +30,7 @@ function buildSeriesItems(
   paths: (Partial<PlotPath> & { key?: string; value: string })[],
 ): SeriesItem[] {
   return paths.map((item, idx) => {
-    const parsed = unwrap(parseMessagePath(item.value));
+    const parsed = unwrap(parseMessagePathExpression(item.value));
     const key = (item.key ?? String(idx)) as SeriesConfigKey;
 
     return {
@@ -779,7 +780,7 @@ describe("TimestampDatasetsBuilder", () => {
     builder.setSeries([
       {
         configIndex: 3,
-        parsed: parseMessagePath("/foo.val")!,
+        parsed: parseMessagePathExpression("/foo.val")!,
         color: "red",
         contrastColor: "blue",
         enabled: true,
@@ -823,5 +824,87 @@ describe("TimestampDatasetsBuilder", () => {
         }),
       ],
     });
+  });
+
+  it("should evaluate inline arithmetic, derivative on expressions, and map division-by-zero Infinity to gaps", async () => {
+    // Given
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(
+      buildSeriesItems([
+        { value: "/motor.cmd.abs() - /motor.meas" },
+        { value: "(/motor.meas * 2).derivative()" },
+        { value: "/motor.cmd / /motor.denom" },
+      ]),
+    );
+
+    // When
+    builder.handleMessageRange(
+      [
+        MessageEventBuilder.messageEvent({
+          topic: "/motor",
+          receiveTime: { sec: 0, nsec: 0 },
+          message: { cmd: -10, meas: 3, denom: 2 },
+        }),
+        MessageEventBuilder.messageEvent({
+          topic: "/motor",
+          receiveTime: { sec: 1, nsec: 0 },
+          message: { cmd: -12, meas: 5, denom: 0 },
+        }),
+        MessageEventBuilder.messageEvent({
+          topic: "/motor",
+          receiveTime: { sec: 2, nsec: 0 },
+          message: { cmd: -20, meas: 8, denom: 4 },
+        }),
+      ],
+      { isReset: true },
+      { sec: 0, nsec: 0 },
+    );
+
+    const result = await builder.getViewportDatasets({
+      size: { width: 1_000, height: 1_000 },
+      bounds: {},
+    });
+
+    // Then
+    expect(result.datasetsByConfigIndex[0]?.data).toEqual([
+      { x: 0, y: 7, value: 7 },
+      { x: 1, y: 7, value: 7 },
+      { x: 2, y: 12, value: 12 },
+    ]);
+    expect(result.datasetsByConfigIndex[1]?.data).toEqual([
+      { x: 1, y: 4, value: 4 },
+      { x: 2, y: 6, value: 6 },
+    ]);
+    expect(result.datasetsByConfigIndex[2]?.data).toEqual([
+      { x: 0, y: -5, value: -5 },
+      { x: 1, y: NaN, value: null },
+      { x: 2, y: -5, value: -5 },
+    ]);
+  });
+
+  it("should coalesce long contiguous NaN runs during downsampling so MAX_POINTS is respected", async () => {
+    // Given
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(buildSeriesItems([{ value: "/motor.num / /motor.denom" }]));
+    const messages = Array.from({ length: 5_000 }, (_unused, idx) =>
+      MessageEventBuilder.messageEvent({
+        topic: "/motor",
+        receiveTime: { sec: idx, nsec: 0 },
+        message: { num: 10, denom: idx === 0 || idx === 4_999 ? 2 : 0 },
+      }),
+    );
+
+    // When
+    builder.handleMessageRange(messages, { isReset: true }, { sec: 0, nsec: 0 });
+    const result = await builder.getViewportDatasets({
+      size: { width: 100, height: 100 },
+      bounds: {},
+    });
+    const data = result.datasetsByConfigIndex[0]?.data ?? [];
+    const nanCount = data.filter((pt) => Number.isNaN(pt.y)).length;
+
+    // Then
+    expect(data.length).toBeLessThanOrEqual(200);
+    expect(nanCount).toBeGreaterThanOrEqual(1);
   });
 });

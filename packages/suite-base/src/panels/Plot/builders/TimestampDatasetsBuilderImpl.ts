@@ -90,6 +90,49 @@ function getDerivativeY(
   return (item.y - prevY) / (item.x - prevX);
 }
 
+function flushPendingGap(pendingGapIndex: number | undefined, target: number[]): boolean {
+  if (pendingGapIndex == undefined) {
+    return false;
+  }
+  target.push(pendingGapIndex);
+  return true;
+}
+
+/**
+ * Ensures each contiguous run of NaN items is represented by at most one NaN index in
+ * `downsampledIndices`, preventing long `/ 0` gap runs from bypassing `MAX_POINTS`.
+ */
+function insertCoalescedGapIndices(
+  items: readonly IndexedDatum[],
+  downsampledIndices: number[],
+): void {
+  const kept = new Set(downsampledIndices);
+  let added = false;
+  let inGapRun = false;
+  let pendingGapIndex: number | undefined;
+
+  for (const item of items) {
+    if (!Number.isNaN(item.y)) {
+      added = flushPendingGap(pendingGapIndex, downsampledIndices) || added;
+      pendingGapIndex = undefined;
+      inGapRun = false;
+      continue;
+    }
+    if (kept.has(item.index)) {
+      inGapRun = true;
+      pendingGapIndex = undefined;
+    } else if (!inGapRun) {
+      inGapRun = true;
+      pendingGapIndex = item.index;
+    }
+  }
+
+  added = flushPendingGap(pendingGapIndex, downsampledIndices) || added;
+  if (added) {
+    downsampledIndices.sort((a, b) => a - b);
+  }
+}
+
 export class TimestampDatasetsBuilderImpl {
   #seriesByKey = new Map<SeriesConfigKey, Series>();
 
@@ -117,7 +160,7 @@ export class TimestampDatasetsBuilderImpl {
       const xBounds: Bounds1D = { min: Number.MAX_VALUE, max: Number.MIN_VALUE };
       const yBounds: Bounds1D = { min: Number.MAX_VALUE, max: Number.MIN_VALUE };
 
-      const derivative = series.config.parsed.modifier === "derivative";
+      const derivative = series.config.parsed.timeSeriesModifier === "derivative";
 
       // Trim the dataset down to the view area. include one point on either side so it appears
       // to extend out of the view area.
@@ -187,14 +230,8 @@ export class TimestampDatasetsBuilderImpl {
             ? downsampleTimeseries(items, downsampleViewport, maxPoints)
             : downsampleScatter(items, downsampleViewport);
 
-      if (dataset.showLine === true) {
-        const downsampledIndexSet = new Set(downsampledIndices);
-        for (const item of items) {
-          if (Number.isNaN(item.y) && !downsampledIndexSet.has(item.index)) {
-            downsampledIndices.push(item.index);
-          }
-        }
-        downsampledIndices.sort((a, b) => a - b);
+      if (items.length >= min && dataset.showLine === true) {
+        insertCoalescedGapIndices(items, downsampledIndices);
       }
 
       // When a series is downsampled the points are disabled as a visual indicator that
@@ -258,7 +295,7 @@ export class TimestampDatasetsBuilderImpl {
     const allData: IndexedDatum[] = series.full.slice();
     allData.push(...series.current);
 
-    if (series.config.parsed.modifier !== "derivative") {
+    if (series.config.parsed.timeSeriesModifier !== "derivative") {
       return allData;
     }
 

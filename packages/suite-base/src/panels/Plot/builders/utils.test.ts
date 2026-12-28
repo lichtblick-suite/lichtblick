@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { unwrap } from "@lichtblick/den/monads";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
@@ -19,7 +19,7 @@ function makeSeriesItem({
   value,
   ...rest
 }: { key: string; value: string } & Partial<SeriesItem>): { config: SeriesItem } {
-  const parsed = unwrap(parseMessagePath(value));
+  const parsed = unwrap(parseMessagePathExpression(value));
   return {
     config: {
       configIndex: 0,

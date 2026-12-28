@@ -9,7 +9,7 @@ import * as _ from "lodash-es";
 
 import { unwrap } from "@lichtblick/den/monads";
 import { makeComlinkWorkerMock } from "@lichtblick/den/testing";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 import {
   MessageBlock,
@@ -17,6 +17,7 @@ import {
   PlayerState,
   PlayerStateActiveData,
 } from "@lichtblick/suite-base/players/types";
+import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 
 import { CustomDatasetsBuilder } from "./CustomDatasetsBuilder";
 import { CustomDatasetsBuilderImpl } from "./CustomDatasetsBuilderImpl";
@@ -32,7 +33,7 @@ function buildSeriesItems(
   paths: (Partial<PlotPath> & { key?: string; value: string })[],
 ): SeriesItem[] {
   return paths.map((item, idx) => {
-    const parsed = unwrap(parseMessagePath(item.value));
+    const parsed = unwrap(parseMessagePathExpression(item.value));
     const key = (item.key ?? String(idx)) as SeriesConfigKey;
 
     return {
@@ -87,7 +88,7 @@ describe("CustomDatasetsBuilder", () => {
   it("should render a gap by mapping a null value to NaN", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val[:]"));
+    builder.setXPath(parseMessagePathExpression("/foo.val[:]"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -141,7 +142,7 @@ describe("CustomDatasetsBuilder", () => {
   it("should dataset from current messages", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -262,7 +263,7 @@ describe("CustomDatasetsBuilder", () => {
   it("should build updates from message ranges", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -389,7 +390,7 @@ describe("CustomDatasetsBuilder", () => {
   it("should reset full data when isReset is true", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries(
       buildSeriesItems([{ enabled: true, timestampMethod: "receiveTime", value: "/bar.val" }]),
     );
@@ -467,7 +468,7 @@ describe("CustomDatasetsBuilder", () => {
   ] as const)("combines all values from arrays (%s)", async (type) => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.values[:].val"));
+    builder.setXPath(parseMessagePathExpression("/foo.values[:].val"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -587,7 +588,7 @@ describe("CustomDatasetsBuilder", () => {
   it("supports toggling series enabled state", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -679,11 +680,11 @@ describe("CustomDatasetsBuilder", () => {
   it("leaves gaps in datasetsByConfigIndex for missing series", async () => {
     const builder = new CustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries([
       {
         configIndex: 3,
-        parsed: parseMessagePath("/foo.val")!,
+        parsed: parseMessagePathExpression("/foo.val")!,
         color: "red",
         contrastColor: "blue",
         enabled: true,
@@ -727,5 +728,38 @@ describe("CustomDatasetsBuilder", () => {
         }),
       ],
     });
+  });
+
+  it("should support bigint integer literals in custom X-axis math expressions without serialization errors", async () => {
+    // Given
+    const builder = new CustomDatasetsBuilder();
+    builder.setXPath(parseMessagePathExpression("/foo.val * 2"));
+    builder.setXPath(parseMessagePathExpression("/foo.val  *  2"));
+    builder.setSeries(buildSeriesItems([{ value: "/bar.val + 10" }]));
+
+    // When
+    builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          MessageEventBuilder.messageEvent({
+            topic: "/foo",
+            receiveTime: { sec: 0, nsec: 0 },
+            message: { val: 5 },
+          }),
+          MessageEventBuilder.messageEvent({
+            topic: "/bar",
+            receiveTime: { sec: 0, nsec: 0 },
+            message: { val: 7 },
+          }),
+        ],
+      }),
+    );
+    const result = await builder.getViewportDatasets({
+      size: { width: 1_000, height: 1_000 },
+      bounds: {},
+    });
+
+    // Then
+    expect(result.datasetsByConfigIndex[0]?.data).toEqual([{ x: 10, y: 17, value: 17 }]);
   });
 });

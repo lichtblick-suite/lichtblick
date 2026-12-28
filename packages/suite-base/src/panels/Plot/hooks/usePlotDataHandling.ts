@@ -3,8 +3,8 @@
 
 import { useEffect, useMemo } from "react";
 
-import { parseMessagePath } from "@lichtblick/message-path";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { CurrentCustomDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot/builders/CurrentCustomDatasetsBuilder";
 import { CustomDatasetsBuilder } from "@lichtblick/suite-base/panels/Plot/builders/CustomDatasetsBuilder";
@@ -46,13 +46,13 @@ const usePlotDataHandling = (
         return;
       }
 
-      const parsed = parseMessagePath(xAxisPath.value);
+      const parsed = parseMessagePathExpression(xAxisPath.value);
       if (!parsed) {
         datasetsBuilder.setXPath(undefined);
         return;
       }
 
-      datasetsBuilder.setXPath(fillInGlobalVariablesInPath(parsed, globalVariables));
+      datasetsBuilder.setXPath(fillInGlobalVariablesInExpression(parsed, globalVariables));
     }
   }, [datasetsBuilder, globalVariables, xAxisPath]);
 

@@ -5,16 +5,16 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 
 import { pathToSubscribePayload } from "./subscription";
 
 describe("subscription", () => {
   describe("pathToPayload", () => {
     const toPayload = (path: string) => {
-      const parsed = parseMessagePath(path);
+      const parsed = parseMessagePathExpression(path);
       if (parsed == undefined) {
-        throw new Error(`invalid path: ${path}`);
+        return undefined;
       }
 
       return pathToSubscribePayload(parsed, "full");
@@ -55,6 +55,24 @@ describe("subscription", () => {
         preloadType: "full",
         fields: ["header", "bar", "fox"],
       });
+    });
+
+    it("should subscribe to the union of fields and leading filters across multi-field expressions", () => {
+      // Given / When
+      const payload = toPayload("/foo{mode==1}.cmd.abs() - /foo{state==2}.meas * 2");
+
+      // Then
+      expect(payload).toEqual({
+        topic: "/foo",
+        preloadType: "full",
+        fields: ["header", "cmd", "mode", "meas", "state"],
+      });
+    });
+
+    it("should return undefined for constant-only or incomplete whole-topic expressions", () => {
+      // Given / When / Then
+      expect(toPayload("2 * 4")).toBeUndefined();
+      expect(toPayload("/foo + 1")).toBeUndefined();
     });
   });
 });

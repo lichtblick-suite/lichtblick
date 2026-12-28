@@ -4,10 +4,10 @@ import type { Theme } from "@mui/material";
 import { EventEmitter } from "eventemitter3";
 import * as _ from "lodash-es";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { stringifyMessagePath } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { UseSubscribeMessageRange } from "@lichtblick/suite-base/components/PanelExtensionAdapter/useSubscribeMessageRange";
 import { InteractionEvent, Scale } from "@lichtblick/suite-base/panels/Plot/types";
 import { PlotXAxisVal } from "@lichtblick/suite-base/panels/Plot/utils/config";
@@ -49,18 +49,18 @@ jest.mock(
 );
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 jest.mock(
   "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems",
   () => ({
-    fillInGlobalVariablesInPath: jest.fn(),
+    fillInGlobalVariablesInExpression: jest.fn(),
   }),
 );
 
 jest.mock("@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath", () => ({
-  stringifyMessagePath: jest.fn(),
+  stringifyMessagePathExpression: jest.fn(),
 }));
 
 jest.mock("./utils/subscription", () => ({
@@ -990,9 +990,9 @@ describe("PlotCoordinator", () => {
 
     it("should correctly process paths and generate series", () => {
       const config = PlotBuilder.config();
-      (parseMessagePath as jest.Mock).mockReturnValue(BasicBuilder.string());
-      (fillInGlobalVariablesInPath as jest.Mock).mockReturnValue(undefined);
-      (stringifyMessagePath as jest.Mock).mockReturnValue("");
+      (parseMessagePathExpression as jest.Mock).mockReturnValue(BasicBuilder.string());
+      (fillInGlobalVariablesInExpression as jest.Mock).mockReturnValue(undefined);
+      (stringifyMessagePathExpression as jest.Mock).mockReturnValue("");
 
       plotCoordinator.handleConfig(config, "light", {});
 
@@ -1013,11 +1013,13 @@ describe("PlotCoordinator", () => {
         paths: [messagePath, messagePath],
       });
 
-      (parseMessagePath as jest.Mock).mockReturnValue({
+      (parseMessagePathExpression as jest.Mock).mockReturnValue({
         topicName: messagePath.value,
       });
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation((parsed) => parsed);
-      (stringifyMessagePath as jest.Mock).mockImplementation((parsed) => parsed.topicName ?? "");
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation((parsed) => parsed);
+      (stringifyMessagePathExpression as jest.Mock).mockImplementation(
+        (parsed) => parsed.topicName ?? "",
+      );
 
       plotCoordinator.handleConfig(plotConfig, "light", {});
 
@@ -1050,11 +1052,13 @@ describe("PlotCoordinator", () => {
           topic: "/foo",
           preloadType: "full",
         });
-        (parseMessagePath as jest.Mock).mockImplementation((value) => ({
+        (parseMessagePathExpression as jest.Mock).mockImplementation((value) => ({
           topicName: value,
         }));
-        (fillInGlobalVariablesInPath as jest.Mock).mockImplementation((parsed) => parsed);
-        (stringifyMessagePath as jest.Mock).mockImplementation((parsed) => parsed.topicName ?? "");
+        (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation((parsed) => parsed);
+        (stringifyMessagePathExpression as jest.Mock).mockImplementation(
+          (parsed) => parsed.topicName ?? "",
+        );
       });
 
       it("populates seriesKeysByTopic from paths with a valid subscribe payload", () => {
@@ -1127,7 +1131,7 @@ describe("PlotCoordinator", () => {
           timestampMethod: "receiveTime",
           enabled: true,
         });
-        (parseMessagePath as jest.Mock).mockImplementation((value) => ({
+        (parseMessagePathExpression as jest.Mock).mockImplementation((value) => ({
           topicName: value,
         }));
 

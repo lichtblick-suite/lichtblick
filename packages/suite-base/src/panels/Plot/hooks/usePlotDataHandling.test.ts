@@ -16,13 +16,13 @@ import usePlotDataHandling from "./usePlotDataHandling";
 import { IndexDatasetsBuilder } from "../builders/IndexDatasetsBuilder";
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 jest.mock(
   "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems",
   () => ({
-    fillInGlobalVariablesInPath: jest.fn(),
+    fillInGlobalVariablesInExpression: jest.fn(),
   }),
 );
 

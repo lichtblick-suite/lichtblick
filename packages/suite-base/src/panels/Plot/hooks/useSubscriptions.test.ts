@@ -6,8 +6,8 @@
 import { renderHook } from "@testing-library/react";
 import { ComponentProps, createElement, PropsWithChildren } from "react";
 
-import { parseMessagePath } from "@lichtblick/message-path";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
 import { recordPipelineTickTelemetry } from "@lichtblick/suite-base/components/MessagePipeline/pipelineTelemetry";
 import {
@@ -37,13 +37,13 @@ jest.mock("@lichtblick/suite-base/components/MessagePipeline", () => ({
 }));
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 jest.mock(
   "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems",
   () => ({
-    fillInGlobalVariablesInPath: jest.fn(),
+    fillInGlobalVariablesInExpression: jest.fn(),
   }),
 );
 
@@ -95,8 +95,10 @@ describe("useSubscriptions", () => {
       const parsedPath = BasicBuilder.string();
       const filledInGlobalVarsPath = BasicBuilder.string();
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => parsedPath);
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation(() => filledInGlobalVarsPath);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => parsedPath);
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation(
+        () => filledInGlobalVarsPath,
+      );
       (pathToSubscribePayload as jest.Mock).mockImplementation(() => "");
       const { subscriberId, config } = setup({
         config: {
@@ -109,12 +111,15 @@ describe("useSubscriptions", () => {
       expect(isReferenceLinePlotPathType).toHaveBeenNthCalledWith(1, config.paths[0]);
       expect(isReferenceLinePlotPathType).toHaveBeenNthCalledWith(2, config.paths[1]);
       expect(isReferenceLinePlotPathType).toHaveBeenNthCalledWith(3, config.paths[2]);
-      expect(parseMessagePath).toHaveBeenCalledTimes(config.paths.length);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(1, config.paths[0]!.value);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(2, config.paths[1]!.value);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(3, config.paths[2]!.value);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledTimes(config.paths.length);
-      expect(fillInGlobalVariablesInPath).toHaveBeenLastCalledWith(parsedPath, globalVariables);
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(config.paths.length);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(1, config.paths[0]!.value);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(2, config.paths[1]!.value);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(3, config.paths[2]!.value);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledTimes(config.paths.length);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenLastCalledWith(
+        parsedPath,
+        globalVariables,
+      );
       expect(pathToSubscribePayload).toHaveBeenCalledTimes(config.paths.length);
       expect(pathToSubscribePayload).toHaveBeenLastCalledWith(filledInGlobalVarsPath, "full");
     });
@@ -123,8 +128,10 @@ describe("useSubscriptions", () => {
       const parsedPath = BasicBuilder.string();
       const filledInGlobalVarsPath = BasicBuilder.string();
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => parsedPath);
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation(() => filledInGlobalVarsPath);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => parsedPath);
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation(
+        () => filledInGlobalVarsPath,
+      );
       (pathToSubscribePayload as jest.Mock).mockImplementation(() => "");
       const { subscriberId, config } = setup({
         config: {
@@ -132,14 +139,17 @@ describe("useSubscriptions", () => {
         },
       });
 
-      expect(parseMessagePath).toHaveBeenCalledTimes(config.paths.length);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(1, config.paths[0]!.value);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(2, config.paths[1]!.value);
-      expect(parseMessagePath).toHaveBeenNthCalledWith(3, config.paths[2]!.value);
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(config.paths.length);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(1, config.paths[0]!.value);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(2, config.paths[1]!.value);
+      expect(parseMessagePathExpression).toHaveBeenNthCalledWith(3, config.paths[2]!.value);
       expect(isReferenceLinePlotPathType).toHaveBeenCalledTimes(config.paths.length);
       expect(isReferenceLinePlotPathType).toHaveBeenLastCalledWith(config.paths[2]);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledTimes(config.paths.length);
-      expect(fillInGlobalVariablesInPath).toHaveBeenLastCalledWith(parsedPath, globalVariables);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledTimes(config.paths.length);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenLastCalledWith(
+        parsedPath,
+        globalVariables,
+      );
       expect(pathToSubscribePayload).toHaveBeenCalledTimes(config.paths.length);
       expect(pathToSubscribePayload).toHaveBeenLastCalledWith(filledInGlobalVarsPath, "partial");
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
@@ -149,8 +159,10 @@ describe("useSubscriptions", () => {
       const parsedPath = BasicBuilder.string();
       const filledInGlobalVarsPath = BasicBuilder.string();
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => parsedPath);
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation(() => filledInGlobalVarsPath);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => parsedPath);
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation(
+        () => filledInGlobalVarsPath,
+      );
       (pathToSubscribePayload as jest.Mock).mockImplementation(() => "");
 
       const { subscriberId, config } = setup({
@@ -160,10 +172,10 @@ describe("useSubscriptions", () => {
         },
       });
 
-      expect(parseMessagePath).toHaveBeenCalledTimes(1);
-      expect(parseMessagePath).toHaveBeenCalledWith(config.xAxisPath?.value);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledTimes(1);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledWith(parsedPath, globalVariables);
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(1);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(config.xAxisPath?.value);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledTimes(1);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledWith(parsedPath, globalVariables);
       expect(pathToSubscribePayload).toHaveBeenCalledTimes(1);
       expect(pathToSubscribePayload).toHaveBeenCalledWith(filledInGlobalVarsPath, "full");
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
@@ -173,8 +185,10 @@ describe("useSubscriptions", () => {
       const parsedPath = BasicBuilder.string();
       const filledInGlobalVarsPath = BasicBuilder.string();
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => parsedPath);
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation(() => filledInGlobalVarsPath);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => parsedPath);
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation(
+        () => filledInGlobalVarsPath,
+      );
       (pathToSubscribePayload as jest.Mock).mockImplementation(() => "");
 
       const { subscriberId, config } = setup({
@@ -184,10 +198,10 @@ describe("useSubscriptions", () => {
         },
       });
 
-      expect(parseMessagePath).toHaveBeenCalledTimes(1);
-      expect(parseMessagePath).toHaveBeenCalledWith(config.xAxisPath?.value);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledTimes(1);
-      expect(fillInGlobalVariablesInPath).toHaveBeenCalledWith(parsedPath, globalVariables);
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(1);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(config.xAxisPath?.value);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledTimes(1);
+      expect(fillInGlobalVariablesInExpression).toHaveBeenCalledWith(parsedPath, globalVariables);
       expect(pathToSubscribePayload).toHaveBeenCalledTimes(1);
       expect(pathToSubscribePayload).toHaveBeenCalledWith(filledInGlobalVarsPath, "partial");
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
@@ -197,8 +211,10 @@ describe("useSubscriptions", () => {
       const parsedPath = undefined;
       const filledInGlobalVarsPath = BasicBuilder.string();
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => parsedPath);
-      (fillInGlobalVariablesInPath as jest.Mock).mockImplementation(() => filledInGlobalVarsPath);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => parsedPath);
+      (fillInGlobalVariablesInExpression as jest.Mock).mockImplementation(
+        () => filledInGlobalVarsPath,
+      );
       (pathToSubscribePayload as jest.Mock).mockImplementation(() => "");
 
       const { subscriberId, config } = setup({
@@ -208,9 +224,9 @@ describe("useSubscriptions", () => {
         },
       });
 
-      expect(parseMessagePath).toHaveBeenCalledTimes(1);
-      expect(parseMessagePath).toHaveBeenCalledWith(config.xAxisPath?.value);
-      expect(fillInGlobalVariablesInPath).not.toHaveBeenCalled();
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(1);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(config.xAxisPath?.value);
+      expect(fillInGlobalVariablesInExpression).not.toHaveBeenCalled();
       expect(pathToSubscribePayload).not.toHaveBeenCalled();
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
     });
@@ -247,15 +263,15 @@ describe("useSubscriptions", () => {
       });
 
       expect(isReferenceLinePlotPathType).toHaveBeenCalledTimes(1);
-      expect(parseMessagePath).not.toHaveBeenCalled();
-      expect(fillInGlobalVariablesInPath).not.toHaveBeenCalled();
+      expect(parseMessagePathExpression).not.toHaveBeenCalled();
+      expect(fillInGlobalVariablesInExpression).not.toHaveBeenCalled();
       expect(pathToSubscribePayload).not.toHaveBeenCalled();
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
     });
 
     it("should not handle paths when parsedPath is undefined", () => {
       (isReferenceLinePlotPathType as jest.Mock).mockImplementation(() => false);
-      (parseMessagePath as jest.Mock).mockImplementation(() => undefined);
+      (parseMessagePathExpression as jest.Mock).mockImplementation(() => undefined);
       const { subscriberId } = setup({
         config: {
           paths: PlotBuilder.paths(1),
@@ -264,8 +280,8 @@ describe("useSubscriptions", () => {
       });
 
       expect(isReferenceLinePlotPathType).toHaveBeenCalledTimes(1);
-      expect(parseMessagePath).toHaveBeenCalledTimes(1);
-      expect(fillInGlobalVariablesInPath).not.toHaveBeenCalled();
+      expect(parseMessagePathExpression).toHaveBeenCalledTimes(1);
+      expect(fillInGlobalVariablesInExpression).not.toHaveBeenCalled();
       expect(pathToSubscribePayload).not.toHaveBeenCalled();
       expect(setSubscriptions).toHaveBeenCalledWith(subscriberId, expect.any(Array));
     });
