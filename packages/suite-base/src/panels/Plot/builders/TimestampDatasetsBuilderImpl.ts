@@ -104,19 +104,119 @@ function findFirstGapBetween(
   return undefined;
 }
 
-function strideReduceIndices(indices: readonly number[], maxCount: number): number[] {
+function extractFiniteIndices(
+  items: readonly IndexedDatum[],
+  firstIndex: number,
+  downsampledIndices: readonly number[],
+): number[] {
+  const finite: number[] = [];
+  for (const idx of downsampledIndices) {
+    const item = items[idx - firstIndex];
+    if (item != undefined && !Number.isNaN(item.y)) {
+      finite.push(idx);
+    }
+  }
+  return finite;
+}
+
+function countGapsBetween(
+  items: readonly IndexedDatum[],
+  firstIndex: number,
+  finiteIndices: readonly number[],
+): number {
+  let gapCount = 0;
+  for (let i = 0; i + 1 < finiteIndices.length; i += 1) {
+    const fromPos = finiteIndices[i]! - firstIndex + 1;
+    const toPos = finiteIndices[i + 1]! - firstIndex;
+    if (findFirstGapBetween(items, fromPos, toPos) != undefined) {
+      gapCount += 1;
+    }
+  }
+  return gapCount;
+}
+
+function pushBucketExtrema(
+  items: readonly IndexedDatum[],
+  firstIndex: number,
+  indices: readonly number[],
+  bucketStart: number,
+  bucketEnd: number,
+  out: number[],
+): void {
+  let minIdx = indices[bucketStart]!;
+  let maxIdx = minIdx;
+  let minY = items[minIdx - firstIndex]!.y;
+  let maxY = minY;
+  for (let pos = bucketStart + 1; pos < bucketEnd; pos += 1) {
+    const idx = indices[pos]!;
+    const y = items[idx - firstIndex]!.y;
+    if (y < minY) {
+      minY = y;
+      minIdx = idx;
+    }
+    if (y > maxY) {
+      maxY = y;
+      maxIdx = idx;
+    }
+  }
+  if (minIdx === maxIdx) {
+    out.push(minIdx);
+  } else if (minIdx < maxIdx) {
+    out.push(minIdx, maxIdx);
+  } else {
+    out.push(maxIdx, minIdx);
+  }
+}
+
+/**
+ * Value-aware reduction that preserves local min/max extrema per bucket when reserving capacity
+ * for gap markers within `maxPoints`.
+ */
+function reducePreservingExtrema(
+  items: readonly IndexedDatum[],
+  firstIndex: number,
+  indices: readonly number[],
+  maxCount: number,
+): number[] {
   if (indices.length <= maxCount) {
     return indices.slice();
   }
   if (maxCount <= 1) {
     return indices.length > 0 ? [indices[0]!] : [];
   }
+  const bucketCount = Math.max(1, Math.floor(maxCount / 2));
   const reduced: number[] = [];
-  const step = (indices.length - 1) / (maxCount - 1);
-  for (let i = 0; i < maxCount; i += 1) {
-    reduced.push(indices[Math.round(i * step)]!);
+  for (let b = 0; b < bucketCount; b += 1) {
+    const start = Math.floor((b * indices.length) / bucketCount);
+    const end = Math.floor(((b + 1) * indices.length) / bucketCount);
+    if (start < end) {
+      pushBucketExtrema(items, firstIndex, indices, start, end, reduced);
+    }
   }
   return reduced;
+}
+
+function interleaveGaps(
+  items: readonly IndexedDatum[],
+  firstIndex: number,
+  finiteIndices: readonly number[],
+): number[] {
+  const result: number[] = [];
+  for (let i = 0; i < finiteIndices.length; i += 1) {
+    const currentIdx = finiteIndices[i]!;
+    result.push(currentIdx);
+    if (i + 1 < finiteIndices.length) {
+      const gapIdx = findFirstGapBetween(
+        items,
+        currentIdx - firstIndex + 1,
+        finiteIndices[i + 1]! - firstIndex,
+      );
+      if (gapIdx != undefined) {
+        result.push(gapIdx);
+      }
+    }
+  }
+  return result;
 }
 
 /**
@@ -134,50 +234,21 @@ function coalesceGapIndices(
     return [];
   }
 
-  let finiteIndices: number[] = [];
-  for (const idx of downsampledIndices) {
-    const item = items[idx - firstIndex];
-    if (item != undefined && !Number.isNaN(item.y)) {
-      finiteIndices.push(idx);
-    }
-  }
-
+  let finiteIndices = extractFiniteIndices(items, firstIndex, downsampledIndices);
   if (finiteIndices.length === 0) {
     const firstGap = findFirstGapBetween(items, 0, items.length);
     return firstGap == undefined ? [] : [firstGap];
   }
 
   const budget = Math.max(1, Math.floor(maxPoints));
-  let gapCount = 0;
-  for (let i = 0; i + 1 < finiteIndices.length; i += 1) {
-    const fromPos = finiteIndices[i]! - firstIndex + 1;
-    const toPos = finiteIndices[i + 1]! - firstIndex;
-    if (findFirstGapBetween(items, fromPos, toPos) != undefined) {
-      gapCount += 1;
-    }
-  }
-
+  const gapCount = countGapsBetween(items, firstIndex, finiteIndices);
   if (finiteIndices.length + gapCount > budget) {
-    finiteIndices = strideReduceIndices(finiteIndices, Math.max(1, Math.floor(budget / 2)));
+    const reservedGaps = Math.min(gapCount, Math.floor(budget / 2));
+    const targetFinite = Math.max(1, budget - reservedGaps);
+    finiteIndices = reducePreservingExtrema(items, firstIndex, finiteIndices, targetFinite);
   }
 
-  const result: number[] = [];
-  for (let i = 0; i < finiteIndices.length; i += 1) {
-    const currentIdx = finiteIndices[i]!;
-    result.push(currentIdx);
-    if (i + 1 < finiteIndices.length) {
-      const gapIdx = findFirstGapBetween(
-        items,
-        currentIdx - firstIndex + 1,
-        finiteIndices[i + 1]! - firstIndex,
-      );
-      if (gapIdx != undefined) {
-        result.push(gapIdx);
-      }
-    }
-  }
-
-  return result;
+  return interleaveGaps(items, firstIndex, finiteIndices);
 }
 
 export class TimestampDatasetsBuilderImpl {

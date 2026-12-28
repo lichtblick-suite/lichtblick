@@ -11,7 +11,6 @@ import { MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
 import { evaluateMessagePathScalar } from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 import { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 import { extendBounds1D, unionBounds1D } from "@lichtblick/suite-base/types/Bounds";
@@ -30,7 +29,7 @@ import {
   Viewport,
 } from "./IDatasetsBuilder";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, getPlotExpressionKey, resolveChartDatum } from "../utils/datum";
 
 type CustomDatasetsSeriesItem = {
   config: Immutable<SeriesItem>;
@@ -166,10 +165,8 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
   }
 
   public setXPath(path: Immutable<MessagePathExpression> | undefined): void {
-    const nextKey = path ? stringifyMessagePathExpression(path) : undefined;
-    const prevKey = this.#xParsedPath
-      ? stringifyMessagePathExpression(this.#xParsedPath)
-      : undefined;
+    const nextKey = path ? getPlotExpressionKey(path) : undefined;
+    const prevKey = this.#xParsedPath ? getPlotExpressionKey(this.#xParsedPath) : undefined;
     if (nextKey === prevKey) {
       return;
     }
@@ -266,7 +263,9 @@ function readMessagePathItems(
 }
 
 function accumulateBounds(acc: Bounds1D, item: Immutable<ValueItem>) {
-  extendBounds1D(acc, item.value);
+  if (Number.isFinite(item.value)) {
+    extendBounds1D(acc, item.value);
+  }
   return acc;
 }
 

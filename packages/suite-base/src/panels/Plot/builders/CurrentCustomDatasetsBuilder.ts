@@ -9,7 +9,6 @@ import { filterMap } from "@lichtblick/den/collection";
 import { MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 
 import {
@@ -22,7 +21,7 @@ import {
 } from "./IDatasetsBuilder";
 import { CurrentFrameSeriesItem } from "./types";
 import { buildViewportDatasets, lastMatchingTopic, setSeries } from "./utils";
-import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, getPlotExpressionKey, resolveChartDatum } from "../utils/datum";
 
 /**
  * CurrentCustomDatasetsBuilder builds datasets from a custom x-axis message path and
@@ -113,10 +112,8 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
   }
 
   public setXPath(path: Immutable<MessagePathExpression> | undefined): void {
-    const nextKey = path ? stringifyMessagePathExpression(path) : undefined;
-    const prevKey = this.#xParsedPath
-      ? stringifyMessagePathExpression(this.#xParsedPath)
-      : undefined;
+    const nextKey = path ? getPlotExpressionKey(path) : undefined;
+    const prevKey = this.#xParsedPath ? getPlotExpressionKey(this.#xParsedPath) : undefined;
     if (nextKey === prevKey) {
       return;
     }

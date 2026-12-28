@@ -929,7 +929,57 @@ describe("TimestampDatasetsBuilder", () => {
     const data = result.datasetsByConfigIndex[0]?.data ?? [];
 
     // Then
+    const finitePoints = data.filter((pt) => Number.isFinite(pt.y));
+    const gapPoints = data.filter((pt) => Number.isNaN(pt.y));
     expect(data.length).toBeLessThanOrEqual(5_000);
+    expect(finitePoints.length).toBeGreaterThan(1);
+    expect(gapPoints.length).toBe(finitePoints.length - 1);
+  });
+
+  it("should preserve min/max extrema when reserving budget for gap markers in multi-series views", async () => {
+    // Given: 5 configured series (budget = 1000 per series), 20,000 points, 1 gap at i=10, -10 spike at i=20
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(
+      buildSeriesItems([
+        { value: "/sig.val" },
+        { value: "/other1.val" },
+        { value: "/other2.val" },
+        { value: "/other3.val" },
+        { value: "/other4.val" },
+      ]),
+    );
+    const messages = Array.from({ length: 20_000 }, (_unused, i) => {
+      let val: number | null = 0;
+      if (i === 20) {
+        val = -10;
+      } else if (i === 10) {
+        val = null;
+      } else if (i % 80 === 20) {
+        val = -1;
+      } else if (i % 80 === 40) {
+        val = 1;
+      } else if (i % 80 === 79) {
+        val = 0.5;
+      }
+      return MessageEventBuilder.messageEvent({
+        topic: "/sig",
+        receiveTime: { sec: i, nsec: 0 },
+        message: { val },
+      });
+    });
+
+    // When
+    builder.handleMessageRange(messages, { isReset: true }, { sec: 0, nsec: 0 });
+    const result = await builder.getViewportDatasets({
+      size: { width: 1_000, height: 100 },
+      bounds: {},
+    });
+    const data = result.datasetsByConfigIndex[0]?.data ?? [];
+    const finiteY = data.map((pt) => pt.y).filter((y) => Number.isFinite(y));
+
+    // Then
+    expect(data.length).toBeLessThanOrEqual(1_000);
+    expect(Math.min(...finiteY)).toBe(-10);
   });
 
   it("should preserve elementwise array evaluation, null gaps, and chart-value conversion for legacy modifiers", async () => {

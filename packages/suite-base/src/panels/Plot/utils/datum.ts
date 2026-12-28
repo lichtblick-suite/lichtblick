@@ -18,6 +18,7 @@ import {
   NumericValue,
   SCALAR_MATH_FUNCTIONS,
 } from "@lichtblick/suite-base/components/MessagePathSyntax/messagePathFunctions";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 
 // In addition to the base datum, we also add receiveTime and optionally header stamp to our datums
 // These are used in the csv export.
@@ -87,21 +88,31 @@ export type LegacyModifierPath = {
  * can preserve elementwise array evaluation, `null` gap handling, and legacy chart-value conversion.
  */
 export function extractLegacyModifierPath(
-  expression: Immutable<MessagePathExpression>,
+  expression: Immutable<MessagePathExpression> | undefined,
 ): LegacyModifierPath | undefined {
+  const ast = expression?.ast;
   if (
-    expression.ast.type === "call" &&
-    expression.ast.syntax === "legacyModifier" &&
-    expression.ast.args.length === 1 &&
-    expression.ast.args[0]?.type === "path" &&
-    expression.ast.functionName in SCALAR_MATH_FUNCTIONS
+    ast?.type === "call" &&
+    ast.syntax === "legacyModifier" &&
+    ast.args.length === 1 &&
+    ast.args[0]?.type === "path" &&
+    ast.functionName in SCALAR_MATH_FUNCTIONS
   ) {
     return {
-      path: expression.ast.args[0].path,
-      fn: SCALAR_MATH_FUNCTIONS[expression.ast.functionName as ScalarMathFunctionName],
+      path: ast.args[0].path,
+      fn: SCALAR_MATH_FUNCTIONS[ast.functionName as ScalarMathFunctionName],
     };
   }
   return undefined;
+}
+
+/**
+ * Returns a canonical identity key for a Plot expression that distinguishes legacy `.@modifier`
+ * syntax (elementwise array evaluation) from new scalar call syntax (e.g. `abs(/x.val[:])`).
+ */
+export function getPlotExpressionKey(expression: Immutable<MessagePathExpression>): string {
+  const canonical = stringifyMessagePathExpression(expression);
+  return extractLegacyModifierPath(expression) != undefined ? `legacy:${canonical}` : canonical;
 }
 
 /**
@@ -125,6 +136,9 @@ export function resolveChartDatum(
   const chartValue = getChartValue(item);
   if (chartValue == undefined) {
     return undefined;
+  }
+  if (!Number.isFinite(chartValue)) {
+    return { y: Number.NaN, value: null };
   }
   const y = mathFn ? Number(mathFn(chartValue)) : chartValue;
   if (!Number.isFinite(y)) {
