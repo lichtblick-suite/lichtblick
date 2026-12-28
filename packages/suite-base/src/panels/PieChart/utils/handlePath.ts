@@ -9,10 +9,19 @@ import {
   MessagePathPart,
   parseMessagePathExpression,
 } from "@lichtblick/message-path";
-import { Immutable } from "@lichtblick/suite";
+import { Immutable, MessageEvent } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 
+import { normalizePieChartData } from "./handleFrame";
 import type { PieChartState, PieChartAction } from "../types";
+
+const CONSTANT_EVAL_MESSAGE: Immutable<MessageEvent> = {
+  topic: "",
+  receiveTime: { sec: 0, nsec: 0 },
+  schemaName: "",
+  sizeInBytes: 0,
+  message: {},
+};
 
 export type HandlePathProps = {
   state: PieChartState;
@@ -73,11 +82,16 @@ export function handlePath({ state, action }: HandlePathProps): PieChartState {
   }
 
   let latestMatchingQueriedData: unknown;
-  if (newPath && pathParseError == undefined && state.latestMessage) {
-    try {
-      latestMatchingQueriedData = simpleGetMessagePathDataItems(state.latestMessage, newPath);
-    } catch (err: unknown) {
-      error = err as Error;
+  if (newPath && pathParseError == undefined) {
+    const evalMessage =
+      newPath.topicName == undefined ? CONSTANT_EVAL_MESSAGE : state.latestMessage;
+    if (evalMessage) {
+      try {
+        const extracted = simpleGetMessagePathDataItems(evalMessage, newPath);
+        latestMatchingQueriedData = normalizePieChartData(extracted);
+      } catch (err: unknown) {
+        error = err as Error;
+      }
     }
   }
 

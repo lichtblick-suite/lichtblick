@@ -177,4 +177,58 @@ describe("handlePath", () => {
     );
     expect(withoutVarState.pathParseError).toBeUndefined();
   });
+
+  it("should normalize expression results to Float32Array and evaluate constant expressions without latestMessage", () => {
+    // Given
+    const constantExpr = {
+      topicName: undefined,
+      raw: "1 + 2",
+      ast: {
+        type: "binary",
+        operator: "+",
+        left: { type: "literal", value: 1n, repr: "1" },
+        right: { type: "literal", value: 2n, repr: "2" },
+      },
+    };
+    const topicExpr = {
+      topicName: "/a",
+      raw: "/a.value + 1",
+      ast: {
+        type: "binary",
+        operator: "+",
+        left: {
+          type: "path",
+          path: {
+            topicName: "/a",
+            topicNameRepr: "/a",
+            messagePath: [{ type: "name", name: "value", repr: "value" }],
+          },
+        },
+        right: { type: "literal", value: 1n, repr: "1" },
+      },
+    };
+
+    // When: constant expression with no latestMessage
+    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
+    const constState = handlePath({
+      state: PieChartBuilder.pieChartState({ latestMessage: undefined }),
+      action: { type: "path", path: "1 + 2" },
+    });
+
+    // When: paused path edit with latestMessage
+    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(topicExpr);
+    const pausedState = handlePath({
+      state: PieChartBuilder.pieChartState({
+        latestMessage: MessageEventBuilder.messageEvent({
+          topic: "/a",
+          message: { value: 2 },
+        }),
+      }),
+      action: { type: "path", path: "/a.value + 1" },
+    });
+
+    // Then
+    expect(constState.latestMatchingQueriedData).toEqual(new Float32Array([3]));
+    expect(pausedState.latestMatchingQueriedData).toEqual(new Float32Array([3]));
+  });
 });

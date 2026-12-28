@@ -19,9 +19,10 @@ import { AnnotationOptions } from "chartjs-plugin-annotation";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { add as addTimes, fromSec } from "@lichtblick/rostime";
+import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
+import { parsePathWithLegacyFallback } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import useMessagesByPath from "@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath";
 import {
   MessagePipelineContext,
@@ -74,12 +75,21 @@ function StateTransitions(props: StateTransitionPanelProps) {
 
   const { startTime, currentTimeSinceStart, endTimeSinceStart } = useStateTransitionsTime();
 
+  const { topics: dataSourceTopics } = useDataSourceInfo();
+  const topicsByName = useMemo(() => {
+    const map: Record<string, true> = {};
+    for (const topic of dataSourceTopics) {
+      map[topic.name] = true;
+    }
+    return map;
+  }, [dataSourceTopics]);
+
   const { topics, pathStrings } = useMemo(() => {
     const newPathStrings = paths.map(({ value }) => value);
     const uniqueTopics = new Set<string>();
 
     for (const pathString of newPathStrings) {
-      const parsed = parseMessagePathExpression(pathString);
+      const parsed = parsePathWithLegacyFallback(pathString, topicsByName);
       if (parsed?.topicName != undefined) {
         uniqueTopics.add(parsed.topicName);
       }
@@ -89,7 +99,7 @@ function StateTransitions(props: StateTransitionPanelProps) {
       topics: [...uniqueTopics],
       pathStrings: newPathStrings,
     };
-  }, [paths]);
+  }, [paths, topicsByName]);
 
   const decodedMessages = useDecodedMessageRange(
     isPlayerPresent ? topics : EMPTY_TOPICS,

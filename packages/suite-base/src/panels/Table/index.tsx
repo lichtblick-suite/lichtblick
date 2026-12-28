@@ -17,11 +17,14 @@
 import { useEffect } from "react";
 import { makeStyles } from "tss-react/mui";
 
-import { parseMessagePathExpression, MessagePathExpression } from "@lichtblick/message-path";
-import { useMessagesByTopic } from "@lichtblick/suite-base/PanelAPI";
+import { MessagePathExpression } from "@lichtblick/message-path";
+import { useDataSourceInfo, useMessagesByTopic } from "@lichtblick/suite-base/PanelAPI";
 import EmptyState from "@lichtblick/suite-base/components/EmptyState";
 import MessagePathInput from "@lichtblick/suite-base/components/MessagePathSyntax/MessagePathInput";
-import { useCachedGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import {
+  parsePathWithLegacyFallback,
+  useCachedGetMessagePathDataItems,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import Panel from "@lichtblick/suite-base/components/Panel";
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
 import PanelToolbar from "@lichtblick/suite-base/components/PanelToolbar";
@@ -53,9 +56,18 @@ function TablePanel({ config, saveConfig }: Props) {
     [saveConfig],
   );
 
+  const { topics } = useDataSourceInfo();
+  const topicsByName = React.useMemo(() => {
+    const map: Record<string, true> = {};
+    for (const topic of topics) {
+      map[topic.name] = true;
+    }
+    return map;
+  }, [topics]);
+
   const topicRosPath: MessagePathExpression | undefined = React.useMemo(
-    () => parseMessagePathExpression(topicPath),
-    [topicPath],
+    () => parsePathWithLegacyFallback(topicPath, topicsByName),
+    [topicPath, topicsByName],
   );
   const topicName = topicRosPath?.topicName ?? "";
   const msgs = useMessagesByTopic({ topics: [topicName], historySize: 1 })[topicName];

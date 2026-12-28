@@ -262,6 +262,52 @@ describe("stateReducer", () => {
       expect(newState.pathParseError).toBeUndefined();
       expect(newState.latestMatchingQueriedData).toBe(expectedLatestMessage);
     });
+
+    it("should keep unresolved variable references in parsedPath and evaluate constant expressions without latestMessage", () => {
+      // Given: path with unresolved $idx variable and undefined globalVariables
+      const variableExpr = buildMessagePath({
+        topicName: "/a",
+        topicNameRepr: "/a",
+        messagePath: [
+          { type: "name", name: "items", repr: "items" },
+          {
+            type: "slice",
+            start: { variableName: "idx", startLoc: 9 },
+            end: { variableName: "idx", startLoc: 9 },
+          },
+        ],
+      });
+      const { state } = setup({
+        stateOverride: { latestMessage: undefined, globalVariables: undefined },
+      });
+      (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(variableExpr);
+
+      // When
+      const afterVarPath = stateReducer(state, { type: "path", path: "/a.items[$idx]" });
+
+      // Then: parsedPath keeps the unresolved $idx reference
+      expect(afterVarPath.parsedPath).toBe(variableExpr);
+
+      // Given: constant expression with no topic and no latestMessage
+      const constantExpr = {
+        topicName: undefined,
+        raw: "1 + 2",
+        ast: {
+          type: "binary",
+          operator: "+",
+          left: { type: "literal", value: 1n, repr: "1" },
+          right: { type: "literal", value: 2n, repr: "2" },
+        },
+      };
+      (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
+      (simpleGetMessagePathDataItems as jest.Mock).mockReturnValueOnce([3n]);
+
+      // When
+      const afterConstPath = stateReducer(state, { type: "path", path: "1 + 2" });
+
+      // Then
+      expect(afterConstPath.latestMatchingQueriedData).toBe(3n);
+    });
   });
 
   describe("stateReducer when seek action", () => {

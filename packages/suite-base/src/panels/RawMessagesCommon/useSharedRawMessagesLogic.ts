@@ -3,16 +3,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import {
-  parseMessagePathExpression,
-  MessagePath,
-  MessagePathStructureItem,
-} from "@lichtblick/message-path";
+import { MessagePath, MessagePathStructureItem } from "@lichtblick/message-path";
 import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
 import {
   messagePathStructures,
   traverseStructure,
 } from "@lichtblick/suite-base/components/MessagePathSyntax/messagePathsForDatatype";
+import { parsePathWithLegacyFallback } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { useMessageDataItem } from "@lichtblick/suite-base/components/MessagePathSyntax/useMessageDataItem";
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
 import { Topic } from "@lichtblick/suite-base/players/types";
@@ -60,18 +57,24 @@ export function useSharedRawMessagesLogic<T extends SharedConfig>({
     });
   }, [setMessagePathDropConfig, saveConfig]);
 
-  const parsedExpression = useMemo(() => parseMessagePathExpression(topicPath), [topicPath]);
+  const topicsByName = useMemo(() => {
+    const map: Record<string, Topic> = {};
+    for (const t of topics) {
+      map[t.name] = t;
+    }
+    return map;
+  }, [topics]);
+
+  const parsedExpression = useMemo(
+    () => parsePathWithLegacyFallback(topicPath, topicsByName),
+    [topicPath, topicsByName],
+  );
 
   const topicRosPath: MessagePath | undefined =
     parsedExpression?.ast.type === "path" ? parsedExpression.ast.path : undefined;
 
-  const topic: Topic | undefined = useMemo(
-    () =>
-      parsedExpression?.topicName != undefined
-        ? topics.find(({ name }) => name === parsedExpression.topicName)
-        : undefined,
-    [parsedExpression, topics],
-  );
+  const topic: Topic | undefined =
+    parsedExpression?.topicName != undefined ? topicsByName[parsedExpression.topicName] : undefined;
 
   const structures = useMemo(() => messagePathStructures(datatypes), [datatypes]);
 

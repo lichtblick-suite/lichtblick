@@ -25,6 +25,7 @@ import {
   tryParseMessagePathExpression,
   MessagePath,
   MessagePathExpression,
+  MessagePathSlice,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
   PrimitiveType,
@@ -164,11 +165,22 @@ function hasUnquotedCompoundSyntax(input: string): boolean {
   return false;
 }
 
+function sameSliceBound(a: MessagePathSlice["start"], b: MessagePathSlice["end"]): boolean {
+  if (typeof a === "object" && typeof b === "object") {
+    return a.variableName === b.variableName;
+  }
+  return a === b;
+}
+
 function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
   const parts = rosPath.messagePath;
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i]!;
-    if (part.type === "slice" && part.start !== part.end && parts[i + 1]?.type !== "filter") {
+    if (
+      part.type === "slice" &&
+      !sameSliceBound(part.start, part.end) &&
+      parts[i + 1]?.type !== "filter"
+    ) {
       return true;
     }
   }
@@ -224,6 +236,9 @@ function validateCompoundExpression(
   setGlobalVariables: (arg0: GlobalVariables) => void,
   validTypes: readonly string[] | undefined,
 ): boolean {
+  if (expression.topicName == undefined) {
+    return false;
+  }
   if (
     validTypes != undefined &&
     !validTypes.includes("primitive") &&

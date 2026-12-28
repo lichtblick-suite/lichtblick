@@ -36,7 +36,7 @@ Examples:
 - **Floating-point (`number`)**: decimal point (`3.6`, `.5`, `1.0`) or scientific notation (`1e-9`, `2.5E+3`).
 
 ### Math Functions
-Callable as suffix methods (`/x.abs()`, `/x.mul(3.6)`), prefix calls (`abs(/x - /y)`, `mul(/x, 3.6)`), or legacy `.@` modifiers (`/x.@abs`, `/x.@deg2rad`):
+Callable as suffix methods (`/x.abs()`, `/x.mul(3.6)`), prefix calls (`abs(/motor.cmd - /motor.meas)`, `mul(/x, 3.6)`), or legacy `.@` modifiers (`/x.@abs`, `/x.@deg2rad`):
 
 - **Scalar (`1` input)**: `abs`, `acos`, `asin`, `atan`, `ceil`, `cos`, `log`, `log1p`, `log2`, `log10`, `round`, `sign`, `sin`, `sqrt`, `tan`, `trunc`, `negative`, `degrees` (`rad2deg`), `radians` (`deg2rad`).
 - **Operand (`2` inputs)**: `add(n)`, `sub(n)`, `mul(n)`, `div(n)`.

@@ -52,6 +52,14 @@ function handleFrameActionState({
   return { ...state, latestMessage, latestMatchingQueriedData, error: undefined };
 }
 
+const CONSTANT_EVAL_MESSAGE: MessageEvent = {
+  topic: "",
+  receiveTime: { sec: 0, nsec: 0 },
+  schemaName: "",
+  sizeInBytes: 0,
+  message: {},
+};
+
 function handlePathActionStateWithGlobalVars({
   path,
   state,
@@ -66,10 +74,14 @@ function handlePathActionStateWithGlobalVars({
     ? fillInGlobalVariablesInExpression(newPath, state.globalVariables ?? {})
     : undefined;
   try {
-    if (filledInPath && state.latestMessage) {
-      latestMatchingQueriedData = getSingleDataItem(
-        simpleGetMessagePathDataItems(state.latestMessage, filledInPath),
-      );
+    if (filledInPath) {
+      const evalMessage =
+        filledInPath.topicName == undefined ? CONSTANT_EVAL_MESSAGE : state.latestMessage;
+      if (evalMessage) {
+        latestMatchingQueriedData = getSingleDataItem(
+          simpleGetMessagePathDataItems(evalMessage, filledInPath),
+        );
+      }
     }
   } catch (err: unknown) {
     error = err as Error;
@@ -78,7 +90,7 @@ function handlePathActionStateWithGlobalVars({
     ...state,
     error,
     latestMatchingQueriedData,
-    parsedPath: filledInPath,
+    parsedPath: newPath,
     path,
     pathParseError: undefined,
   };

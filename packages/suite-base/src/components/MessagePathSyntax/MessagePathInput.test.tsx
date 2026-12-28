@@ -337,6 +337,20 @@ describe("MessagePathInput Component", () => {
       });
       expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
       nonNumericTarget.unmount();
+
+      // When / Then: topic-free compound expression is rejected for message-driven panels
+      const topicFree = renderComponent({ path: "2 * 4" });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      topicFree.unmount();
+
+      // When / Then: equal variable slice bounds [$i:$i] are accepted when $i is defined
+      (useGlobalVariables as jest.Mock).mockReturnValue({
+        globalVariables: { i: 0 },
+        setGlobalVariables: jest.fn(),
+      });
+      const equalVarSlice = renderComponent({ path: "/motor.arr[$i:$i] * 2" });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      equalVarSlice.unmount();
     });
   });
 });
