@@ -86,7 +86,7 @@ function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): bool
   }
 }
 
-const LEGACY_NUMERIC_TOPIC_PATH_RE = /^[0-9][a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
+const LEGACY_NUMERIC_TOPIC_PATH_RE = /^\d[a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
 const BARE_DIGITS_RE = /^\d+$/;
 
 function tryBuildLegacyNumericPayload(
