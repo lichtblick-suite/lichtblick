@@ -933,7 +933,7 @@ describe("TimestampDatasetsBuilder", () => {
     const gapPoints = data.filter((pt) => Number.isNaN(pt.y));
     expect(data.length).toBeLessThanOrEqual(5_000);
     expect(finitePoints.length).toBeGreaterThan(1);
-    expect(gapPoints.length).toBe(finitePoints.length - 1);
+    expect(gapPoints).toHaveLength(finitePoints.length - 1);
   });
 
   it("should preserve min/max extrema when reserving budget for gap markers in multi-series views", async () => {
