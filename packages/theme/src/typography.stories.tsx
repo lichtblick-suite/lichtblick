@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { Stack, Typography as MuiTypography } from "@mui/material";
+import { Stack, Typography as MuiTypography, useTheme } from "@mui/material";
 import { StoryObj } from "@storybook/react-webpack5";
 import { ReactNode } from "react";
 
@@ -19,8 +19,9 @@ function Wrapper({ children }: { children: ReactNode }): React.JSX.Element {
 
 export const Variants: StoryObj = {
   render: function Story() {
+    const { spacing } = useTheme();
     return (
-      <Stack gap={1} padding={1}>
+      <Stack spacing={1} useFlexGap style={{ padding: spacing(1) }}>
         <Wrapper>
           <MuiTypography variant="h1" gutterBottom>
             h1. Heading
@@ -78,17 +79,17 @@ export const Variants: StoryObj = {
           </MuiTypography>
         </Wrapper>
         <Wrapper>
-          <MuiTypography variant="button" display="block" gutterBottom>
+          <MuiTypography variant="button" style={{ display: "block" }} gutterBottom>
             button text
           </MuiTypography>
         </Wrapper>
         <Wrapper>
-          <MuiTypography variant="caption" display="block" gutterBottom>
+          <MuiTypography variant="caption" style={{ display: "block" }} gutterBottom>
             caption text
           </MuiTypography>
         </Wrapper>
         <Wrapper>
-          <MuiTypography variant="overline" display="block" gutterBottom>
+          <MuiTypography variant="overline" style={{ display: "block" }} gutterBottom>
             overline text
           </MuiTypography>
         </Wrapper>

@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { Delete20Regular, Send20Filled } from "@fluentui/react-icons";
-import { Button, ButtonProps, Stack } from "@mui/material";
+import { Button, ButtonProps, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 import { Fragment } from "react";
 
@@ -26,9 +26,15 @@ export default {
   component: Button,
   title: "Theme/Inputs/Button",
   decorators: [
-    (Story) => {
+    function Decorator(Story) {
+      const { spacing } = useTheme();
       return (
-        <Stack direction="row" padding={2} gap={1} justifyContent="center" alignItems="center">
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          style={{ padding: spacing(2), justifyContent: "center", alignItems: "center" }}
+        >
           <Story />
         </Stack>
       );
@@ -115,9 +121,15 @@ export const Color: StoryObj = {
 
 export const Sizes: StoryObj = {
   render: () => (
-    <Stack gap={2}>
+    <Stack spacing={2} useFlexGap>
       {variants.map((variant) => (
-        <Stack key={variant} direction="row" alignItems="center" gap={2}>
+        <Stack
+          key={variant}
+          direction="row"
+          spacing={2}
+          useFlexGap
+          style={{ alignItems: "center" }}
+        >
           {sizes.map((size) => (
             <Button {...{ size, variant }} key={size}>
               {size}

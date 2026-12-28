@@ -139,6 +139,9 @@ export type PlayerState = {
   // The player could set this value to represent the current connection, name, ports, etc.
   name?: string;
 
+  // Number of files opened by this player, when applicable (e.g. local or remote file sources).
+  fileCount?: number;
+
   // Surface issues during playback or player initialization
   alerts?: PlayerAlert[];
 

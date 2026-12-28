@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 import { Button, Typography } from "@mui/material";
-import { DataGrid, GridColDef, GridRenderCellParams } from "@mui/x-data-grid";
+import {
+  DataGrid,
+  GridColDef,
+  GridRenderCellParams,
+  GridRowSelectionModel,
+} from "@mui/x-data-grid";
 import { useSnackbar } from "notistack";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { makeStyles } from "tss-react/mui";
 
 import { InstallButton } from "@lichtblick/suite-base/components/ExtensionsSettings/components/ExtensionActionButton/InstallButton";
 import { UninstallButton } from "@lichtblick/suite-base/components/ExtensionsSettings/components/ExtensionActionButton/UninstallButton";
@@ -29,18 +35,29 @@ import { AppEvent } from "@lichtblick/suite-base/services/IAnalytics";
 import { canInstallExtension } from "@lichtblick/suite-base/util/canInstallExtension";
 import isDesktopApp from "@lichtblick/suite-base/util/isDesktopApp";
 
+const useStyles = makeStyles()((theme) => ({
+  selectionCount: {
+    alignSelf: "center",
+    paddingBlock: theme.spacing(1),
+  },
+}));
+
 export default function ExtensionList({
   namespace,
   entries,
   filterText,
   selectExtension,
 }: Readonly<ExtensionListProps>): React.JSX.Element {
+  const { classes } = useStyles();
   const { t } = useTranslation("extensionsSettings");
   const installedExtensions = useExtensionCatalog((state) => state.installedExtensions);
   const uninstallExtension = useExtensionCatalog((state) => state.uninstallExtension);
   const { enqueueSnackbar } = useSnackbar();
   const analytics = useAnalytics();
-  const [selectedExtensionIds, setSelectedExtensionIds] = useState<string[]>([]);
+  const [selection, setSelection] = useState<GridRowSelectionModel>({
+    type: "include",
+    ids: new Set(),
+  });
   const [isBulkOperating, setIsBulkOperating] = useState(false);
 
   const { handleInstall, handleUninstall, operationStatus, isOperating } = useExtensionOperations();
@@ -53,7 +70,7 @@ export default function ExtensionList({
   );
 
   const handleBulkUninstall = useCallback(async () => {
-    const selectedExtensions = entries.filter((entry) => selectedExtensionIds.includes(entry.id));
+    const selectedExtensions = entries.filter((entry) => selection.ids.has(entry.id));
     const extensionsToUninstall = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id));
 
     if (extensionsToUninstall.length === 0) {
@@ -88,15 +105,8 @@ export default function ExtensionList({
     }
 
     setIsBulkOperating(false);
-    setSelectedExtensionIds([]);
-  }, [
-    analytics,
-    enqueueSnackbar,
-    entries,
-    isExtensionInstalled,
-    selectedExtensionIds,
-    uninstallExtension,
-  ]);
+    setSelection({ type: "include", ids: new Set() });
+  }, [analytics, enqueueSnackbar, entries, isExtensionInstalled, selection, uninstallExtension]);
 
   const columns: GridColDef[] = [
     { field: "name", headerName: "Name", flex: 1, sortable: true },
@@ -149,7 +159,7 @@ export default function ExtensionList({
       return generatePlaceholderList(t("noExtensionsAvailable"));
     }
 
-    const selectedExtensions = entries.filter((entry) => selectedExtensionIds.includes(entry.id));
+    const selectedExtensions = entries.filter((entry) => selection.ids.has(entry.id));
     const selectedInstalled = selectedExtensions.filter((ext) => isExtensionInstalled(ext.id));
 
     return (
@@ -158,11 +168,10 @@ export default function ExtensionList({
           <Typography
             variant="body2"
             color="text.secondary"
-            alignSelf="center"
-            paddingY={1}
+            className={classes.selectionCount}
             style={{ visibility: selectedInstalled.length > 0 ? "visible" : "hidden" }}
           >
-            {selectedExtensionIds.length} selected
+            {selection.ids.size} selected
           </Typography>
           {selectedInstalled.length > 0 && (
             <Button
@@ -192,6 +201,7 @@ export default function ExtensionList({
             }}
             pageSizeOptions={[5, 10, 20]}
             checkboxSelection
+            disableRowSelectionExcludeModel
             disableRowSelectionOnClick
             style={{ cursor: "pointer" }}
             onRowClick={(params) => {
@@ -204,10 +214,8 @@ export default function ExtensionList({
                 : false;
               selectExtension({ installed: isInstalled, entry: extension });
             }}
-            onRowSelectionModelChange={(newSelection) => {
-              setSelectedExtensionIds(newSelection as string[]);
-            }}
-            rowSelectionModel={selectedExtensionIds}
+            onRowSelectionModelChange={setSelection}
+            rowSelectionModel={selection}
             data-testid="extension-list-entry"
           />
         </div>

@@ -16,10 +16,14 @@ export class ExtensionManager {
   }
 
   public findExtension(name: string, version?: string): Locator {
-    let entry = this.page.locator('[data-testid="extension-list-entry"]').filter({ hasText: name });
+    let entry = this.page.getByRole("row").filter({
+      has: this.page.getByRole("gridcell", { name, exact: true }),
+    });
 
     if (version) {
-      entry = entry.filter({ hasText: version });
+      entry = entry.filter({
+        has: this.page.getByRole("gridcell", { name: version, exact: true }),
+      });
     }
 
     return entry;

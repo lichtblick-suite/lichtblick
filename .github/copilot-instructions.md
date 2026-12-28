@@ -155,6 +155,7 @@ Reusable workflow prompts live in `.github/prompts/`.
 | `lb-open-pr.prompt.md` | Build a complete PR title/body with validation evidence |
 | `lb-review-pr.prompt.md` | Two-phase PR review: structured analysis integrating CodeRabbit findings, then implement CodeRabbit's AI agent prompt |
 | `lb-release.prompt.md` | Guided runbook to cut a release (major/minor/hotfix/RC) and verify the automated publish pipeline |
+| `lb-ui-mock.prompt.md` | Create an interactive Storybook UI mock/prototype and visually preview it in light and dark themes |
 
 ---
 

@@ -1,324 +1,549 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import {
-  BinaryOpcode,
-  Channel,
-  MessageData,
-  ServerCapability,
-  ServerInfo,
-  StatusLevel,
-} from "@foxglove/ws-protocol";
+import { Channel, ServerCapability, ServerInfo, Service } from "@foxglove/ws-protocol";
 
-import { fromMillis } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
-import { MessageEvent, PlayerState } from "@lichtblick/suite-base/players/types";
-import { BasicBuilder } from "@lichtblick/test-builders";
+import { PlayerState } from "@lichtblick/suite-base/players/types";
+import { BasicBuilder, defaults } from "@lichtblick/test-builders";
 
+import { GET_ALL_PARAMS_PERIOD_MS } from "./constants";
 import FoxgloveWebSocketPlayer from "./index";
 
-type Handler = (...args: unknown[]) => void;
+type ClientEventHandler = (...args: unknown[]) => void;
 
-class MockFoxgloveClient {
-  #handlers = new Map<string, Handler[]>();
-  #nextSubscriptionId = 0;
+// Handlers registered by the player on the most recently created FoxgloveClient.
+const mockClientHandlers = new Map<string, ClientEventHandler>();
+const mockGetParameters = jest.fn();
+const mockAdvertise = jest.fn();
 
-  public on(event: string, handler: Handler): void {
-    this.#handlers.set(event, [...(this.#handlers.get(event) ?? []), handler]);
-  }
-
-  public emit(event: string, ...args: unknown[]): void {
-    for (const handler of this.#handlers.get(event) ?? []) {
-      handler(...args);
+jest.mock("@foxglove/ws-protocol", () => {
+  const actual: Record<string, unknown> = jest.requireActual("@foxglove/ws-protocol");
+  class MockFoxgloveClient {
+    public static SUPPORTED_SUBPROTOCOL = "foxglove.websocket.v1";
+    public on(event: string, handler: ClientEventHandler): void {
+      mockClientHandlers.set(event, handler);
+    }
+    public close(): void {}
+    public subscribe(): number {
+      return 0;
+    }
+    public getParameters(): void {
+      mockGetParameters();
+    }
+    public advertise(...args: unknown[]): number {
+      mockAdvertise(...args);
+      return 0;
     }
   }
+  return { ...actual, FoxgloveClient: MockFoxgloveClient };
+});
 
-  public subscribe(): number {
-    return this.#nextSubscriptionId++;
+const RECONNECT_DELAY_MS = 3000;
+const originalWebSocket = globalThis.WebSocket;
+
+function emitClientEvent(event: string, ...args: unknown[]): void {
+  const handler = mockClientHandlers.get(event);
+  if (!handler) {
+    throw new Error(`No handler registered for client event "${event}"`);
   }
-
-  public unsubscribe(): void {}
-  public close(): void {}
+  handler(...args);
 }
 
-const mockClients: MockFoxgloveClient[] = [];
-
-jest.mock("@foxglove/ws-protocol", () => ({
-  ...jest.requireActual("@foxglove/ws-protocol"),
-  FoxgloveClient: Object.assign(
-    jest.fn().mockImplementation(() => {
-      const client = new MockFoxgloveClient();
-      mockClients.push(client);
-      return client;
-    }),
-    { SUPPORTED_SUBPROTOCOL: "foxglove.websocket.v1" },
-  ),
-}));
-jest.mock("./WorkerSocketAdapter");
-
-const textEncoder = new TextEncoder();
-
-function buildServerInfo(capabilities: string[] = []): ServerInfo {
-  return { op: "serverInfo", name: BasicBuilder.string(), capabilities, sessionId: "session" };
+function buildServerInfo(props: Partial<ServerInfo> = {}): ServerInfo {
+  return defaults<ServerInfo>(props, {
+    op: "serverInfo",
+    name: BasicBuilder.string(),
+    capabilities: [],
+    supportedEncodings: [],
+    sessionId: BasicBuilder.string(),
+  });
 }
 
-function buildJsonChannel(topic: string): Channel {
-  return {
-    id: 1,
-    topic,
+function buildJsonChannel(props: Partial<Channel> = {}): Channel {
+  return defaults<Channel>(props, {
+    id: BasicBuilder.number(),
+    topic: `/${BasicBuilder.string()}`,
     encoding: "json",
     schemaName: BasicBuilder.string(),
     schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
-    schemaEncoding: "jsonschema",
-  };
-}
-
-function buildMessageData(value: number): MessageData {
-  return {
-    op: BinaryOpcode.MESSAGE_DATA,
-    subscriptionId: 0,
-    timestamp: 0n,
-    data: textEncoder.encode(JSON.stringify({ value })),
-  };
-}
-
-async function flushEmits(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-async function setup({ serverCapabilities }: { serverCapabilities?: string[] } = {}) {
-  const topic = `/${BasicBuilder.string()}`;
-  const states: PlayerState[] = [];
-  const player = new FoxgloveWebSocketPlayer({
-    url: "ws://localhost:8765",
-    metricsCollector: new NoopMetricsCollector(),
-    sourceId: "foxglove-websocket",
   });
-  const client = mockClients.at(-1)!;
-  player.setListener(async (state) => {
-    states.push(state);
-  });
-  client.emit("open");
-  client.emit("serverInfo", buildServerInfo(serverCapabilities));
-  client.emit("advertise", [buildJsonChannel(topic)]);
-  player.setSubscriptions([{ topic }]);
-  await flushEmits();
+}
 
-  const emittedMessages = (fromIndex: number): MessageEvent[] =>
-    states.slice(fromIndex).flatMap((state) => state.activeData?.messages ?? []);
-
-  return { player, client, states, emittedMessages, topic };
+// Resolves after all pending promise callbacks (e.g. debounced state emissions) have run.
+async function flushPromises(): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 describe("FoxgloveWebSocketPlayer", () => {
-  const originalWorker = global.Worker;
+  let players: FoxgloveWebSocketPlayer[];
 
-  beforeAll(() => {
-    // Makes the player use the mocked WorkerSocketAdapter instead of a real WebSocket.
-    Object.defineProperty(global, "Worker", { value: jest.fn(), writable: true });
-  });
+  function createPlayer(): FoxgloveWebSocketPlayer {
+    const player = new FoxgloveWebSocketPlayer({
+      url: `ws://${BasicBuilder.string()}:8765`,
+      metricsCollector: new NoopMetricsCollector(),
+      sourceId: BasicBuilder.string(),
+    });
+    players.push(player);
+    return player;
+  }
 
-  afterAll(() => {
-    Object.defineProperty(global, "Worker", { value: originalWorker, writable: true });
+  function listenToStates(player: FoxgloveWebSocketPlayer): () => PlayerState | undefined {
+    let lastState: PlayerState | undefined;
+    player.setListener(async (state) => {
+      lastState = state;
+    });
+    return () => lastState;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["setImmediate"] });
+    players = [];
+    mockClientHandlers.clear();
+    mockGetParameters.mockClear();
+    mockAdvertise.mockClear();
+    // `Worker` is undefined in the jest environment, so the player connects through WebSocket.
+    globalThis.WebSocket = jest.fn() as unknown as typeof WebSocket;
   });
 
   afterEach(() => {
-    mockClients.length = 0;
+    for (const player of players) {
+      player.close();
+    }
+    jest.useRealTimers();
+    globalThis.WebSocket = originalWebSocket;
   });
 
-  describe("pausePlayback", () => {
-    it("should report that playback is paused", async () => {
+  describe("serverInfo", () => {
+    it("should keep datatypes of advertised channels when the server starts a new session", async () => {
       // Given
-      const { player, states } = await setup();
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const channel = buildJsonChannel();
+      const newSessionId = BasicBuilder.string();
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [channel]);
 
       // When
-      player.pausePlayback();
-      await flushEmits();
+      emitClientEvent("serverInfo", buildServerInfo({ sessionId: newSessionId }));
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData?.isPlaying).toBe(false);
+      const lastState = getLastState();
+      expect(lastState?.playerId).toBe(newSessionId);
+      expect(lastState?.activeData?.topics).toEqual([
+        { name: channel.topic, schemaName: channel.schemaName },
+      ]);
+      expect(lastState?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
     });
 
-    it("should discard messages received while paused", async () => {
+    it("should use the replacement definition when a channel is re-advertised with a changed schema in a new session", async () => {
       // Given
-      const { player, client, states, emittedMessages } = await setup();
-      player.pausePlayback();
-      await flushEmits();
-      const pausedStateIndex = states.length;
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("unadvertise", [oldChannel.id]);
 
       // When
-      client.emit("message", buildMessageData(BasicBuilder.number()));
-      player.startPlayback();
-      await flushEmits();
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
 
       // Then
-      expect(emittedMessages(pausedStateIndex)).toEqual([]);
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
     });
 
-    it("should count messages received while paused in the topic stats", async () => {
+    it("should accept a replacement schema when a channel restored from a previous session is withdrawn", async () => {
       // Given
-      const { player, client, states, topic } = await setup();
-      player.pausePlayback();
-      await flushEmits();
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("serverInfo", buildServerInfo());
 
       // When
-      client.emit("message", buildMessageData(BasicBuilder.number()));
-      await flushEmits();
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData?.topicStats.get(topic)?.numMessages).toBe(1);
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
     });
 
-    it("should freeze the current time while paused", async () => {
+    it("should keep a carried-over datatype that is still used by a service request when its channel is withdrawn", async () => {
       // Given
-      const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000);
-      const { player, client, states } = await setup();
-      player.pausePlayback();
-      await flushEmits();
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const channel = buildJsonChannel({
+        schemaName: BasicBuilder.string(),
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+      });
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: channel.encoding,
+          schemaName: channel.schemaName,
+          schemaEncoding: "jsonschema",
+          schema: channel.schema,
+        },
+        response: {
+          encoding: "json",
+          schemaName: BasicBuilder.string(),
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertiseServices", [service]);
 
       // When
-      nowSpy.mockReturnValue(5_000);
-      client.emit("status", {
-        op: "status",
-        level: StatusLevel.INFO,
-        message: BasicBuilder.string(),
-      });
-      await flushEmits();
+      emitClientEvent("unadvertise", [channel.id]);
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData?.currentTime).toEqual(fromMillis(1_000));
+      expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(true);
     });
 
-    it("should not signal a seek while paused when the server clock goes backwards", async () => {
+    it("should keep the datatypes of advertised services when the server starts a new session", async () => {
       // Given
-      const { player, client, states } = await setup({
-        serverCapabilities: [ServerCapability.time],
-      });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
-      await flushEmits();
-      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime;
-      player.pausePlayback();
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const requestSchemaName = BasicBuilder.string();
+      const responseSchemaName = BasicBuilder.string();
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: "json",
+          schemaName: requestSchemaName,
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
+        },
+        response: {
+          encoding: "json",
+          schemaName: responseSchemaName,
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      // An (empty) channel advertisement is needed for the player to emit activeData.
+      emitClientEvent("advertise", []);
+      emitClientEvent("advertiseServices", [service]);
 
       // When
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
-      await flushEmits();
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause);
+      const datatypes = getLastState()?.activeData?.datatypes;
+      expect(datatypes?.has(requestSchemaName)).toBe(true);
+      expect(datatypes?.has(responseSchemaName)).toBe(true);
     });
 
-    it("should keep the frozen time when reconnecting to the same session while paused", async () => {
+    it("should accept a replacement schema once the channel and service using a carried-over datatype are withdrawn", async () => {
       // Given
-      const { player, client, states } = await setup({
-        serverCapabilities: [ServerCapability.time],
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.services],
+        supportedEncodings: ["json"],
+      };
+      const schemaName = BasicBuilder.string();
+      const oldChannel = buildJsonChannel({
+        id: 1,
+        schemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
       });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
-      player.pausePlayback();
-      await flushEmits();
+      const newChannel = buildJsonChannel({
+        id: 2,
+        topic: oldChannel.topic,
+        schemaName,
+        schema: '{"type":"object","properties":{"other":{"type":"string"}}}',
+      });
+      const service: Service = {
+        id: BasicBuilder.number(),
+        name: `/${BasicBuilder.string()}`,
+        type: BasicBuilder.string(),
+        request: {
+          encoding: oldChannel.encoding,
+          schemaName,
+          schemaEncoding: "jsonschema",
+          schema: oldChannel.schema,
+        },
+        response: {
+          encoding: "json",
+          schemaName: BasicBuilder.string(),
+          schemaEncoding: "jsonschema",
+          schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}',
+        },
+      };
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [oldChannel]);
+      emitClientEvent("advertiseServices", [service]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
 
       // When
-      client.emit("open");
-      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
-      client.emit("status", {
-        op: "status",
-        level: StatusLevel.INFO,
-        message: BasicBuilder.string(),
-      });
-      await flushEmits();
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("unadvertiseServices", [service.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData).toMatchObject({
-        isPlaying: false,
-        currentTime: fromMillis(10_000),
-      });
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(schemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("other");
+      expect(fieldNames).not.toContain("value");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${schemaName}' has changed during the server's runtime`,
+        }),
+      );
+      await expect(player.callService(service.name, {})).rejects.toThrow(
+        `Tried to call service '${service.name}' that has not been advertised before.`,
+      );
     });
 
-    it("should resume without the previous session's frozen time when a new session starts while paused", async () => {
+    it("should not treat a ROS alias as a reference when the server has no ROS profile", async () => {
       // Given
-      const { player, client, states } = await setup({
-        serverCapabilities: [ServerCapability.time],
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      // Literal names are required: "demo/msg/Thing" is the ROS full-name alias of "demo/Thing".
+      const shortSchemaName = "demo/Thing";
+      const fullSchemaName = "demo/msg/Thing";
+      const shortNameChannel = buildJsonChannel({
+        id: 1,
+        schemaName: shortSchemaName,
+        schema: '{"type":"object","properties":{"value":{"type":"number"}}}',
       });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
-      player.pausePlayback();
-      await flushEmits();
+      const oldChannel = buildJsonChannel({
+        id: 2,
+        schemaName: fullSchemaName,
+        schema: '{"type":"object","properties":{"old":{"type":"number"}}}',
+      });
+      const newChannel = buildJsonChannel({
+        id: 3,
+        topic: oldChannel.topic,
+        schemaName: fullSchemaName,
+        schema: '{"type":"object","properties":{"replacement":{"type":"string"}}}',
+      });
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [shortNameChannel, oldChannel]);
+      emitClientEvent("serverInfo", buildServerInfo());
 
       // When
-      client.emit("serverInfo", {
-        ...buildServerInfo([ServerCapability.time]),
-        sessionId: BasicBuilder.string(),
-      });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
-      await flushEmits();
+      emitClientEvent("unadvertise", [oldChannel.id]);
+      emitClientEvent("advertise", [newChannel]);
+      await flushPromises();
 
       // Then
-      expect(states.at(-1)?.activeData).toMatchObject({
-        isPlaying: true,
-        currentTime: fromMillis(1_000),
-        endTime: fromMillis(1_000),
+      const lastState = getLastState();
+      const fieldNames = lastState?.activeData?.datatypes
+        .get(fullSchemaName)
+        ?.definitions.map((definition) => definition.name);
+      expect(fieldNames).toContain("replacement");
+      expect(fieldNames).not.toContain("old");
+      expect(lastState?.alerts).not.toContainEqual(
+        expect.objectContaining({
+          message: `Definition of schema '${fullSchemaName}' has changed during the server's runtime`,
+        }),
+      );
+    });
+
+    it("should drop datatypes of withdrawn channels when the server starts a new session", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const channel = buildJsonChannel();
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("unadvertise", [channel.id]);
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo());
+      await flushPromises();
+
+      // Then
+      expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(false);
+    });
+
+    it("should not advertise a ROS publication using the schema of a withdrawn channel", async () => {
+      // Given
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const serverInfoProps: Partial<ServerInfo> = {
+        capabilities: [ServerCapability.clientPublish],
+        supportedEncodings: ["ros1"],
+      };
+      const channel = buildJsonChannel({
+        encoding: "ros1",
+        schemaEncoding: "ros1msg",
+        schemaName: `${BasicBuilder.string()}/${BasicBuilder.string()}`,
+        schema: "float64 value",
       });
+      const publicationTopic = `/${BasicBuilder.string()}`;
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("unadvertise", [channel.id]);
+      emitClientEvent("serverInfo", buildServerInfo(serverInfoProps));
+
+      // When
+      player.setPublishers([{ topic: publicationTopic, schemaName: channel.schemaName }]);
+      await flushPromises();
+      // The expected "Unknown message definition" alert is logged via console.warn.
+      (console.warn as jest.Mock).mockClear();
+
+      // Then
+      expect(mockAdvertise).not.toHaveBeenCalled();
+      expect(getLastState()?.alerts).toContainEqual(
+        expect.objectContaining({
+          message: `Unknown message definition for "${publicationTopic}"`,
+        }),
+      );
+    });
+
+    it("should poll parameters with a single interval when the server starts a new session", () => {
+      // Given
+      createPlayer();
+      const capabilities = [ServerCapability.parameters];
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities }));
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities }));
+      mockGetParameters.mockClear();
+      jest.advanceTimersByTime(GET_ALL_PARAMS_PERIOD_MS);
+
+      // Then
+      expect(mockGetParameters).toHaveBeenCalledTimes(1);
+    });
+
+    it("should stop polling parameters after close when the server started a new session", () => {
+      // Given
+      const player = createPlayer();
+      const capabilities = [ServerCapability.parameters];
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities }));
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities }));
+      mockGetParameters.mockClear();
+
+      // When
+      player.close();
+      jest.advanceTimersByTime(GET_ALL_PARAMS_PERIOD_MS);
+
+      // Then
+      expect(mockGetParameters).not.toHaveBeenCalled();
+    });
+
+    it("should stop polling parameters when a new session does not advertise the parameters capability", () => {
+      // Given
+      createPlayer();
+      emitClientEvent("open");
+      emitClientEvent(
+        "serverInfo",
+        buildServerInfo({ capabilities: [ServerCapability.parameters] }),
+      );
+      mockGetParameters.mockClear();
+
+      // When
+      emitClientEvent("serverInfo", buildServerInfo({ capabilities: [] }));
+      jest.advanceTimersByTime(GET_ALL_PARAMS_PERIOD_MS * 3);
+
+      // Then
+      expect(mockGetParameters).not.toHaveBeenCalled();
     });
   });
 
-  describe("startPlayback", () => {
-    it("should emit messages received after resuming", async () => {
+  describe("reconnect", () => {
+    it("should clear datatypes of previously advertised channels when the connection is re-opened", async () => {
       // Given
-      const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000);
-      const { player, client, states, emittedMessages } = await setup();
-      player.pausePlayback();
-      await flushEmits();
-      nowSpy.mockReturnValue(60_000);
-      player.startPlayback();
-      await flushEmits();
-      const resumedStateIndex = states.length;
-      const value = BasicBuilder.number();
+      const player = createPlayer();
+      const getLastState = listenToStates(player);
+      const channel = buildJsonChannel();
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      emitClientEvent("advertise", [channel]);
+      emitClientEvent("close", {});
+      // The expected "Connection failed" alert is logged via console.error.
+      (console.error as jest.Mock).mockClear();
+      jest.advanceTimersByTime(RECONNECT_DELAY_MS);
 
       // When
-      client.emit("message", buildMessageData(value));
-      await flushEmits();
+      emitClientEvent("open");
+      emitClientEvent("serverInfo", buildServerInfo());
+      await flushPromises();
 
       // Then
-      expect(emittedMessages(resumedStateIndex).map((msg) => msg.message)).toEqual([{ value }]);
-    });
-
-    it("should signal the seek on resume when the server clock went backwards while paused", async () => {
-      // Given
-      const { player, client, states } = await setup({
-        serverCapabilities: [ServerCapability.time],
-      });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
-      await flushEmits();
-      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
-      player.pausePlayback();
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
-
-      // When
-      player.startPlayback();
-      await flushEmits();
-
-      // Then
-      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
-    });
-
-    it("should signal the seek on resume when the server clock went backwards across a reconnect while paused", async () => {
-      // Given
-      const { player, client, states } = await setup({
-        serverCapabilities: [ServerCapability.time],
-      });
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
-      await flushEmits();
-      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
-      player.pausePlayback();
-      await flushEmits();
-      client.emit("open");
-      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
-
-      // When
-      player.startPlayback();
-      await flushEmits();
-
-      // Then
-      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+      expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(false);
     });
   });
 });

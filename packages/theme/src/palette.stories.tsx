@@ -5,132 +5,129 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-// eslint-disable-next-line no-restricted-imports
-import { Stack, Box, Typography, useTheme } from "@mui/material";
+import { Stack, Typography, useTheme } from "@mui/material";
 import { StoryObj } from "@storybook/react-webpack5";
 
 export default {
   title: "Theme/Palette",
 };
 
+const swatchLabel = {
+  display: "flex",
+  width: 32,
+  alignItems: "center",
+  justifyContent: "center",
+};
+const swatch = { ...swatchLabel, height: 32 };
+
 export const Palette: StoryObj = {
   render: function Story() {
     const theme = useTheme();
     return (
       <Stack
-        height="100%"
-        width="100%"
-        flexWrap="wrap"
-        padding={2}
-        gap={6}
-        bgcolor="background.paper"
+        spacing={6}
+        useFlexGap
+        style={{
+          height: "100%",
+          width: "100%",
+          flexWrap: "wrap",
+          padding: theme.spacing(2),
+          backgroundColor: theme.palette.background.paper,
+        }}
       >
-        <Stack direction="row" gap={6}>
-          <Stack gap={1}>
+        <Stack direction="row" spacing={6} useFlexGap>
+          <Stack spacing={1} useFlexGap>
             <Typography variant="overline">Palette</Typography>
-            <Stack direction="row" alignItems="center" gap={1}>
+            <Stack direction="row" spacing={1} useFlexGap style={{ alignItems: "center" }}>
               {["dark", "main", "light"].map((variant) => (
-                <Box
-                  display="flex"
-                  key={variant}
-                  width={32}
-                  alignItems="center"
-                  justifyContent="center"
-                >
+                <div key={variant} style={swatchLabel}>
                   {variant}
-                </Box>
+                </div>
               ))}
             </Stack>
-            {["primary", "secondary", "error", "warning", "info", "success"].map((color) => (
-              <Stack key={color} direction="row" alignItems="center" gap={1}>
-                {["dark", "main", "light"].map((variant) => (
-                  <Box
-                    display="flex"
-                    key={`${color}.${variant}`}
-                    width={32}
-                    height={32}
-                    bgcolor={`${color}.${variant}`}
-                    color={`${color}.contrastText`}
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    Aa
-                  </Box>
-                ))}
-                {color}
-              </Stack>
-            ))}
+            {(["primary", "secondary", "error", "warning", "info", "success"] as const).map(
+              (color) => (
+                <Stack
+                  key={color}
+                  direction="row"
+                  spacing={1}
+                  useFlexGap
+                  style={{ alignItems: "center" }}
+                >
+                  {(["dark", "main", "light"] as const).map((variant) => (
+                    <div
+                      key={`${color}.${variant}`}
+                      style={{
+                        ...swatch,
+                        backgroundColor: theme.palette[color][variant],
+                        color: theme.palette[color].contrastText,
+                      }}
+                    >
+                      Aa
+                    </div>
+                  ))}
+                  {color}
+                </Stack>
+              ),
+            )}
           </Stack>
 
-          <Stack gap={1}>
+          <Stack spacing={1} useFlexGap>
             <Typography variant="overline">Action</Typography>
-            {["hover", "focus", "selected", "disabled", "active"].map((color) => (
-              <Stack direction="row" key={color} alignItems="center" gap={1}>
-                <Box
-                  display="flex"
-                  width={32}
-                  height={32}
-                  bgcolor={`action.${color}`}
-                  alignItems="center"
-                  justifyContent="center"
-                >
-                  Aa
-                </Box>
+            {(["hover", "focus", "selected", "disabled", "active"] as const).map((color) => (
+              <Stack
+                direction="row"
+                key={color}
+                spacing={1}
+                useFlexGap
+                style={{ alignItems: "center" }}
+              >
+                <div style={{ ...swatch, backgroundColor: theme.palette.action[color] }}>Aa</div>
                 {color}
               </Stack>
             ))}
           </Stack>
 
-          <Stack gap={1}>
+          <Stack spacing={1} useFlexGap>
             <Typography variant="overline">Background</Typography>
-            {Object.keys(theme.palette.background).map((bgcolor) => (
-              <Stack key={bgcolor} direction="row" alignItems="center" gap={1}>
-                <Box
-                  display="flex"
-                  width={32}
-                  height={32}
-                  bgcolor={`background.${bgcolor}`}
-                  alignItems="center"
-                  justifyContent="center"
-                  border="1px solid"
-                  borderColor="divider"
+            {Object.entries(theme.palette.background).map(([key, backgroundColor]) => (
+              <Stack
+                key={key}
+                direction="row"
+                spacing={1}
+                useFlexGap
+                style={{ alignItems: "center" }}
+              >
+                <div
+                  style={{
+                    ...swatch,
+                    backgroundColor,
+                    border: `1px solid ${theme.palette.divider}`,
+                  }}
                 >
                   Aa
-                </Box>
-                <Box
-                  display="flex"
-                  width={32}
-                  height={32}
-                  bgcolor={`background.${bgcolor}`}
-                  alignItems="center"
-                  justifyContent="center"
-                  boxShadow={8}
-                >
-                  Aa
-                </Box>
-                {bgcolor}
+                </div>
+                <div style={{ ...swatch, backgroundColor, boxShadow: theme.shadows[8] }}>Aa</div>
+                {key}
               </Stack>
             ))}
           </Stack>
         </Stack>
 
-        <Stack gap={1}>
+        <Stack spacing={1} useFlexGap>
           <Typography variant="overline">Grey (with Divider border)</Typography>
-          <Stack gap={1} direction="row" alignItems="center">
-            {Object.keys(theme.palette.grey).map((key) => (
-              <Stack key={key} alignItems="center" gap={1}>
-                <Box
-                  display="flex"
-                  width={32}
-                  height={32}
-                  bgcolor={`grey.${key}`}
-                  alignItems="center"
-                  justifyContent="center"
-                  border="1px solid"
-                  borderColor="divider"
+          <Stack spacing={1} useFlexGap direction="row" style={{ alignItems: "center" }}>
+            {Object.entries(theme.palette.grey).map(([key, backgroundColor]) => (
+              <Stack key={key} spacing={1} useFlexGap style={{ alignItems: "center" }}>
+                <div
+                  style={{
+                    ...swatch,
+                    backgroundColor,
+                    border: `1px solid ${theme.palette.divider}`,
+                  }}
                 >
                   Aa
-                </Box>
+                </div>
                 {key}
               </Stack>
             ))}

@@ -12,7 +12,9 @@ import crypto from "crypto";
 import { AfterPackContext, MacPackager } from "electron-builder";
 import fs from "fs/promises";
 import path from "path";
-import plist, { PlistObject } from "plist";
+import { build, parse, PlistValue } from "plist";
+
+type PlistObject = Record<string, PlistValue>;
 
 async function getKeychainFile(context: AfterPackContext): Promise<string | undefined> {
   // Ensure it's a macOS packager
@@ -125,7 +127,7 @@ async function configureQuickLookExtension(context: AfterPackContext) {
   const appexInfoPlist = path.join(appexContents, "Info.plist");
   const appexExecutablePath = path.join(appexContents, "MacOS", "PreviewExtension");
 
-  const originalInfo = plist.parse(
+  const originalInfo = parse(
     await fs.readFile(appexInfoPlist, { encoding: "utf-8" }),
   ) as PlistObject;
   const newInfo = {
@@ -143,7 +145,7 @@ async function configureQuickLookExtension(context: AfterPackContext) {
       pagePath: "index.html",
     },
   };
-  await fs.writeFile(appexInfoPlist, plist.build(newInfo));
+  await fs.writeFile(appexInfoPlist, build(newInfo));
   log.info("Updated appex Info.plist for Quick Look");
 
   const webpackOutputDir = path.join(context.packager.info.appDir, "quicklook");

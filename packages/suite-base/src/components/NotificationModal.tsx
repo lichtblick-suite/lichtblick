@@ -13,6 +13,9 @@ import { makeStyles } from "tss-react/mui";
 import { NotificationMessage } from "@lichtblick/suite-base/util/sendNotification";
 
 const useStyles = makeStyles()((theme) => ({
+  subText: {
+    marginBottom: theme.spacing(3),
+  },
   container: {
     alignItems: "stretch",
     display: "flex",
@@ -76,7 +79,7 @@ export default function NotificationModal({
     <Dialog classes={{ paper: classes.paper }} fullWidth open onClose={() => onRequestClose?.()}>
       <DialogTitle color={displayPropsBySeverity[severity]}>{message}</DialogTitle>
       <div className={classes.container}>
-        {subText && <Typography mb={3}>{subText}</Typography>}
+        {subText && <Typography className={classes.subText}>{subText}</Typography>}
         {detailsElement}
       </div>
       <IconButton

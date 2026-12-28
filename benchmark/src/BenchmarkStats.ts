@@ -57,7 +57,7 @@ class BenchmarkStats {
     const stddev = std(values);
 
     log.info(
-      `Listener dispatch duration (${LISTENER_DISPATCH_DURATION_METRIC}) average: ${String(average)}, median: ${String(median)}, P90: ${String(p90)}, stddev: ${String(stddev.values)}`,
+      `Listener dispatch duration (${LISTENER_DISPATCH_DURATION_METRIC}) average: ${String(average)}, median: ${String(median)}, P90: ${String(p90)}, stddev: ${String(stddev)}`,
     );
 
     const record = (globalThis as BenchmarkStatsGlobal).recordFrameTimes;

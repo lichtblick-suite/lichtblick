@@ -50,3 +50,23 @@ export const SOURCE_CACHE_METRICS = {
   misses: "pipeline.sourceCache.misses",
   evictions: "pipeline.sourceCache.evictions",
 } as const;
+
+// RawRangeStore (shared full-range topic reads):
+// - hits / misses / passthrough count full-range topic requests: served by an existing entry,
+//   needing a new entry and source read, or read straight from the source because the entry's
+//   start was dropped.
+// - passes counts source reads that fill entries; one pass serves every topic requested together.
+// - evictions counts what the budget dropped, by `reason`: "idleTopic" (a finished topic nobody
+//   reads), "readChunk" (a chunk every reader passed) or "unreadChunk" (a chunk a reader still
+//   needed, which makes that reader fall back).
+// - fallbacks counts readers that continue with their own source read after an unreadChunk drop.
+// - bytes is gauged when a chunk is sealed, after evictions and on close.
+export const RANGE_STORE_METRICS = {
+  bytes: "pipeline.rangeStore.bytes",
+  hits: "pipeline.rangeStore.hits",
+  misses: "pipeline.rangeStore.misses",
+  passthrough: "pipeline.rangeStore.passthrough",
+  passes: "pipeline.rangeStore.passes",
+  evictions: "pipeline.rangeStore.evictions",
+  fallbacks: "pipeline.rangeStore.fallbacks",
+} as const;
