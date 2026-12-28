@@ -70,6 +70,7 @@ MessagePipeline → Panels
 - While paused: incoming messages are discarded before deserialization (but still counted in the topic stats), `currentTime` is frozen and `isPlaying` is `false`; the connection, subscriptions, publishing, services and parameters stay active
 - On resume: time jumps to the live clock; a server clock that went backwards while paused is signaled as a seek (`lastSeekTime`) only on resume
 - A new server session (new `sessionId`, which remounts the panels) ends the pause; reconnecting to the same session keeps it
+- The time is frozen when pausing (or at the first known clock); after a reconnect to the same session, the paused time is the reference for the first server clock, also when resuming before it arrives, so a clock that went backwards is signaled as a seek
 
 ## WorkerSocketAdapter
 
