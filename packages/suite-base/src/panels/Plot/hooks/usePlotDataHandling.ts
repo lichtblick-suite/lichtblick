@@ -47,7 +47,7 @@ const usePlotDataHandling = (
       }
 
       const parsed = parseMessagePathExpression(xAxisPath.value);
-      if (!parsed) {
+      if (parsed?.topicName == undefined) {
         datasetsBuilder.setXPath(undefined);
         return;
       }

@@ -907,4 +907,30 @@ describe("TimestampDatasetsBuilder", () => {
     expect(data.length).toBeLessThanOrEqual(200);
     expect(nanCount).toBeGreaterThanOrEqual(1);
   });
+
+  it("should ignore topicless constant expressions instead of plotting them on unrelated topic messages", async () => {
+    // Given
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(buildSeriesItems([{ value: "2 * 4" }]));
+
+    // When
+    builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          MessageEventBuilder.messageEvent({
+            topic: "/unrelated",
+            receiveTime: { sec: 1, nsec: 0 },
+            message: { val: 99 },
+          }),
+        ],
+      }),
+    );
+    const result = await builder.getViewportDatasets({
+      size: { width: 1_000, height: 1_000 },
+      bounds: {},
+    });
+
+    // Then
+    expect(result.datasetsByConfigIndex[0]?.data).toEqual([]);
+  });
 });

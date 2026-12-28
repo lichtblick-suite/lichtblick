@@ -229,11 +229,15 @@ function readMessagePathItems(
   events: Immutable<MessageEvent[]>,
   path: Immutable<MessagePathExpression>,
 ): ValueItem[] {
+  if (path.topicName == undefined) {
+    return [];
+  }
+
   const out: ValueItem[] = [];
   const isPlainPath = path.ast.type === "path";
 
   for (const event of events) {
-    if (path.topicName != undefined && event.topic !== path.topicName) {
+    if (event.topic !== path.topicName) {
       continue;
     }
 

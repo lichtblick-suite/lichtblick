@@ -181,11 +181,15 @@ function readMessagePathItems(
   timestampMethod: TimestampMethod,
   startTime: Immutable<Time>,
 ): DataItem[] {
+  if (path.topicName == undefined) {
+    return [];
+  }
+
   const out: DataItem[] = [];
   const isPlainPath = path.ast.type === "path";
 
   for (const event of events) {
-    if (path.topicName != undefined && event.topic !== path.topicName) {
+    if (event.topic !== path.topicName) {
       continue;
     }
 
