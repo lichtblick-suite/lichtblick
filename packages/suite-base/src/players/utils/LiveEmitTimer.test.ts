@@ -58,7 +58,20 @@ describe("LiveEmitTimer", () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
-  it("should replace the pending emit when scheduling again", () => {
+  it("should not emit at the original deadline after scheduling again", () => {
+    // Given
+    timer.schedule(PlayerPresence.PRESENT);
+    jest.advanceTimersByTime(LIVE_EMIT_INTERVAL_MS / 2);
+    timer.schedule(PlayerPresence.PRESENT);
+
+    // When
+    jest.advanceTimersByTime(LIVE_EMIT_INTERVAL_MS / 2);
+
+    // Then
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("should emit once at the new deadline after scheduling again", () => {
     // Given
     timer.schedule(PlayerPresence.PRESENT);
     jest.advanceTimersByTime(LIVE_EMIT_INTERVAL_MS / 2);
