@@ -13,13 +13,14 @@ import {
   parseMessagePathExpression,
 } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
+import { extractLegacyScalarModifier } from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 
 import { SubscriptionPreloadType, SubscribePayload } from "./types";
 
 type NamePart = MessagePathPart & { type: "name" };
 
 function buildSinglePathPayload(
-  rosPath: MessagePath,
+  rosPath: Immutable<MessagePath>,
   preloadType?: SubscriptionPreloadType,
   samplingRequest?: SubscribePayload["samplingRequest"],
 ): undefined | SubscribePayload {
@@ -50,41 +51,65 @@ function buildSinglePathPayload(
   return payload;
 }
 
-function collectPathLeafFields(rosPath: MessagePath, fields: Set<string>): boolean {
-  for (const part of rosPath.messagePath) {
-    if (part.type === "filter") {
-      const filterField = part.path[0];
-      if (filterField != undefined && filterField.length > 0) {
-        fields.add(filterField);
-      }
-      continue;
+function collectPathLeafFields(rosPath: Immutable<MessagePath>, fields: Set<string>): boolean {
+  const parts = rosPath.messagePath;
+  const firstField = parts.find((element): element is NamePart => element.type === "name");
+  if (!firstField || firstField.name.length === 0) {
+    return false;
+  }
+
+  fields.add(firstField.name);
+
+  for (const part of parts) {
+    if (part.type !== "filter") {
+      break;
     }
-    if (part.type === "name") {
-      if (part.name.length === 0) {
-        return false;
-      }
-      fields.add(part.name);
-      return true;
+    const filterField = part.path[0];
+    if (filterField != undefined && filterField.length > 0) {
+      fields.add(filterField);
     }
   }
-  return false;
+  return true;
 }
 
-function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): boolean {
-  switch (node.type) {
-    case "path":
-      return collectPathLeafFields(node.path, fields);
-    case "literal":
-      return true;
-    case "unary":
-      return collectLeafFirstFields(node.operand, fields);
-    case "binary":
-      return (
-        collectLeafFirstFields(node.left, fields) && collectLeafFirstFields(node.right, fields)
-      );
-    case "call":
-      return node.args.every((arg) => collectLeafFirstFields(arg, fields));
+/**
+ * Collects the union of top-level fields and leading root-filter fields across all path leaves in
+ * `ast`. Returns `undefined` when `ast` contains no path leaves or any leaf lacks a field name.
+ */
+export function collectExpressionFields(
+  ast: Immutable<ExpressionNode>,
+  initialFields?: readonly string[],
+): string[] | undefined {
+  const fields = new Set<string>(initialFields);
+  const stack: Immutable<ExpressionNode>[] = [ast];
+  let hasPathLeaf = false;
+
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case "path":
+        hasPathLeaf = true;
+        if (!collectPathLeafFields(node.path, fields)) {
+          return undefined;
+        }
+        break;
+      case "literal":
+        break;
+      case "unary":
+        stack.push(node.operand);
+        break;
+      case "binary":
+        stack.push(node.right, node.left);
+        break;
+      case "call":
+        for (let i = node.args.length - 1; i >= 0; i -= 1) {
+          stack.push(node.args[i]!);
+        }
+        break;
+    }
   }
+
+  return hasPathLeaf ? Array.from(fields) : undefined;
 }
 
 const LEGACY_NUMERIC_TOPIC_PATH_RE = /^\d[a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
@@ -97,21 +122,6 @@ function tryBuildLegacyNumericPayload(
 ): undefined | SubscribePayload {
   const legacyPath = parseMessagePath(path);
   return legacyPath ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest) : undefined;
-}
-
-function getPlainOrLegacyPath(ast: Immutable<ExpressionNode>): Immutable<MessagePath> | undefined {
-  if (ast.type === "path") {
-    return ast.path;
-  }
-  if (
-    ast.type === "call" &&
-    ast.syntax === "legacyModifier" &&
-    ast.args.length === 1 &&
-    ast.args[0]?.type === "path"
-  ) {
-    return ast.args[0].path;
-  }
-  return undefined;
 }
 
 /**
@@ -137,22 +147,23 @@ export function subscribePayloadFromMessagePath(
 
   // Plain single-path (including legacy modifiers like `.@derivative` or `.@abs`): preserve
   // whole-topic subscription when no field is specified.
-  const singlePath = getPlainOrLegacyPath(parsed.ast);
+  const singlePath =
+    parsed.ast.type === "path" ? parsed.ast.path : extractLegacyScalarModifier(parsed)?.path;
   if (singlePath) {
-    return buildSinglePathPayload(singlePath as MessagePath, preloadType, samplingRequest);
+    return buildSinglePathPayload(singlePath, preloadType, samplingRequest);
   }
 
   // Compound expression: require explicit top-level fields on every path leaf so typing an
   // incomplete leaf never triggers full-message deserialization across the preload budget.
-  const fieldSet = new Set<string>();
-  if (!collectLeafFirstFields(parsed.ast, fieldSet) || fieldSet.size === 0) {
+  const fields = collectExpressionFields(parsed.ast);
+  if (!fields || fields.length === 0) {
     return undefined;
   }
 
   const payload: SubscribePayload = {
     topic: parsed.topicName,
     preloadType: preloadType ?? "partial",
-    fields: Array.from(fieldSet),
+    fields,
   };
   if (samplingRequest) {
     payload.samplingRequest = samplingRequest;

@@ -16,13 +16,16 @@
 
 import { useCallback, useMemo } from "react";
 
-import { useMessageReducer } from "@lichtblick/suite-base/PanelAPI";
+import { useDataSourceInfo, useMessageReducer } from "@lichtblick/suite-base/PanelAPI";
 import { subscribePayloadFromMessagePath } from "@lichtblick/suite-base/players/subscribePayloadFromMessagePath";
 import { MessageEvent, SubscribePayload } from "@lichtblick/suite-base/players/types";
 
 import type { Options, ReducedValue } from "./types";
 import {
+  buildTopicPresenceMap,
+  hasLegacyTopicCandidate,
   MessageAndData,
+  normalizeLegacyTopicPath,
   useCachedGetMessagePathDataItems,
 } from "./useCachedGetMessagePathDataItems";
 
@@ -35,13 +38,20 @@ import {
  */
 export function useMessageDataItem(path: string, options?: Options): ReducedValue["matches"] {
   const { historySize = 1, samplingRequest } = options ?? {};
+  const { topics: providerTopics } = useDataSourceInfo();
+  const needsLegacyLookup = hasLegacyTopicCandidate(path);
+  const knownTopics = useMemo(
+    () => (needsLegacyLookup ? buildTopicPresenceMap(providerTopics) : undefined),
+    [needsLegacyLookup, providerTopics],
+  );
   const topics: SubscribePayload[] = useMemo(() => {
-    const payload = subscribePayloadFromMessagePath(path, "partial", samplingRequest);
+    const normalizedPath = normalizeLegacyTopicPath(path, knownTopics);
+    const payload = subscribePayloadFromMessagePath(normalizedPath, "partial", samplingRequest);
     if (payload) {
       return [payload];
     }
     return [];
-  }, [path, samplingRequest]);
+  }, [knownTopics, path, samplingRequest]);
 
   const cachedGetMessagePathDataItems = useCachedGetMessagePathDataItems([path]);
 

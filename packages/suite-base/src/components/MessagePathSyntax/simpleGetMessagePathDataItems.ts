@@ -10,7 +10,11 @@ import { Immutable } from "@lichtblick/suite";
 import { MessageEvent } from "@lichtblick/suite-base/players/types";
 import { isTypedArray } from "@lichtblick/suite-base/types/isTypedArray";
 
-import { evaluateMessagePathScalar } from "./evaluateMessagePathExpression";
+import {
+  applyLegacyScalarModifier,
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 
 function isMessagePathExpression(
@@ -29,6 +33,14 @@ export function simpleGetMessagePathDataItems(
   if (isMessagePathExpression(filledInPath)) {
     if (filledInPath.ast.type === "path") {
       return simpleGetMessagePathDataItems(message, filledInPath.ast.path);
+    }
+    const legacy = extractLegacyScalarModifier(filledInPath);
+    if (legacy != undefined) {
+      const items = simpleGetMessagePathDataItems(message, legacy.path);
+      for (let i = 0; i < items.length; i += 1) {
+        items[i] = applyLegacyScalarModifier(items[i], legacy.fn);
+      }
+      return items;
     }
     const scalar = evaluateMessagePathScalar(message, filledInPath);
     return scalar == undefined ? [] : [scalar];

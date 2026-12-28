@@ -41,7 +41,11 @@ import {
   extractTypeFromStudioEnumAnnotation,
 } from "@lichtblick/suite-base/util/enums";
 
-import { evaluateMessagePathScalar } from "./evaluateMessagePathExpression";
+import {
+  applyLegacyScalarModifier,
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 import { TypicalFilterNames } from "./isTypicalFilterName";
 import { messagePathStructures } from "./messagePathsForDatatype";
@@ -56,6 +60,36 @@ export type MessagePathDataItem = {
 
 const LEGACY_TOPIC_PREFIX_RE = /^([0-9-][a-zA-Z0-9_/-]*)(?:[.[\]{}]|$)/;
 
+export function hasLegacyTopicCandidate(path: string): boolean {
+  return LEGACY_TOPIC_PREFIX_RE.test(path);
+}
+
+export function buildTopicPresenceMap(topics: readonly Topic[] | undefined): Record<string, true> {
+  const map: Record<string, true> = {};
+  if (Array.isArray(topics)) {
+    for (const topic of topics) {
+      map[topic.name] = true;
+    }
+  }
+  return map;
+}
+
+export function normalizeLegacyTopicPath(
+  path: string,
+  knownTopics?: Readonly<Record<string, unknown>>,
+): string {
+  if (knownTopics == undefined) {
+    return path;
+  }
+  const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
+  const candidateTopic = match?.[1];
+  if (candidateTopic == undefined || !Object.hasOwn(knownTopics, candidateTopic)) {
+    return path;
+  }
+  const escaped = candidateTopic.replace(/[\\"]/g, (ch) => `\\${ch}`);
+  return `"${escaped}"${path.slice(candidateTopic.length)}`;
+}
+
 function wrapLegacyPathAsExpression(raw: string, legacyPath: MessagePath): MessagePathExpression {
   return {
     raw,
@@ -65,50 +99,20 @@ function wrapLegacyPathAsExpression(raw: string, legacyPath: MessagePath): Messa
   };
 }
 
-function parsePathWithLegacyFallback(
+export function parsePathWithLegacyFallback(
   path: string,
   knownTopics?: Readonly<Record<string, unknown>>,
 ): MessagePathExpression | undefined {
-  const expr = parseMessagePathExpression(path);
+  const normalized = normalizeLegacyTopicPath(path, knownTopics);
+  const expr = parseMessagePathExpression(normalized);
   if (expr == undefined) {
-    const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
-    if (match != undefined) {
+    if (LEGACY_TOPIC_PREFIX_RE.test(path)) {
       const legacy = parseMessagePath(path);
       return legacy ? wrapLegacyPathAsExpression(path, legacy) : undefined;
     }
     return undefined;
   }
-  if (
-    knownTopics != undefined &&
-    (expr.topicName == undefined || knownTopics[expr.topicName] == undefined)
-  ) {
-    const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
-    const candidateTopic = match?.[1];
-    if (candidateTopic != undefined && knownTopics[candidateTopic] != undefined) {
-      const legacy = parseMessagePath(path);
-      if (legacy != undefined && knownTopics[legacy.topicName] != undefined) {
-        return wrapLegacyPathAsExpression(path, legacy);
-      }
-    }
-  }
-  return expr;
-}
-
-function getLegacyOrPlainSinglePath(
-  ast: Immutable<ExpressionNode>,
-): Immutable<MessagePath> | undefined {
-  if (ast.type === "path") {
-    return ast.path;
-  }
-  if (
-    ast.type === "call" &&
-    ast.syntax === "legacyModifier" &&
-    ast.args.length === 1 &&
-    ast.args[0]?.type === "path"
-  ) {
-    return ast.args[0].path;
-  }
-  return undefined;
+  return normalized === path ? expr : { ...expr, raw: path };
 }
 
 // Given a set of message paths, this returns a function that you can call to resolve a single path
@@ -122,12 +126,18 @@ export function useCachedGetMessagePathDataItems(
   const memoizedPaths = useShallowMemo(paths);
   const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
 
+  const needsLegacyTopicLookup = useMemo(
+    () => memoizedPaths.some(hasLegacyTopicCandidate),
+    [memoizedPaths],
+  );
+  const legacyLookupMap = needsLegacyTopicLookup ? topicsByName : undefined;
+
   const parsedPaths = useMemo(() => {
     return filterMap(memoizedPaths, (path) => {
-      const expr = parsePathWithLegacyFallback(path, topicsByName);
+      const expr = parsePathWithLegacyFallback(path, legacyLookupMap);
       return expr ? ([path, expr] satisfies [string, MessagePathExpression]) : undefined;
     });
-  }, [memoizedPaths, topicsByName]);
+  }, [memoizedPaths, legacyLookupMap]);
 
   // We first fill in global variables in the paths, so we can later see which paths have really
   // changed when the global variables have changed.
@@ -206,15 +216,28 @@ export function useCachedGetMessagePathDataItems(
       if (!filledInExpr) {
         return;
       }
-      const plainOrLegacyPath = getLegacyOrPlainSinglePath(filledInExpr.ast);
-      if (plainOrLegacyPath) {
+      if (filledInExpr.ast.type === "path") {
         return getMessagePathDataItems(
           message,
-          plainOrLegacyPath as MessagePath,
+          filledInExpr.ast.path as MessagePath,
           topicsByName,
           structures,
           enumValues,
         );
+      }
+      const legacy = extractLegacyScalarModifier(filledInExpr);
+      if (legacy != undefined) {
+        const items = getMessagePathDataItems(
+          message,
+          legacy.path as MessagePath,
+          topicsByName,
+          structures,
+          enumValues,
+        );
+        return items?.map((item) => ({
+          ...item,
+          value: applyLegacyScalarModifier(item.value, legacy.fn),
+        }));
       }
       if (filledInExpr.topicName != undefined) {
         const topic = topicsByName[filledInExpr.topicName];
@@ -279,10 +302,41 @@ function fillVariablesInNode(
   }
 }
 
+export function expressionHasVariables(ast: Immutable<ExpressionNode>): boolean {
+  const stack: Immutable<ExpressionNode>[] = [ast];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case "path":
+        if (pathHasVariables(node.path)) {
+          return true;
+        }
+        break;
+      case "literal":
+        break;
+      case "unary":
+        stack.push(node.operand);
+        break;
+      case "binary":
+        stack.push(node.right, node.left);
+        break;
+      case "call":
+        for (const arg of node.args) {
+          stack.push(arg);
+        }
+        break;
+    }
+  }
+  return false;
+}
+
 export function fillInGlobalVariablesInExpression(
   expression: Immutable<MessagePathExpression>,
   globalVariables: GlobalVariables,
 ): Immutable<MessagePathExpression> {
+  if (!expressionHasVariables(expression.ast)) {
+    return expression;
+  }
   const nextAst = fillVariablesInNode(expression.ast, globalVariables);
   return nextAst === expression.ast ? expression : { ...expression, ast: nextAst };
 }

@@ -969,8 +969,8 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
 
     // Then
     expect(result.current("/motor.values[:].@abs", msg)).toEqual([
-      { path: "/motor.values[0]", value: -2 },
-      { path: "/motor.values[1]", value: -3 },
+      { path: "/motor.values[0]", value: 2 },
+      { path: "/motor.values[1]", value: 3 },
     ]);
   });
 });

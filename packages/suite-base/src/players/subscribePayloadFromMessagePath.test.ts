@@ -54,7 +54,7 @@ describe("subscribePayloadFromMessagePath", () => {
     // Given / When / Then
     expect(subscribePayloadFromMessagePath("/motor{enabled==1}.cmd + 1")).toEqual({
       topic: "/motor",
-      fields: ["enabled", "cmd"],
+      fields: ["cmd", "enabled"],
       preloadType: "partial",
     });
     expect(subscribePayloadFromMessagePath("/temperature.@derivative")).toEqual({

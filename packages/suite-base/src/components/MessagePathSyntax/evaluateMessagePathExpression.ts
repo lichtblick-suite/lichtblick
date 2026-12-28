@@ -8,6 +8,7 @@
 import {
   ExpressionNode,
   MESSAGE_PATH_FUNCTION_ARITY,
+  MessagePath,
   MessagePathExpression,
   MessagePathPart,
   OperandMathFunctionName,
@@ -267,6 +268,67 @@ function getCompiledEvaluator(ast: Immutable<ExpressionNode>): CompiledEvaluator
     compiledExpressionCache.set(ast, compiled);
   }
   return compiled;
+}
+
+export type LegacyScalarModifier = {
+  readonly path: Immutable<MessagePath>;
+  readonly fn: (value: NumericValue) => NumericValue;
+};
+
+/**
+ * Extracts the underlying `MessagePath` and scalar math function when an expression is a legacy
+ * `.@modifier` applied directly to a single message path (e.g. `/t.val[:].@abs`).
+ */
+export function extractLegacyScalarModifier(
+  expression: Immutable<MessagePathExpression> | undefined,
+): LegacyScalarModifier | undefined {
+  const ast = expression?.ast;
+  if (
+    ast?.type === "call" &&
+    ast.syntax === "legacyModifier" &&
+    ast.args.length === 1 &&
+    ast.args[0]?.type === "path" &&
+    Object.hasOwn(SCALAR_MATH_FUNCTIONS, ast.functionName)
+  ) {
+    return {
+      path: ast.args[0].path,
+      fn: SCALAR_MATH_FUNCTIONS[ast.functionName as ScalarMathFunctionName],
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Applies a legacy `.@modifier` function to a single extracted item while preserving `null` gaps,
+ * legacy string/boolean/`Time` coercions, and non-scalar objects.
+ */
+export function applyLegacyScalarModifier(
+  item: unknown,
+  fn: (value: NumericValue) => NumericValue,
+): unknown {
+  if (item == undefined) {
+    return item;
+  }
+  switch (typeof item) {
+    case "number":
+      return Number.isFinite(item) ? Number(fn(item)) : Number.NaN;
+    case "bigint":
+      return fn(item);
+    case "boolean":
+      return Number(fn(Number(item)));
+    case "string": {
+      const num = +item;
+      return Number.isFinite(num) ? Number(fn(num)) : Number.NaN;
+    }
+    case "object":
+      if (isTime(item)) {
+        const sec = toSec(item);
+        return Number.isFinite(sec) ? Number(fn(sec)) : Number.NaN;
+      }
+      return item;
+    default:
+      return item;
+  }
 }
 
 /**

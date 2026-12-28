@@ -54,7 +54,9 @@ function stringifyExpressionNode(node: Immutable<ExpressionNode>): string {
     case "binary":
       return `(${stringifyExpressionNode(node.left)} ${node.operator} ${stringifyExpressionNode(node.right)})`;
     case "call":
-      return `${node.functionName}(${node.args.map(stringifyExpressionNode).join(", ")})`;
+      return node.syntax === "legacyModifier" && node.args.length === 1
+        ? `${stringifyExpressionNode(node.args[0]!)}.@${node.functionName}`
+        : `${node.functionName}(${node.args.map(stringifyExpressionNode).join(", ")})`;
   }
 }
 

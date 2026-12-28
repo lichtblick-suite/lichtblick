@@ -136,5 +136,17 @@ describe("simpleGetMessagePathDataItems", () => {
     // Then
     expect(valid).toEqual([5]);
     expect(missing).toEqual([]);
+    expect(
+      simpleGetMessagePathDataItems(
+        {
+          topic: "/motor",
+          receiveTime: { sec: 0, nsec: 0 },
+          sizeInBytes: 0,
+          schemaName: "datatype",
+          message: { arr: [-2, null, -5] },
+        },
+        parseMessagePathExpression("/motor.arr[:].@abs")!,
+      ),
+    ).toEqual([2, null, 5]);
   });
 });

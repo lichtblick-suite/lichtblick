@@ -66,7 +66,7 @@ describe("stringifyRosPath", () => {
     expect(stringifyMessagePathExpression(extraSpaced)).toBe(
       stringifyMessagePathExpression(spaced),
     );
-    expect(stringifyMessagePathExpression(legacy)).toBe(stringifyMessagePathExpression(spaced));
+    expect(stringifyMessagePathExpression(legacy)).toBe("(/wheel.speed.@abs * 3.6)");
     expect(stringifyMessagePathExpression(withVar)).toBe("(/wheel.arr[2] + 1000)");
   });
 
