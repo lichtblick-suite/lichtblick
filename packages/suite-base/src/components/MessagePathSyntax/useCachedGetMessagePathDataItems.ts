@@ -22,6 +22,7 @@ import { useDeepMemo, useShallowMemo } from "@lichtblick/hooks";
 import {
   ExpressionNode,
   quoteTopicNameIfNeeded,
+  parseMessagePath,
   parseMessagePathExpression,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
@@ -53,6 +54,46 @@ export type MessagePathDataItem = {
   constantName?: string; // The name of the constant that the value matches up with, if any.
 };
 
+const LEGACY_TOPIC_PREFIX_RE = /^([0-9-][a-zA-Z0-9_/-]*)(?:[.[\]{}]|$)/;
+
+function wrapLegacyPathAsExpression(raw: string, legacyPath: MessagePath): MessagePathExpression {
+  return {
+    raw,
+    topicName: legacyPath.topicName,
+    ast: { type: "path", path: legacyPath },
+    timeSeriesModifier: legacyPath.modifier === "derivative" ? "derivative" : undefined,
+  };
+}
+
+function parsePathWithLegacyFallback(
+  path: string,
+  knownTopics?: Readonly<Record<string, unknown>>,
+): MessagePathExpression | undefined {
+  const expr = parseMessagePathExpression(path);
+  if (expr == undefined) {
+    const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
+    if (match != undefined) {
+      const legacy = parseMessagePath(path);
+      return legacy ? wrapLegacyPathAsExpression(path, legacy) : undefined;
+    }
+    return undefined;
+  }
+  if (
+    knownTopics != undefined &&
+    (expr.topicName == undefined || knownTopics[expr.topicName] == undefined)
+  ) {
+    const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
+    const candidateTopic = match?.[1];
+    if (candidateTopic != undefined && knownTopics[candidateTopic] != undefined) {
+      const legacy = parseMessagePath(path);
+      if (legacy != undefined && knownTopics[legacy.topicName] != undefined) {
+        return wrapLegacyPathAsExpression(path, legacy);
+      }
+    }
+  }
+  return expr;
+}
+
 // Given a set of message paths, this returns a function that you can call to resolve a single path
 // and message to an array of `MessagePathDataItem` objects. The array+objects will be the same by
 // reference, as long as topics/datatypes/global variables haven't changed in the meantime.
@@ -62,13 +103,14 @@ export function useCachedGetMessagePathDataItems(
   const { topics: providerTopics, datatypes } = PanelAPI.useDataSourceInfo();
   const { globalVariables } = useGlobalVariables();
   const memoizedPaths = useShallowMemo(paths);
+  const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
 
   const parsedPaths = useMemo(() => {
     return filterMap(memoizedPaths, (path) => {
-      const expr = parseMessagePathExpression(path);
+      const expr = parsePathWithLegacyFallback(path, topicsByName);
       return expr ? ([path, expr] satisfies [string, MessagePathExpression]) : undefined;
     });
-  }, [memoizedPaths]);
+  }, [memoizedPaths, topicsByName]);
 
   // We first fill in global variables in the paths, so we can later see which paths have really
   // changed when the global variables have changed.
@@ -80,8 +122,6 @@ export function useCachedGetMessagePathDataItems(
     return filledInPaths;
   }, [globalVariables, parsedPaths]);
   const memoizedFilledInPaths = useDeepMemo(unmemoizedFilledInPaths);
-
-  const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
 
   // Filter down topics and datatypes to only the ones we need to process the requested paths, so
   // our result can be dependent on the relevant topics only. Without this, adding topics/datatypes
@@ -423,7 +463,7 @@ export function useDecodeMessagePathsForMessagesByTopic(
       const obj: { [path: string]: MessageAndData[] } = {};
       for (const path of memoizedPaths) {
         // Create an array for invalid paths, and valid paths with entries in messagesByTopic
-        const parsedExpr = parseMessagePathExpression(path);
+        const parsedExpr = parsePathWithLegacyFallback(path, messagesByTopic);
         if (parsedExpr?.topicName == undefined) {
           obj[path] = [];
           continue;

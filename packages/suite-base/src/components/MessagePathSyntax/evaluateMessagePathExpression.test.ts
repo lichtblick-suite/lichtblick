@@ -225,5 +225,46 @@ describe("evaluateMessagePathScalar", () => {
         evaluateMessagePathScalar(msg, parseMessagePathExpression("/other_topic.present * 2")!),
       ).toBeUndefined();
     });
+
+    it("should clamp excessive negative slice bounds and skip null/undefined slice elements", () => {
+      // Given
+      const msg = buildMessage({ arr: [7, null], single: [3] });
+
+      // When / Then
+      expect(
+        evaluateMessagePathScalar(
+          msg,
+          parseMessagePathExpression("/robot.single[-10000000000000000:-1] * 2")!,
+        ),
+      ).toBe(6);
+      expect(
+        evaluateMessagePathScalar(msg, parseMessagePathExpression("/robot.arr[0:1] * 2")!),
+      ).toBe(14);
+    });
+
+    it("should preserve finite ratios for huge bigint division and sign parity for huge bigint exponents", () => {
+      // Given
+      const msg = buildMessage({});
+
+      // When / Then
+      expect(
+        evaluateMessagePathScalar(
+          msg,
+          parseMessagePathExpression("((2 ** 32) ** 32) / ((2 ** 32) ** 32)")!,
+        ),
+      ).toBe(1);
+      expect(
+        evaluateMessagePathScalar(
+          msg,
+          parseMessagePathExpression("((2 ** 32) ** 32) / (2 * ((2 ** 32) ** 32))")!,
+        ),
+      ).toBe(0.5);
+      expect(
+        evaluateMessagePathScalar(msg, parseMessagePathExpression("(-1) ** -9007199254740993")!),
+      ).toBe(-1n);
+      expect(
+        evaluateMessagePathScalar(msg, parseMessagePathExpression("(-2) ** 9007199254740993")!),
+      ).toBe(Number.NEGATIVE_INFINITY);
+    });
   });
 });

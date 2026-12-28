@@ -36,14 +36,19 @@ function stringifyExpressionNode(node: Immutable<ExpressionNode>): string {
   switch (node.type) {
     case "path":
       return stringifyMessagePath(node.path);
-    case "literal":
+    case "literal": {
       if (typeof node.value === "bigint") {
         return node.value.toString();
       }
       if (Object.is(node.value, -0)) {
         return "-0.0";
       }
-      return Number.isInteger(node.value) ? `${node.value}.0` : String(node.value);
+      if (!Number.isFinite(node.value)) {
+        return node.value > 0 ? "1e309" : "-1e309";
+      }
+      const str = String(node.value);
+      return !str.includes(".") && !str.includes("e") && !str.includes("E") ? `${str}.0` : str;
+    }
     case "unary":
       return `(${node.operator}${stringifyExpressionNode(node.operand)})`;
     case "binary":
@@ -111,7 +116,7 @@ function filterToString(filter: Immutable<MessagePathFilter>): string {
     return `{${filter.repr}}`;
   }
 
-  return `{${filter.path.join(".")}==${
+  return `{${filter.path.join(".")}${filter.operator}${
     typeof filter.value === "bigint" ? filter.value.toString() : JSON.stringify(filter.value)
   }}`;
 }

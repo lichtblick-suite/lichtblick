@@ -49,4 +49,26 @@ describe("subscribePayloadFromMessagePath", () => {
     expect(subscribePayloadFromMessagePath("/heavy_pointcloud + 1")).toBeUndefined();
     expect(subscribePayloadFromMessagePath("/topicA.x + /topicB.y")).toBeUndefined();
   });
+
+  it("should include root-filter fields in compound expressions and preserve legacy whole-topic modifiers and numeric topics", () => {
+    // Given / When / Then
+    expect(subscribePayloadFromMessagePath("/motor{enabled==1}.cmd + 1")).toEqual({
+      topic: "/motor",
+      fields: ["enabled", "cmd"],
+      preloadType: "partial",
+    });
+    expect(subscribePayloadFromMessagePath("/temperature.@derivative")).toEqual({
+      topic: "/temperature",
+      preloadType: "partial",
+    });
+    expect(subscribePayloadFromMessagePath("123.value")).toEqual({
+      topic: "123",
+      fields: ["value"],
+      preloadType: "partial",
+    });
+    expect(subscribePayloadFromMessagePath("123")).toEqual({
+      topic: "123",
+      preloadType: "partial",
+    });
+  });
 });

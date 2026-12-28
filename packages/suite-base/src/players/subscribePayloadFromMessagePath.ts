@@ -7,7 +7,9 @@
 
 import {
   ExpressionNode,
+  MessagePath,
   MessagePathPart,
+  parseMessagePath,
   parseMessagePathExpression,
 } from "@lichtblick/message-path";
 
@@ -15,17 +17,58 @@ import { SubscriptionPreloadType, SubscribePayload } from "./types";
 
 type NamePart = MessagePathPart & { type: "name" };
 
+function buildSinglePathPayload(
+  rosPath: MessagePath,
+  preloadType?: SubscriptionPreloadType,
+  samplingRequest?: SubscribePayload["samplingRequest"],
+): undefined | SubscribePayload {
+  const firstField = rosPath.messagePath.find(
+    (element): element is NamePart => element.type === "name",
+  );
+  if (!firstField) {
+    const payload: SubscribePayload = {
+      topic: rosPath.topicName,
+      preloadType: preloadType ?? "partial",
+    };
+    if (samplingRequest) {
+      payload.samplingRequest = samplingRequest;
+    }
+    return payload;
+  }
+  if (firstField.name.length === 0) {
+    return undefined;
+  }
+  const payload: SubscribePayload = {
+    topic: rosPath.topicName,
+    preloadType: preloadType ?? "partial",
+    fields: [firstField.name],
+  };
+  if (samplingRequest) {
+    payload.samplingRequest = samplingRequest;
+  }
+  return payload;
+}
+
 function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): boolean {
   switch (node.type) {
     case "path": {
-      const firstField = node.path.messagePath.find(
-        (element): element is NamePart => element.type === "name",
-      );
-      if (!firstField || firstField.name.length === 0) {
-        return false;
+      for (const part of node.path.messagePath) {
+        if (part.type === "filter") {
+          const filterField = part.path[0];
+          if (filterField != undefined && filterField.length > 0) {
+            fields.add(filterField);
+          }
+          continue;
+        }
+        if (part.type === "name") {
+          if (part.name.length === 0) {
+            return false;
+          }
+          fields.add(part.name);
+          return true;
+        }
       }
-      fields.add(firstField.name);
-      return true;
+      return false;
     }
     case "literal":
       return true;
@@ -45,6 +88,8 @@ function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): bool
   }
 }
 
+const LEGACY_NUMERIC_TOPIC_PATH_RE = /^\d+[a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
+
 /**
  * Builds a SubscribePayload from a message path or expression, requesting the union of top-level
  * fields referenced across all path leaves.
@@ -55,37 +100,29 @@ export function subscribePayloadFromMessagePath(
   samplingRequest?: SubscribePayload["samplingRequest"],
 ): undefined | SubscribePayload {
   const parsed = parseMessagePathExpression(path);
-  if (parsed?.topicName == undefined) {
+  if (parsed == undefined) {
+    if (LEGACY_NUMERIC_TOPIC_PATH_RE.test(path)) {
+      const legacyPath = parseMessagePath(path);
+      return legacyPath
+        ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest)
+        : undefined;
+    }
+    return undefined;
+  }
+  if (parsed.topicName == undefined) {
+    if (parsed.ast.type === "literal" && /^\d+$/.test(path)) {
+      const legacyPath = parseMessagePath(path);
+      return legacyPath
+        ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest)
+        : undefined;
+    }
     return undefined;
   }
 
-  // Plain single-path: preserve whole-topic subscription when no field is specified.
-  if (parsed.ast.type === "path" && parsed.timeSeriesModifier == undefined) {
-    const firstField = parsed.ast.path.messagePath.find(
-      (element): element is NamePart => element.type === "name",
-    );
-    if (!firstField) {
-      const payload: SubscribePayload = {
-        topic: parsed.topicName,
-        preloadType: preloadType ?? "partial",
-      };
-      if (samplingRequest) {
-        payload.samplingRequest = samplingRequest;
-      }
-      return payload;
-    }
-    if (firstField.name.length === 0) {
-      return undefined;
-    }
-    const payload: SubscribePayload = {
-      topic: parsed.topicName,
-      preloadType: preloadType ?? "partial",
-      fields: [firstField.name],
-    };
-    if (samplingRequest) {
-      payload.samplingRequest = samplingRequest;
-    }
-    return payload;
+  // Plain single-path (including legacy modifiers like `.@derivative`): preserve whole-topic
+  // subscription when no field is specified.
+  if (parsed.ast.type === "path") {
+    return buildSinglePathPayload(parsed.ast.path, preloadType, samplingRequest);
   }
 
   // Compound expression: require explicit top-level fields on every path leaf so typing an

@@ -21,6 +21,7 @@ import { isTypedArray } from "@lichtblick/suite-base/types/isTypedArray";
 import { filterMatches } from "./filterMatches";
 import {
   BINARY_OPERATORS,
+  negateNumeric,
   NumericValue,
   OPERAND_MATH_FUNCTIONS,
   SCALAR_MATH_FUNCTIONS,
@@ -57,6 +58,29 @@ function hasRangeSlice(parts: Immutable<MessagePathPart[]>): boolean {
   return false;
 }
 
+type SlicePart = Extract<MessagePathPart, { type: "slice" }>;
+
+function assertResolvedSlice(
+  part: Immutable<SlicePart>,
+): asserts part is Immutable<SlicePart & { start: number; end: number }> {
+  if (typeof part.start === "object" || typeof part.end === "object") {
+    throw new TypeError("Variables in slices are not supported");
+  }
+}
+
+function extractDirectSliceElement(current: unknown, part: Immutable<SlicePart>): unknown {
+  if (!isIndexableArray(current)) {
+    return undefined;
+  }
+  assertResolvedSlice(part);
+  const len = current.length;
+  const index = part.start >= 0 ? part.start : len + part.start;
+  if (index < 0 || index >= len) {
+    return undefined;
+  }
+  return current[index];
+}
+
 function extractDirectScalar(
   rootMessage: unknown,
   parts: Immutable<MessagePathPart[]>,
@@ -78,24 +102,41 @@ function extractDirectScalar(
           return undefined;
         }
         break;
-      case "slice": {
-        if (!isIndexableArray(current)) {
-          return undefined;
-        }
-        if (typeof part.start === "object" || typeof part.end === "object") {
-          throw new Error("Variables in slices are not supported");
-        }
-        const len = current.length;
-        const index = part.start >= 0 ? part.start : len + part.start;
-        if (index < 0 || index >= len) {
-          return undefined;
-        }
-        current = current[index];
+      case "slice":
+        current = extractDirectSliceElement(current, part);
         break;
-      }
     }
   }
   return toNumericScalar(current);
+}
+
+function visitSlicePart(
+  value: unknown,
+  part: Immutable<SlicePart>,
+  parts: Immutable<MessagePathPart[]>,
+  partIndex: number,
+): void {
+  if (!isIndexableArray(value)) {
+    return;
+  }
+  assertResolvedSlice(part);
+  const len = value.length;
+  const start = Math.max(part.start, -len);
+  const end = Math.min(part.end, len - 1);
+  for (let i = start; i <= end; i += 1) {
+    const index = i >= 0 ? i : len + i;
+    if (index < 0 || index >= len) {
+      continue;
+    }
+    const elem = value[index];
+    if (elem == undefined) {
+      continue;
+    }
+    visitSlicedPath(elem, parts, partIndex + 1);
+    if (sliceMatchCount > 1) {
+      return;
+    }
+  }
 }
 
 function visitSlicedPath(
@@ -130,26 +171,9 @@ function visitSlicedPath(
         visitSlicedPath(value, parts, partIndex + 1);
       }
       return;
-    case "slice": {
-      if (!isIndexableArray(value)) {
-        return;
-      }
-      if (typeof part.start === "object" || typeof part.end === "object") {
-        throw new Error("Variables in slices are not supported");
-      }
-      const len = value.length;
-      const end = Math.min(part.end, len - 1);
-      for (let i = part.start; i <= end; i += 1) {
-        const index = i >= 0 ? i : len + i;
-        if (index >= 0 && index < len) {
-          visitSlicedPath(value[index], parts, partIndex + 1);
-          if (sliceMatchCount > 1) {
-            return;
-          }
-        }
-      }
+    case "slice":
+      visitSlicePart(value, part, parts, partIndex);
       return;
-    }
   }
 }
 
@@ -189,7 +213,7 @@ function compileNode(node: Immutable<ExpressionNode>): CompiledEvaluator {
         if (val == undefined) {
           return undefined;
         }
-        return typeof val === "bigint" ? -val : -val;
+        return negateNumeric(val);
       };
     }
     case "binary": {

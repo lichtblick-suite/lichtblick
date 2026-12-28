@@ -883,4 +883,53 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
     expect(result.current("/motor.cmd.abs() - /motor.meas", otherMsg)).toBeUndefined();
     expect(result.current("2 * 4", motorMsg)).toEqual([{ path: "2 * 4", value: 8n }]);
   });
+
+  it("should preserve legacy numeric and hyphenated topic identifiers when matching topics exist", () => {
+    // Given
+    const topics: Topic[] = [
+      { name: "123", schemaName: "Scalar" },
+      { name: "-camera", schemaName: "Scalar" },
+    ];
+    const datatypes: RosDatatypes = new Map([
+      ["Scalar", { definitions: [{ name: "value", type: "float64", isComplex: false }] }],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["123.value", "123", "-camera.value"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const numericMsg: MessageEvent = {
+      topic: "123",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { value: 42 },
+      schemaName: "Scalar",
+      sizeInBytes: 0,
+    };
+    const hyphenMsg: MessageEvent = {
+      topic: "-camera",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { value: 7 },
+      schemaName: "Scalar",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("123.value", numericMsg)).toEqual([{ path: "123.value", value: 42 }]);
+    expect(result.current("123", numericMsg)).toEqual([{ path: "123", value: { value: 42 } }]);
+    expect(result.current("-camera.value", hyphenMsg)).toEqual([
+      { path: "-camera.value", value: 7 },
+    ]);
+  });
 });

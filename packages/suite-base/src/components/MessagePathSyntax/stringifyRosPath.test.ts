@@ -69,4 +69,31 @@ describe("stringifyRosPath", () => {
     expect(stringifyMessagePathExpression(legacy)).toBe(stringifyMessagePathExpression(spaced));
     expect(stringifyMessagePathExpression(withVar)).toBe("(/wheel.arr[2] + 1000)");
   });
+
+  it("should preserve filter operators, exponent literals, and non-finite literals as parseable strings", () => {
+    // Given
+    const neqFilter = parseMessagePathExpression("/motor{enabled!=0}.cmd + 1")!;
+    const exponent = parseMessagePathExpression("1e21")!;
+    const overflowing = parseMessagePathExpression("1e309")!;
+
+    // When
+    const neqStr = stringifyMessagePathExpression(neqFilter);
+    const exponentStr = stringifyMessagePathExpression(exponent);
+    const overflowingStr = stringifyMessagePathExpression(overflowing);
+
+    // Then
+    expect(neqStr).toBe("(/motor{enabled!=0}.cmd + 1)");
+    expect(exponentStr).toBe("1e+21");
+    expect(parseMessagePathExpression(exponentStr)?.ast).toEqual({
+      type: "literal",
+      value: 1e21,
+      repr: "1e+21",
+    });
+    expect(overflowingStr).toBe("1e309");
+    expect(parseMessagePathExpression(overflowingStr)?.ast).toEqual({
+      type: "literal",
+      value: Number.POSITIVE_INFINITY,
+      repr: "1e309",
+    });
+  });
 });

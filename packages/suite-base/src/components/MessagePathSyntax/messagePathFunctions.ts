@@ -15,10 +15,19 @@ export type NumericValue = number | bigint;
 
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
-const MAX_EXACT_POW_BASE = 0xffff_ffff_ffff_ffffn;
+const MAX_EXACT_POW_BASE = (1n << 64n) - 1n;
 const MAX_EXACT_POW_EXP = 64n;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const FRACTION_SHIFT = 53n;
+const FRACTION_SCALE = 2 ** 53;
+
+export function negateNumeric(value: NumericValue): NumericValue {
+  if (typeof value === "bigint") {
+    return 0n - value;
+  }
+  return -value;
+}
 
 function divBigIntBySafeInt(n: bigint, divisor: number): number {
   const b = BigInt(divisor);
@@ -73,25 +82,32 @@ function evalMul(a: NumericValue, b: NumericValue): NumericValue {
   return mulBigIntByFloat(b as bigint, a as number);
 }
 
+function evalBigIntDiv(a: bigint, b: bigint): number {
+  if (b === 0n) {
+    if (a === 0n) {
+      return Number.NaN;
+    }
+    return a > 0n ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+  }
+  const q = a / b;
+  const r = a % b;
+  if (q >= MIN_SAFE_BIGINT && q <= MAX_SAFE_BIGINT) {
+    const numR = Number(r);
+    const numB = Number(b);
+    if (Number.isFinite(numR) && Number.isFinite(numB)) {
+      return Number(q) + numR / numB;
+    }
+    return Number(q) + Number((r << FRACTION_SHIFT) / b) / FRACTION_SCALE;
+  }
+  return Number(q);
+}
+
 function evalDiv(a: NumericValue, b: NumericValue): number {
   if (typeof a === "number" && typeof b === "number") {
     return a / b;
   }
   if (typeof a === "bigint" && typeof b === "bigint") {
-    if (b === 0n) {
-      return a === 0n ? Number.NaN : a > 0n ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
-    }
-    const q = a / b;
-    const r = a % b;
-    if (
-      q >= MIN_SAFE_BIGINT &&
-      q <= MAX_SAFE_BIGINT &&
-      b >= MIN_SAFE_BIGINT &&
-      b <= MAX_SAFE_BIGINT
-    ) {
-      return Number(q) + Number(r) / Number(b);
-    }
-    return Number(a) / Number(b);
+    return evalBigIntDiv(a, b);
   }
   if (typeof a === "bigint" && typeof b === "number" && Number.isSafeInteger(b) && b !== 0) {
     return divBigIntBySafeInt(a, b);
@@ -117,30 +133,56 @@ function evalMod(a: NumericValue, b: NumericValue): NumericValue {
   return mod === 0 ? 0 : mod;
 }
 
+function powBigIntFloat(a: bigint, b: bigint): number {
+  const magnitude = Math.abs(Number(a)) ** Number(b);
+  return a < 0n && (b & 1n) !== 0n ? -magnitude : magnitude;
+}
+
+function evalBigIntPow(a: bigint, b: bigint): NumericValue {
+  if (b === 0n || a === 1n) {
+    return 1n;
+  }
+  if (a === -1n) {
+    return (b & 1n) === 0n ? 1n : -1n;
+  }
+  if (b < 0n) {
+    return powBigIntFloat(a, b);
+  }
+  if (a === 0n) {
+    return 0n;
+  }
+  const absA = a < 0n ? -a : a;
+  if (b <= MAX_EXACT_POW_EXP && absA <= MAX_EXACT_POW_BASE) {
+    return a ** b;
+  }
+  return powBigIntFloat(a, b);
+}
+
 function evalPow(a: NumericValue, b: NumericValue): NumericValue {
   if (typeof a === "number" && typeof b === "number") {
     return a ** b;
   }
   if (typeof a === "bigint" && typeof b === "bigint") {
-    if (b < 0n) {
-      return Number(a) ** Number(b);
-    }
-    if (b === 0n || a === 1n) {
-      return 1n;
-    }
-    if (a === 0n) {
-      return 0n;
-    }
-    if (a === -1n) {
-      return (b & 1n) === 0n ? 1n : -1n;
-    }
-    const absA = a < 0n ? -a : a;
-    if (b <= MAX_EXACT_POW_EXP && absA <= MAX_EXACT_POW_BASE) {
-      return a ** b;
-    }
-    return Number(a) ** Number(b);
+    return evalBigIntPow(a, b);
   }
   return Number(a) ** Number(b);
+}
+
+function evalAbs(v: NumericValue): NumericValue {
+  if (typeof v === "bigint") {
+    return v < 0n ? 0n - v : v;
+  }
+  return Math.abs(v);
+}
+
+function evalSign(v: NumericValue): number {
+  if (typeof v === "bigint") {
+    if (v < 0n) {
+      return -1;
+    }
+    return v > 0n ? 1 : 0;
+  }
+  return Math.sign(v);
 }
 
 export const BINARY_OPERATORS: Readonly<
@@ -157,7 +199,7 @@ export const BINARY_OPERATORS: Readonly<
 export const SCALAR_MATH_FUNCTIONS: Readonly<
   Record<ScalarMathFunctionName, (value: NumericValue) => NumericValue>
 > = Object.freeze({
-  abs: (v) => (typeof v === "bigint" ? (v < 0n ? -v : v) : Math.abs(v)),
+  abs: evalAbs,
   acos: (v) => Math.acos(Number(v)),
   asin: (v) => Math.asin(Number(v)),
   atan: (v) => Math.atan(Number(v)),
@@ -168,12 +210,12 @@ export const SCALAR_MATH_FUNCTIONS: Readonly<
   log2: (v) => Math.log2(Number(v)),
   log10: (v) => Math.log10(Number(v)),
   round: (v) => (typeof v === "bigint" ? v : Math.round(v)),
-  sign: (v) => (typeof v === "bigint" ? (v < 0n ? -1 : v > 0n ? 1 : 0) : Math.sign(v)),
+  sign: evalSign,
   sin: (v) => Math.sin(Number(v)),
   sqrt: (v) => Math.sqrt(Number(v)),
   tan: (v) => Math.tan(Number(v)),
   trunc: (v) => (typeof v === "bigint" ? v : Math.trunc(v)),
-  negative: (v) => (typeof v === "bigint" ? -v : -v),
+  negative: negateNumeric,
   degrees: (v) => Number(v) * RAD_TO_DEG,
   rad2deg: (v) => Number(v) * RAD_TO_DEG,
   radians: (v) => Number(v) * DEG_TO_RAD,
