@@ -128,6 +128,8 @@
     "fast-uri": "3.1.7",
     "plist": "5.2.2",
     "parse5": "8.1.1",
+    "domutils": "4.1.2",
+    "css-select@^4.1.3": "7.0.0",
     "node-gyp@npm:latest": "patch:node-gyp@npm%3A13.0.1#./patches/node-gyp-tar8.patch",
     "node-gyp@npm:^12.2.0": "patch:node-gyp@npm%3A12.4.0#./patches/node-gyp-tar8.patch"
   },
