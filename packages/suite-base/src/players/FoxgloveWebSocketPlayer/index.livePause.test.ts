@@ -412,7 +412,7 @@ describe("FoxgloveWebSocketPlayer", () => {
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
     });
 
-    it("should keep the time of the paused frame after resuming until the first clock after a reconnect", async () => {
+    it("should keep the last server time after resuming until the first clock after a reconnect", async () => {
       // Given
       const { player, client, states } = await setup({
         serverCapabilities: [ServerCapability.time],
@@ -431,6 +431,114 @@ describe("FoxgloveWebSocketPlayer", () => {
         isPlaying: true,
         currentTime: fromMillis(10_000),
       });
+    });
+
+    it("should keep the paused time when pausing again before the first clock after a reconnect", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      player.pausePlayback();
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      player.startPlayback();
+      player.pausePlayback();
+      await flushEmits();
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(10_000),
+      });
+    });
+
+    it("should signal the seek when resuming twice before the first clock after a reconnect went backwards", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
+      player.pausePlayback();
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      player.startPlayback();
+      player.pausePlayback();
+      player.startPlayback();
+      await flushEmits();
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+    });
+
+    it("should signal a rewind only once when it happened before a reconnect and playback resumed before the next clock", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
+      player.pausePlayback();
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      player.startPlayback();
+      await flushEmits();
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_500_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+    });
+  });
+
+  describe("reconnecting to the same session", () => {
+    it("should signal a seek when the server clock went backwards across the reconnect", async () => {
+      // Given
+      const { client, states } = await setup({ serverCapabilities: [ServerCapability.time] });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforeReconnect = states.at(-1)?.activeData?.lastSeekTime ?? 0;
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforeReconnect + 1);
+    });
+
+    it("should keep the last server time until the first clock after the reconnect", async () => {
+      // Given
+      const { client, states } = await setup({ serverCapabilities: [ServerCapability.time] });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+
+      // When
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      newClient.emit("status", {
+        op: "status",
+        level: StatusLevel.INFO,
+        message: BasicBuilder.string(),
+      });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.currentTime).toEqual(fromMillis(10_000));
     });
   });
 });

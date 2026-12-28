@@ -121,13 +121,13 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #endTime?: Time;
   /* The most recent published time, if available */
   #clockTime?: Time;
+  /* The last published time, kept across a reconnect to the same session until the next one */
+  #lastServerTime?: Time;
   /* Flag indicating if the server publishes time messages */
   #serverPublishesTime = false;
   #livePause = new LivePause();
   /* The server clock went backwards while paused; the time seek is applied on resume */
   #hasPendingTimeSeek = false;
-  /* The frozen time, when playback resumed before the first server clock after a reconnect */
-  #pausedTimeAwaitingClock?: Time;
 
   #unresolvedSubscriptions = new Set<string>();
   #resolvedSubscriptionsByTopic = new Map<string, SubscriptionId>();
@@ -299,11 +299,11 @@ export default class FoxgloveWebSocketPlayer implements Player {
       const newSessionId = event.sessionId ?? uuidv4();
       if (this.#id !== newSessionId) {
         this.#resetSessionState();
-        // The new playerId remounts the panels, so the paused frame and its frozen time belong to
-        // the previous session and must not carry over.
+        // The new playerId remounts the panels and the new session has its own clock, so the
+        // paused frame, its frozen time and the last server time must not carry over.
         this.#livePause.resume();
         this.#hasPendingTimeSeek = false;
-        this.#pausedTimeAwaitingClock = undefined;
+        this.#lastServerTime = undefined;
       }
 
       this.#id = newSessionId;
@@ -622,12 +622,9 @@ export default class FoxgloveWebSocketPlayer implements Player {
       }
 
       const time = fromNanoSec(timestamp);
-      // After reconnecting to the same session the clock is unknown again, so the time of the
-      // paused frame is the reference for detecting a clock that went backwards.
-      const previousTime =
-        this.#clockTime ?? this.#livePause.frozenTime() ?? this.#pausedTimeAwaitingClock;
-      this.#pausedTimeAwaitingClock = undefined;
-      if (previousTime != undefined && isLessThan(time, previousTime)) {
+      // The last server time is kept across a reconnect to the same session, so a clock that went
+      // backwards meanwhile is detected as well.
+      if (this.#lastServerTime != undefined && isLessThan(time, this.#lastServerTime)) {
         // Signaling the seek while paused would make panels clear the paused frame.
         if (this.#livePause.isPaused()) {
           this.#hasPendingTimeSeek = true;
@@ -646,6 +643,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
       }
 
       this.#clockTime = time;
+      this.#lastServerTime = time;
       this.#emitState();
     });
 
@@ -986,21 +984,15 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
   public pausePlayback(): void {
     // Freeze the time now, so a clock received before the paused state is emitted (e.g. while the
-    // listener is busy) cannot change the time of the paused frame. An unknown clock is not frozen.
-    const currentTime = this.#getCurrentTime();
-    if (this.#livePause.pause(this.#clockTime != undefined ? currentTime : undefined)) {
+    // listener is busy) cannot change the time of the paused frame. An unknown time is not frozen.
+    if (this.#livePause.pause(this.#getKnownTime())) {
       this.#emitState();
     }
   }
 
   public startPlayback(): void {
-    const frozenTime = this.#livePause.frozenTime();
     if (!this.#livePause.resume()) {
       return;
-    }
-    if (this.#serverPublishesTime && this.#clockTime == undefined) {
-      // Resumed before the first clock after a reconnect: that clock is compared with this time.
-      this.#pausedTimeAwaitingClock = frozenTime;
     }
     if (this.#hasPendingTimeSeek) {
       this.#hasPendingTimeSeek = false;
@@ -1278,16 +1270,22 @@ export default class FoxgloveWebSocketPlayer implements Player {
   // Return the current time
   //
   // For servers which publish a clock, we return that time. If the server disconnects we continue
-  // to return the last known time. For servers which do not publish a clock, we use wall time.
-  #getCurrentTime(): Time {
+  // to return the last known time, also after reconnecting to the same session until the server
+  // publishes the next one. For servers which do not publish a clock, we use wall time.
+  #getKnownTime(): Time | undefined {
     // If the server does not publish the time, then we set the clock time to realtime as long as
     // the server is connected. When the server is not connected, time stops.
     if (!this.#serverPublishesTime) {
       this.#clockTime =
         this.#presence === PlayerPresence.PRESENT ? fromMillis(Date.now()) : this.#clockTime;
+      return this.#clockTime;
     }
 
-    return this.#clockTime ?? ZERO_TIME;
+    return this.#clockTime ?? this.#lastServerTime;
+  }
+
+  #getCurrentTime(): Time {
+    return this.#getKnownTime() ?? ZERO_TIME;
   }
 
   #countTopicMessage(topic: string): void {
@@ -1326,16 +1324,15 @@ export default class FoxgloveWebSocketPlayer implements Player {
     this.#parsedMessagesBytes -= droppedBytes;
   }
 
-  // While paused, the time is frozen at the known clock time when pausing (or the first one emitted
+  // While paused, the time is frozen at the time known when pausing (or the first known time emitted
   // after pausing), so it is never earlier than the receive time of the messages queued before the
-  // pause. Without a known clock (before the first one, or after reconnecting to the same session)
-  // ZERO_TIME is never frozen, and the time of the paused frame is kept until the next clock.
+  // pause. An unknown time (before the first server time) is never frozen.
   #getEmittedTime(): Time {
-    const currentTime = this.#getCurrentTime();
-    if (this.#clockTime == undefined) {
-      return this.#livePause.frozenTime() ?? this.#pausedTimeAwaitingClock ?? currentTime;
+    const knownTime = this.#getKnownTime();
+    if (knownTime == undefined) {
+      return this.#livePause.frozenTime() ?? ZERO_TIME;
     }
-    return this.#livePause.currentTime(currentTime);
+    return this.#livePause.currentTime(knownTime);
   }
 
   #setupPublishers(): void {
