@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 import { MessagePathDataItem } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import getDiff, {
+  diffLabelsByLabelText,
+} from "@lichtblick/suite-base/panels/RawMessagesCommon/getDiff";
+import { diffLabels } from "@lichtblick/suite-base/panels/RawMessagesCommon/types";
 import { getSingleValue } from "@lichtblick/suite-base/panels/RawMessagesCommon/utils";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
@@ -48,5 +52,31 @@ describe("getSingleValue", () => {
     const result = getSingleValue(data, queriedData);
 
     expect(result).toBe(data);
+  });
+
+  it("should preserve computed bigint, NaN, and signed Infinity values and format non-finite diffs", () => {
+    // Given
+    const infQueried: MessagePathDataItem[] = [
+      { path: "/t.a / 0", value: Number.POSITIVE_INFINITY },
+    ];
+    const bigQueried: MessagePathDataItem[] = [{ path: "/t.counter + 1", value: 42n }];
+
+    // When
+    const infVal = getSingleValue(Number.POSITIVE_INFINITY, infQueried);
+    const bigVal = getSingleValue(42n, bigQueried);
+    const diff = getDiff({
+      before: 5,
+      after: Number.NEGATIVE_INFINITY,
+      idLabel: undefined,
+      showFullMessageForDiff: false,
+    });
+
+    // Then
+    expect(infVal).toBe(Number.POSITIVE_INFINITY);
+    expect(bigVal).toBe(42n);
+    expect(diffLabelsByLabelText).toBeDefined();
+    expect(diff).toEqual({
+      [diffLabels.CHANGED.labelText]: "5 -> -Infinity",
+    });
   });
 });

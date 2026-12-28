@@ -14,29 +14,30 @@ The `message-path` package (`packages/message-path/`) provides a DSL for address
 > (`simpleGetMessagePathDataItems.ts`, `useCachedGetMessagePathDataItems.ts`) live in
 > `packages/suite-base/src/components/MessagePathSyntax/`.
 
-## Path Syntax
+## Path & Expression Syntax
 
 ```
 /topic.field.nested_field
 /topic.field[:]{value==42}
 /topic.field[0]
-/topic.field.@length
+/wheel.speed * 3.6
+/motor.commanded_speed.abs() - /motor.measured_speed
+(/odom.pose.x * 100).derivative()
 ```
 
 ### Components
-- **Topic**: `/topic_name` — selects messages from a topic
+- **Topic**: `/topic_name` — selects messages from a topic (all paths in one expression must reference the same topic)
 - **Field access**: `.field` — navigates into message fields
-- **Array index**: `[0]`, `[1]` — selects specific array element
-- **Array slice**: `[:]` — iterates over all array elements
-- **Filter**: `{field_name==value}` — filters array elements by field value
-- **Special**: `.@length` — returns array length instead of elements
+- **Array index / slice**: `[0]`, `[-1]`, `[:]` — selects specific or sliced array elements
+- **Filter**: `{field_name==value}` — filters messages or array elements (`$var` supported in slices and filters)
+- **Arithmetic**: `+`, `-`, `*`, `/`, `%` (divisor-sign floor modulo), `**` (right-associative, tighter than unary `-`), unary `+`/`-`, `(...)`
+- **Math functions**: suffix (`.abs()`, `.mul(3.6)`), prefix (`abs(...)`, `mul(...)`), legacy `.@fn`, plus Plot-only root `.derivative()` / `.@derivative`
 
 ## Parsing
 
-Located in `packages/message-path/src/parseMessagePath.ts`:
-- Uses **nearley** grammar for parsing (context-free grammar)
-- Parses path string → `MessagePath` AST
-- Results are **cached** (same string → same parsed object)
+Located in `packages/message-path/src/`:
+- `parseMessagePath.ts`: Nearley grammar for single message-path leaves (512-entry frozen LRU cache)
+- `parseExpression.ts`: Hybrid Pratt parser (`parseMessagePathExpression`, `tryParseMessagePathExpression`) wrapping Nearley path leaves into an immutable `MessagePathExpression` AST (512-entry frozen LRU cache, 128 max nesting depth)
 
 ### MessagePath Type
 ```typescript

@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
-import { MessagePath, MessagePathPart, parseMessagePath } from "@lichtblick/message-path";
+import {
+  MessagePath,
+  MessagePathExpression,
+  MessagePathPart,
+  parseMessagePathExpression,
+} from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 import {
@@ -17,7 +22,7 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import { stateReducer, getSingleDataItem } from "./gaugeAndIndicatorStateReducer";
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 jest.mock(
@@ -72,13 +77,19 @@ describe("stateReducer", () => {
     };
   }
 
-  function buildMessagePath(messagePath: Partial<MessagePath> = {}): MessagePath {
-    return {
+  function buildMessagePath(messagePath: Partial<MessagePath> = {}): MessagePathExpression {
+    const topicName = messagePath.topicName ?? BasicBuilder.string();
+    const leaf: MessagePath = {
       messagePath: [],
       modifier: undefined,
-      topicName: BasicBuilder.string(),
-      topicNameRepr: "",
+      topicName,
+      topicNameRepr: topicName,
       ...messagePath,
+    };
+    return {
+      topicName: leaf.topicName,
+      raw: leaf.topicName,
+      ast: { type: "path", path: leaf },
     };
   }
 
@@ -207,16 +218,16 @@ describe("stateReducer", () => {
         actionOverride: buildPathAction(),
       });
       const pathAction = action as PathAction;
-      const newPath: MessagePath = {
+      const newPath = buildMessagePath({
         messagePath: [],
         topicName: pathAction.path,
         topicNameRepr: pathAction.path,
-      };
-      (parseMessagePath as jest.Mock).mockReturnValue(newPath);
+      });
+      (parseMessagePathExpression as jest.Mock).mockReturnValue(newPath);
 
       const newState = stateReducer(state, action);
 
-      expect(parseMessagePath).toHaveBeenCalledWith(pathAction.path);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(pathAction.path);
       expect(newState.path).toBe(pathAction.path);
       expect(newState.parsedPath).toMatchObject(newPath);
       expect(newState.error).toBeUndefined();
@@ -232,18 +243,18 @@ describe("stateReducer", () => {
         },
       });
       const pathAction = action as PathAction;
-      const newPath: MessagePath = {
+      const newPath = buildMessagePath({
         messagePath: [{ type: "filter", value: BasicBuilder.number() } as MessagePathPart],
         topicName: "",
         topicNameRepr: "",
-      };
+      });
       const expectedLatestMessage = MessageEventBuilder.messageEvent();
-      (parseMessagePath as jest.Mock).mockReturnValue(newPath);
+      (parseMessagePathExpression as jest.Mock).mockReturnValue(newPath);
       (simpleGetMessagePathDataItems as jest.Mock).mockReturnValue([expectedLatestMessage]);
 
       const newState = stateReducer(state, action);
 
-      expect(parseMessagePath).toHaveBeenCalledWith(pathAction.path);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(pathAction.path);
       expect(simpleGetMessagePathDataItems).toHaveBeenCalledWith(state.latestMessage, newPath);
       expect(newState.path).toBe(pathAction.path);
       expect(newState.parsedPath).toMatchObject(newPath);

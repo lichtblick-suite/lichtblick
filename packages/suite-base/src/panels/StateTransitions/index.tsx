@@ -19,7 +19,7 @@ import { AnnotationOptions } from "chartjs-plugin-annotation";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { add as addTimes, fromSec } from "@lichtblick/rostime";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
 import useMessagesByPath from "@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath";
@@ -79,8 +79,8 @@ function StateTransitions(props: StateTransitionPanelProps) {
     const uniqueTopics = new Set<string>();
 
     for (const pathString of newPathStrings) {
-      const parsed = parseMessagePath(pathString);
-      if (parsed) {
+      const parsed = parseMessagePathExpression(pathString);
+      if (parsed?.topicName != undefined) {
         uniqueTopics.add(parsed.topicName);
       }
     }

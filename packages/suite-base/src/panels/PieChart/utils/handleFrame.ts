@@ -25,7 +25,7 @@ export function handleFrame({ state, action }: HandleFrameProps): PieChartState 
 
   if (state.parsedPath) {
     for (const message of action.messages) {
-      if (message.topic !== state.parsedPath.topicName) {
+      if (state.parsedPath.topicName != undefined && message.topic !== state.parsedPath.topicName) {
         continue;
       }
 

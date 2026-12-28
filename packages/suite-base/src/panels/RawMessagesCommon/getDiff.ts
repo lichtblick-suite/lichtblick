@@ -231,11 +231,17 @@ function createDeletedDiff(before: unknown, idLabel?: string): DiffObject {
   return createLabeledDiff(diffLabels.DELETED.labelText, before, idLabel);
 }
 
+function formatChangedValue(value: unknown): string {
+  if (typeof value === "bigint" || (typeof value === "number" && !Number.isFinite(value))) {
+    return String(value);
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
 function createChangedDiff(before: unknown, after: unknown): DiffObject {
-  const beforeText = typeof before === "bigint" ? before.toString() : JSON.stringify(before);
-  const afterText = typeof after === "bigint" ? after.toString() : JSON.stringify(after);
   return {
-    [diffLabels.CHANGED.labelText]: `${beforeText} ${diffArrow} ${afterText}`,
+    [diffLabels.CHANGED.labelText]:
+      `${formatChangedValue(before)} ${diffArrow} ${formatChangedValue(after)}`,
   };
 }
 

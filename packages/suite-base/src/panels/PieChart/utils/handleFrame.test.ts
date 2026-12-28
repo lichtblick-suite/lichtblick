@@ -32,7 +32,7 @@ describe("handleFrame", () => {
 
   it("updates latestMessage and latestMatchingQueriedData when topic matches", () => {
     const initialState = PieChartBuilder.pieChartState({
-      parsedPath: { topicName: "test", topicNameRepr: "test", messagePath: [] },
+      parsedPath: PieChartBuilder.parsedPath("test"),
     });
     const [message] = MessageEventBuilder.messageEvents();
     if (!message) {
@@ -60,7 +60,7 @@ describe("handleFrame", () => {
     initialMessage.topic = "target-topic";
     unrelatedMessage.topic = "unrelated-topic";
     const initialState = PieChartBuilder.pieChartState({
-      parsedPath: { topicName: "target-topic", topicNameRepr: "target-topic", messagePath: [] },
+      parsedPath: PieChartBuilder.parsedPath("target-topic"),
       latestMessage: initialMessage,
       latestMatchingQueriedData: new Float32Array([5]),
     });

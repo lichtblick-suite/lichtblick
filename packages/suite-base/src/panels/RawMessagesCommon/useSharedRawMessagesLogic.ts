@@ -3,7 +3,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { parseMessagePath, MessagePath, MessagePathStructureItem } from "@lichtblick/message-path";
+import {
+  parseMessagePathExpression,
+  MessagePath,
+  MessagePathStructureItem,
+} from "@lichtblick/message-path";
 import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
 import {
   messagePathStructures,
@@ -56,14 +60,17 @@ export function useSharedRawMessagesLogic<T extends SharedConfig>({
     });
   }, [setMessagePathDropConfig, saveConfig]);
 
-  const topicRosPath: MessagePath | undefined = useMemo(
-    () => parseMessagePath(topicPath),
-    [topicPath],
-  );
+  const parsedExpression = useMemo(() => parseMessagePathExpression(topicPath), [topicPath]);
+
+  const topicRosPath: MessagePath | undefined =
+    parsedExpression?.ast.type === "path" ? parsedExpression.ast.path : undefined;
 
   const topic: Topic | undefined = useMemo(
-    () => topicRosPath && topics.find(({ name }) => name === topicRosPath.topicName),
-    [topicRosPath, topics],
+    () =>
+      parsedExpression?.topicName != undefined
+        ? topics.find(({ name }) => name === parsedExpression.topicName)
+        : undefined,
+    [parsedExpression, topics],
   );
 
   const structures = useMemo(() => messagePathStructures(datatypes), [datatypes]);

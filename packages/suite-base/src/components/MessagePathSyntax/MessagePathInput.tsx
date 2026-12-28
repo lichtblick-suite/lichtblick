@@ -19,9 +19,14 @@ import { useCallback, useMemo } from "react";
 
 import { filterMap } from "@lichtblick/den/collection";
 import {
+  ExpressionNode,
   quoteTopicNameIfNeeded,
   parseMessagePath,
+  tryParseMessagePathExpression,
   MessagePath,
+  MessagePathExpression,
+  MessagePathStructureItem,
+  MessagePathStructureItemMessage,
   PrimitiveType,
 } from "@lichtblick/message-path";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
@@ -36,6 +41,7 @@ import { useStructuredItemsByPath } from "@lichtblick/suite-base/components/Mess
 import useGlobalVariables, {
   GlobalVariables,
 } from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import { Topic } from "@lichtblick/suite-base/players/types";
 
 import {
   traverseStructure,
@@ -105,6 +111,154 @@ function getExamplePrimitive(primitiveType: PrimitiveType) {
     case "int64":
       return "0";
   }
+}
+
+const NUMERIC_PRIMITIVE_TYPES: ReadonlySet<string> = new Set([
+  "float32",
+  "float64",
+  "int8",
+  "uint8",
+  "int16",
+  "uint16",
+  "int32",
+  "uint32",
+  "int64",
+  "uint64",
+]);
+
+const COMPOUND_SYNTAX_CHARS: ReadonlySet<string> = new Set([" ", "\t", "(", ")", "+", "*", "%"]);
+
+function isCompoundSyntaxAt(input: string, idx: number): boolean {
+  const ch = input[idx]!;
+  return COMPOUND_SYNTAX_CHARS.has(ch) || (ch === "." && input[idx + 1] === "@");
+}
+
+function skipInputQuote(input: string, start: number, quote: '"' | "'"): number {
+  let idx = start + 1;
+  while (idx < input.length) {
+    if (quote === '"' && input[idx] === "\\") {
+      idx += 2;
+      continue;
+    }
+    if (input[idx] === quote) {
+      return idx + 1;
+    }
+    idx += 1;
+  }
+  return idx;
+}
+
+function hasUnquotedCompoundSyntax(input: string): boolean {
+  let idx = 0;
+  while (idx < input.length) {
+    const ch = input[idx]!;
+    if (ch === '"' || ch === "'") {
+      idx = skipInputQuote(input, idx, ch);
+      continue;
+    }
+    if (isCompoundSyntaxAt(input, idx)) {
+      return true;
+    }
+    idx += 1;
+  }
+  return false;
+}
+
+function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
+  const parts = rosPath.messagePath;
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    if (part.type === "slice" && part.start !== part.end && parts[i + 1]?.type !== "filter") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isNumericMathTarget(item: MessagePathStructureItem | undefined): boolean {
+  if (!item) {
+    return false;
+  }
+  if (item.structureType === "primitive") {
+    return NUMERIC_PRIMITIVE_TYPES.has(item.primitiveType);
+  }
+  if (item.structureType === "message") {
+    return "sec" in item.nextByName && "nsec" in item.nextByName;
+  }
+  return false;
+}
+
+function isValidMathLeaf(
+  rosPath: MessagePath,
+  topicsByName: ReadonlyMap<string, Topic>,
+  structures: Record<string, MessagePathStructureItemMessage>,
+  globalVariables: GlobalVariables,
+  setGlobalVariables: (arg0: GlobalVariables) => void,
+): boolean {
+  if (hasUnfilteredMultiSlice(rosPath)) {
+    return false;
+  }
+  if (getFirstInvalidVariableFromRosPath(rosPath, globalVariables, setGlobalVariables)) {
+    return false;
+  }
+  const leafTopic = topicsByName.get(rosPath.topicName);
+  if (!leafTopic) {
+    return false;
+  }
+  if (leafTopic.schemaName == undefined) {
+    return true;
+  }
+  const rootStructure = structures[leafTopic.schemaName];
+  if (!rootStructure) {
+    return false;
+  }
+  const traversal = traverseStructure(rootStructure, rosPath.messagePath);
+  return traversal.valid && isNumericMathTarget(traversal.structureItem);
+}
+
+function validateCompoundExpression(
+  expression: MessagePathExpression,
+  topicsByName: ReadonlyMap<string, Topic>,
+  structures: Record<string, MessagePathStructureItemMessage>,
+  globalVariables: GlobalVariables,
+  setGlobalVariables: (arg0: GlobalVariables) => void,
+  validTypes: readonly string[] | undefined,
+): boolean {
+  if (
+    validTypes != undefined &&
+    !validTypes.includes("primitive") &&
+    !validTypes.some((t) => NUMERIC_PRIMITIVE_TYPES.has(t))
+  ) {
+    return false;
+  }
+
+  const stack: ExpressionNode[] = [expression.ast];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case "path":
+        if (
+          !isValidMathLeaf(node.path, topicsByName, structures, globalVariables, setGlobalVariables)
+        ) {
+          return false;
+        }
+        break;
+      case "literal":
+        break;
+      case "unary":
+        stack.push(node.operand);
+        break;
+      case "binary":
+        stack.push(node.right, node.left);
+        break;
+      case "call":
+        for (const arg of node.args) {
+          stack.push(arg);
+        }
+        break;
+    }
+  }
+  return true;
 }
 
 /**
@@ -213,7 +367,30 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     [path, structureItemsByPath, validTypes, onChangeProp],
   );
 
-  const rosPath = useMemo(() => parseMessagePath(path), [path]);
+  const expressionResult = useMemo(
+    () => (path.length > 0 ? tryParseMessagePathExpression(path) : undefined),
+    [path],
+  );
+
+  const isCompoundInput = useMemo(() => {
+    if (!expressionResult) {
+      return false;
+    }
+    if (expressionResult.ok) {
+      return expressionResult.value.ast.type !== "path";
+    }
+    return hasUnquotedCompoundSyntax(path);
+  }, [expressionResult, path]);
+
+  const rosPath = useMemo(() => {
+    if (isCompoundInput || path.length === 0) {
+      return undefined;
+    }
+    if (expressionResult?.ok === true && expressionResult.value.ast.type === "path") {
+      return expressionResult.value.ast.path;
+    }
+    return parseMessagePath(path);
+  }, [expressionResult, isCompoundInput, path]);
 
   const topicsByName = useMemo(() => {
     const map = new Map(topics.map((topic) => [topic.name, topic]));
@@ -278,6 +455,9 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
   }, [structureItemsByPath, topicNamesAutocompleteItems]);
 
   const autocompleteType = useMemo(() => {
+    if (isCompoundInput) {
+      return undefined;
+    }
     if (!rosPath) {
       return "topicName";
     } else if (!topic) {
@@ -294,7 +474,14 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     }
 
     return undefined;
-  }, [invalidGlobalVariablesVariable, structureTraversalResult, validTypes, rosPath, topic]);
+  }, [
+    invalidGlobalVariablesVariable,
+    isCompoundInput,
+    structureTraversalResult,
+    validTypes,
+    rosPath,
+    topic,
+  ]);
 
   const { autocompleteItems, autocompleteFilterText, autocompleteRange } = useMemo(() => {
     if (disableAutocomplete) {
@@ -428,12 +615,41 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     return result;
   }, [autocompleteItems, prioritizedDatatype, topicsByName]);
 
-  const usesUnsupportedMathModifier =
-    (supportsMathModifiers == undefined || !supportsMathModifiers) && path.includes(".@");
+  const usesUnsupportedTimeSeriesModifier =
+    supportsMathModifiers !== true &&
+    expressionResult?.ok === true &&
+    expressionResult.value.timeSeriesModifier != undefined;
 
-  const hasError =
-    usesUnsupportedMathModifier ||
-    (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const isValidCompound = useMemo(() => {
+    if (!isCompoundInput) {
+      return true;
+    }
+    if (expressionResult?.ok !== true || usesUnsupportedTimeSeriesModifier) {
+      return false;
+    }
+    return validateCompoundExpression(
+      expressionResult.value,
+      topicsByName,
+      structures,
+      globalVariables,
+      setGlobalVariables,
+      validTypes,
+    );
+  }, [
+    expressionResult,
+    globalVariables,
+    isCompoundInput,
+    setGlobalVariables,
+    structures,
+    topicsByName,
+    usesUnsupportedTimeSeriesModifier,
+    validTypes,
+  ]);
+
+  const hasError = isCompoundInput
+    ? !isValidCompound
+    : usesUnsupportedTimeSeriesModifier ||
+      (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
 
   return (
     <Autocomplete

@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2025 Takayuki Honda <takayuki.honda@tier4.jp>
 // SPDX-License-Identifier: MPL-2.0
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import PieChartBuilder from "@lichtblick/suite-base/testing/builders/PieChartBuilder";
 
@@ -12,13 +12,20 @@ import { handlePath } from "./handlePath";
 import type { PieChartAction } from "../types";
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 describe("handlePath", () => {
   it("parses the new path and updates the state", () => {
-    const parsedPath = { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] };
-    (parseMessagePath as jest.Mock).mockReturnValue(parsedPath);
+    const parsedPath = {
+      topicName: "test-topic",
+      raw: "/new/path",
+      ast: {
+        type: "path",
+        path: { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] },
+      },
+    };
+    (parseMessagePathExpression as jest.Mock).mockReturnValue(parsedPath);
 
     const initialState = PieChartBuilder.pieChartState();
     const action: PieChartAction = { type: "path", path: "/new/path" };
@@ -30,10 +37,17 @@ describe("handlePath", () => {
     expect(newState.pathParseError).toBeUndefined();
   });
   it("sets pathParseError if the path contains variable filters or slices", () => {
-    (parseMessagePath as jest.Mock).mockReturnValue({
+    (parseMessagePathExpression as jest.Mock).mockReturnValue({
       topicName: "test",
-      topicNameRepr: "test",
-      messagePath: [{ type: "filter", value: { var: "something" } }],
+      raw: "/test/filter",
+      ast: {
+        type: "path",
+        path: {
+          topicName: "test",
+          topicNameRepr: "test",
+          messagePath: [{ type: "filter", value: { var: "something" } }],
+        },
+      },
     });
 
     const initialState = PieChartBuilder.pieChartState();
@@ -49,7 +63,7 @@ describe("handlePath", () => {
   });
 
   it("handles errors during path parsing", () => {
-    (parseMessagePath as jest.Mock).mockImplementation(() => {
+    (parseMessagePathExpression as jest.Mock).mockImplementation(() => {
       throw new Error("Parsing error");
     });
 

@@ -226,5 +226,59 @@ describe("MessagePathInput Component", () => {
       expect(options[0]!.textContent).toBe(".value1");
       expect(options[1]!.textContent).toBe(".value2");
     });
+
+    it("should validate compound math expressions against numeric field schemas and gate derivative to Plot", () => {
+      // Given
+      mockTopics = [{ name: "/motor", schemaName: "custom/Motor" }];
+      mockDatatypes = new Map([
+        [
+          "custom/Motor",
+          {
+            definitions: [
+              { name: "cmd", type: "float64", isArray: false, isComplex: false },
+              { name: "meas", type: "int32", isArray: false, isComplex: false },
+              { name: "label", type: "string", isArray: false, isComplex: false },
+            ],
+          },
+        ],
+      ]);
+
+      // When / Then: valid multi-field numeric expression has no error
+      const validRender = renderComponent({
+        path: "/motor.cmd.abs() - /motor.meas * 3.6",
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      validRender.unmount();
+
+      // When / Then: legacy .@abs is allowed even when supportsMathModifiers is false
+      const legacyMathRender = renderComponent({
+        path: "/motor.cmd.@abs",
+        supportsMathModifiers: false,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      legacyMathRender.unmount();
+
+      // When / Then: string field used in arithmetic is flagged as invalid
+      const invalidStringMath = renderComponent({
+        path: "/motor.label * 2",
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      invalidStringMath.unmount();
+
+      // When / Then: .derivative() is rejected outside Plot and accepted when supportsMathModifiers is true
+      const nonPlotDerivative = renderComponent({
+        path: "/motor.cmd.derivative()",
+        supportsMathModifiers: false,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      nonPlotDerivative.unmount();
+
+      const plotDerivative = renderComponent({
+        path: "/motor.cmd.derivative()",
+        supportsMathModifiers: true,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      plotDerivative.unmount();
+    });
   });
 });

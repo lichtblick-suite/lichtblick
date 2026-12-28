@@ -31,7 +31,7 @@ describe("handleSeek", () => {
   it("does not modify other state properties", () => {
     const initialState = PieChartBuilder.pieChartState({
       path: "/example/path",
-      parsedPath: { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] },
+      parsedPath: PieChartBuilder.parsedPath("test-topic"),
     });
 
     const newState = handleSeek(initialState);

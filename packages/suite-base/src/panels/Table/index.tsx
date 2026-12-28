@@ -17,7 +17,7 @@
 import { useEffect } from "react";
 import { makeStyles } from "tss-react/mui";
 
-import { parseMessagePath, MessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression, MessagePathExpression } from "@lichtblick/message-path";
 import { useMessagesByTopic } from "@lichtblick/suite-base/PanelAPI";
 import EmptyState from "@lichtblick/suite-base/components/EmptyState";
 import MessagePathInput from "@lichtblick/suite-base/components/MessagePathSyntax/MessagePathInput";
@@ -53,8 +53,8 @@ function TablePanel({ config, saveConfig }: Props) {
     [saveConfig],
   );
 
-  const topicRosPath: MessagePath | undefined = React.useMemo(
-    () => parseMessagePath(topicPath),
+  const topicRosPath: MessagePathExpression | undefined = React.useMemo(
+    () => parseMessagePathExpression(topicPath),
     [topicPath],
   );
   const topicName = topicRosPath?.topicName ?? "";

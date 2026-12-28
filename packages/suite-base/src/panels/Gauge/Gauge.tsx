@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { SettingsTreeAction } from "@lichtblick/suite";
 import { useStyles } from "@lichtblick/suite-base/panels/Gauge/Gauge.style";
 import { buildConicGradient } from "@lichtblick/suite-base/panels/Gauge/buildConicGradient";
@@ -37,7 +37,7 @@ export function Gauge({ context }: GaugeProps): React.JSX.Element {
     ({ path }): GaugeAndIndicatorState => ({
       globalVariables: undefined,
       path,
-      parsedPath: parseMessagePath(path),
+      parsedPath: parseMessagePathExpression(path),
       latestMessage: undefined,
       latestMatchingQueriedData: undefined,
       pathParseError: undefined,
@@ -109,7 +109,8 @@ export function Gauge({ context }: GaugeProps): React.JSX.Element {
 
   const rawValue =
     typeof state.latestMatchingQueriedData === "number" ||
-    typeof state.latestMatchingQueriedData === "string"
+    typeof state.latestMatchingQueriedData === "string" ||
+    typeof state.latestMatchingQueriedData === "bigint"
       ? Number(state.latestMatchingQueriedData)
       : NaN;
 
