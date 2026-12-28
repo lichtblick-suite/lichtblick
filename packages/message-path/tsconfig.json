@@ -1,6 +1,7 @@
 {
   "extends": "@lichtblick/tsconfig/base",
   "include": ["./src/**/*"],
+  "exclude": ["./src/**/*.test.ts", "./src/builders/**"],
   "compilerOptions": {
     "rootDir": "./src",
     "outDir": "./dist",
