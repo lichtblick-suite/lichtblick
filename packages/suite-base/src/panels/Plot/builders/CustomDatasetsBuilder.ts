@@ -272,11 +272,15 @@ function accumulateBounds(acc: Bounds1D, item: Immutable<ValueItem>) {
 function computeBounds(
   currentBounds: Immutable<Bounds1D> | undefined,
   items: Immutable<ValueItem[]>,
-): Bounds1D {
+): Bounds1D | undefined {
   const itemBounds = items.reduce(accumulateBounds, {
     min: Number.MAX_VALUE,
     max: Number.MIN_VALUE,
   });
+
+  if (itemBounds.min > itemBounds.max) {
+    return currentBounds;
+  }
 
   return unionBounds1D(
     currentBounds ?? { min: Number.MAX_VALUE, max: Number.MIN_VALUE },

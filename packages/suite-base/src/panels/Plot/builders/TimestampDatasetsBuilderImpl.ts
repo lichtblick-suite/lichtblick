@@ -184,15 +184,22 @@ function reducePreservingExtrema(
   if (maxCount <= 1) {
     return indices.length > 0 ? [indices[0]!] : [];
   }
-  const bucketCount = Math.max(1, Math.floor(maxCount / 2));
-  const reduced: number[] = [];
+  const firstEndpoint = indices[0]!;
+  const lastEndpoint = indices[indices.length - 1]!;
+  if (maxCount === 2) {
+    return [firstEndpoint, lastEndpoint];
+  }
+  const interior = indices.slice(1, -1);
+  const bucketCount = Math.max(1, Math.floor((maxCount - 2) / 2));
+  const reduced: number[] = [firstEndpoint];
   for (let b = 0; b < bucketCount; b += 1) {
-    const start = Math.floor((b * indices.length) / bucketCount);
-    const end = Math.floor(((b + 1) * indices.length) / bucketCount);
+    const start = Math.floor((b * interior.length) / bucketCount);
+    const end = Math.floor(((b + 1) * interior.length) / bucketCount);
     if (start < end) {
-      pushBucketExtrema(items, firstIndex, indices, start, end, reduced);
+      pushBucketExtrema(items, firstIndex, interior, start, end, reduced);
     }
   }
+  reduced.push(lastEndpoint);
   return reduced;
 }
 
