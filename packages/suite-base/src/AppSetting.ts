@@ -25,7 +25,6 @@ export enum AppSetting {
 
   // Experimental features
   SHOW_DEBUG_PANELS = "showDebugPanels",
-  UNSUBSCRIBE_ON_LIVE_PAUSE = "liveData.unsubscribeOnPause",
 
   // Miscellaneous
   HIDE_SIGN_IN_PROMPT = "hideSignInPrompt",
