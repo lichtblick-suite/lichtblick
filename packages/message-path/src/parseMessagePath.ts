@@ -39,11 +39,35 @@ export function quoteFieldNameIfNeeded(name: string): string {
   return `"${name.replace(/[\\"]/g, (char) => `\\${char}`)}"`;
 }
 
+const MAX_MESSAGE_PATH_CACHE_SIZE = 512;
 const cacheMessagePath = new Map<string, MessagePath>();
+
+function freezeMessagePath(path: MessagePath): MessagePath {
+  for (const part of path.messagePath) {
+    if (part.type === "filter") {
+      Object.freeze(part.path);
+      if (typeof part.value === "object") {
+        Object.freeze(part.value);
+      }
+    } else if (part.type === "slice") {
+      if (typeof part.start === "object") {
+        Object.freeze(part.start);
+      }
+      if (typeof part.end === "object") {
+        Object.freeze(part.end);
+      }
+    }
+    Object.freeze(part);
+  }
+  Object.freeze(path.messagePath);
+  return Object.freeze(path);
+}
 
 const parseMessagePath = (path: string): MessagePath | undefined => {
   const cached = cacheMessagePath.get(path);
   if (cached != undefined) {
+    cacheMessagePath.delete(path);
+    cacheMessagePath.set(path, cached);
     return cached;
   }
 
@@ -52,6 +76,13 @@ const parseMessagePath = (path: string): MessagePath | undefined => {
     const feedResults = parser.feed(path).results;
     const result = feedResults[0] as MessagePath | undefined;
     if (result != undefined) {
+      freezeMessagePath(result);
+      if (cacheMessagePath.size >= MAX_MESSAGE_PATH_CACHE_SIZE) {
+        const oldestKey = cacheMessagePath.keys().next().value;
+        if (oldestKey != undefined) {
+          cacheMessagePath.delete(oldestKey);
+        }
+      }
       cacheMessagePath.set(path, result);
     }
     return result;

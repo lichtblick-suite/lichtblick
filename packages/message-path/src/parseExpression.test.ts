@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import ExpressionBuilder from "./builders/ExpressionBuilder";
 import { parseMessagePathExpression, tryParseMessagePathExpression } from "./parseExpression";
 
 describe("parseMessagePathExpression", () => {
@@ -17,23 +18,17 @@ describe("parseMessagePathExpression", () => {
       const result = parseMessagePathExpression(input);
 
       // Then
-      expect(result).toEqual({
-        topicName: "/some0/nice_topic",
-        raw: input,
-        ast: {
-          type: "path",
-          path: expect.objectContaining({
-            topicName: "/some0/nice_topic",
-            topicNameRepr: "/some0/nice_topic",
-            messagePath: [
-              { type: "name", name: "with", repr: "with" },
-              { type: "slice", start: 99, end: 99 },
-              { type: "name", name: "stuff", repr: "stuff" },
-              { type: "slice", start: 0, end: 0 },
-            ],
-          }),
-        },
-      });
+      expect(result).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.pathLeaf("/some0/nice_topic", [
+            { type: "name", name: "with", repr: "with" },
+            { type: "slice", start: 99, end: 99 },
+            { type: "name", name: "stuff", repr: "stuff" },
+            { type: "slice", start: 0, end: 0 },
+          ]),
+          { topicName: "/some0/nice_topic", raw: input },
+        ),
+      );
     });
 
     it("should preserve slashes and hyphens inside topic and field names when unspaced", () => {
@@ -44,27 +39,78 @@ describe("parseMessagePathExpression", () => {
       const result = parseMessagePathExpression(input);
 
       // Then
-      expect(result).toEqual({
-        topicName: "/my-robot/wheel-speed",
-        raw: input,
-        ast: {
-          type: "binary",
-          operator: "-",
-          left: {
-            type: "path",
-            path: expect.objectContaining({
-              topicName: "/my-robot/wheel-speed",
-              messagePath: [{ type: "name", name: "cmd-value", repr: "cmd-value" }],
-            }),
-          },
-          right: {
-            type: "path",
-            path: expect.objectContaining({
-              topicName: "/my-robot/wheel-speed",
-              messagePath: [{ type: "name", name: "meas-value", repr: "meas-value" }],
-            }),
+      expect(result).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.binary(
+            "-",
+            ExpressionBuilder.fieldLeaf("/my-robot/wheel-speed", "cmd-value"),
+            ExpressionBuilder.fieldLeaf("/my-robot/wheel-speed", "meas-value"),
+          ),
+          { topicName: "/my-robot/wheel-speed", raw: input },
+        ),
+      );
+    });
+
+    it("should preserve digit-leading unquoted topic paths in standalone and arithmetic expressions", () => {
+      // Given
+      const single = "100.field";
+      const alnum = "3d_points.x";
+      const arithmetic = "100.field + 100.other";
+      const crossTopic = "/a.x + 100.field";
+
+      // When / Then
+      expect(parseMessagePathExpression(single)).toEqual(
+        ExpressionBuilder.expression(ExpressionBuilder.fieldLeaf("100", "field"), {
+          topicName: "100",
+          raw: single,
+        }),
+      );
+      expect(parseMessagePathExpression(alnum)).toEqual(
+        ExpressionBuilder.expression(ExpressionBuilder.fieldLeaf("3d_points", "x"), {
+          topicName: "3d_points",
+          raw: alnum,
+        }),
+      );
+      expect(parseMessagePathExpression(arithmetic)).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.binary(
+            "+",
+            ExpressionBuilder.fieldLeaf("100", "field"),
+            ExpressionBuilder.fieldLeaf("100", "other"),
+          ),
+          { topicName: "100", raw: arithmetic },
+        ),
+      );
+      expect(tryParseMessagePathExpression(crossTopic)).toEqual({
+        ok: false,
+        error: 'Expression cannot combine multiple topics ("/a" and "100")',
+        offset: 0,
+      });
+    });
+
+    it("should preserve unescaped trailing backslashes inside filter strings", () => {
+      // Given
+      const input = String.raw`/t.items{label=="x\"}.val + 1`;
+
+      // When
+      const result = parseMessagePathExpression(input);
+
+      // Then
+      expect(result?.ast).toMatchObject({
+        type: "binary",
+        operator: "+",
+        left: {
+          type: "path",
+          path: {
+            topicName: "/t",
+            messagePath: [
+              { type: "name", name: "items" },
+              { type: "filter", path: ["label"], operator: "==", value: "x\\" },
+              { type: "name", name: "val" },
+            ],
           },
         },
+        right: ExpressionBuilder.literal(1n),
       });
     });
 
@@ -128,20 +174,9 @@ describe("parseMessagePathExpression", () => {
       const result = parseMessagePathExpression(input);
 
       // Then
-      expect(result?.ast).toEqual({
-        type: "call",
-        functionName: "abs",
-        syntax: "suffix",
-        args: [
-          {
-            type: "path",
-            path: expect.objectContaining({
-              topicName: "/motor",
-              messagePath: [{ type: "name", name: "abs", repr: "abs" }],
-            }),
-          },
-        ],
-      });
+      expect(result?.ast).toEqual(
+        ExpressionBuilder.call("abs", [ExpressionBuilder.fieldLeaf("/motor", "abs")], "suffix"),
+      );
     });
     it("should safely parse topic names matching Object.prototype keys", () => {
       // Given
@@ -194,29 +229,23 @@ describe("parseMessagePathExpression", () => {
       const result = parseMessagePathExpression(input);
 
       // Then
-      expect(result).toEqual({
-        topicName: undefined,
-        raw: input,
-        ast: {
-          type: "unary",
-          operator: "-",
-          operand: {
-            type: "binary",
-            operator: "**",
-            left: { type: "literal", value: 2n, repr: "2" },
-            right: {
-              type: "binary",
-              operator: "**",
-              left: { type: "literal", value: 3n, repr: "3" },
-              right: {
-                type: "unary",
-                operator: "-",
-                operand: { type: "literal", value: 2n, repr: "2" },
-              },
-            },
-          },
-        },
-      });
+      expect(result).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.unary(
+            "-",
+            ExpressionBuilder.binary(
+              "**",
+              ExpressionBuilder.literal(2n),
+              ExpressionBuilder.binary(
+                "**",
+                ExpressionBuilder.literal(3n),
+                ExpressionBuilder.unary("-", ExpressionBuilder.literal(2n)),
+              ),
+            ),
+          ),
+          { topicName: undefined, raw: input },
+        ),
+      );
     });
 
     it("should override operator precedence when parentheses are used", () => {
@@ -460,8 +489,29 @@ describe("parseMessagePathExpression", () => {
 
       // Then
       expect(repeated).toBe(first);
+      expect(Object.isFrozen(first)).toBe(true);
+      expect(Object.isFrozen(first?.ast)).toBe(true);
       expect(afterEviction).toEqual(first);
       expect(afterEviction).not.toBe(first);
+    });
+
+    it("should return a parse failure instead of RangeError on deeply nested expressions and handle wide flat sums", () => {
+      // Given
+      const deeplyNested = `${"(".repeat(2000)}1${")".repeat(2000)}`;
+      const wideFlatSum = Array.from({ length: 10_000 }, () => "1").join(" + ");
+
+      // When
+      const nestedResult = tryParseMessagePathExpression(deeplyNested);
+      const flatResult = tryParseMessagePathExpression(wideFlatSum);
+
+      // Then
+      expect(nestedResult).toEqual({
+        ok: false,
+        error: "Expression exceeds maximum nesting depth",
+        offset: expect.any(Number),
+      });
+      expect(parseMessagePathExpression(deeplyNested)).toBeUndefined();
+      expect(flatResult.ok).toBe(true);
     });
   });
 });

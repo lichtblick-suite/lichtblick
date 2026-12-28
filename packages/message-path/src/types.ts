@@ -131,43 +131,43 @@ export type UnaryOperator = "+" | "-";
 
 export type ExpressionNode =
   | {
-      type: "path";
-      path: MessagePath;
+      readonly type: "path";
+      readonly path: MessagePath;
     }
   | {
-      type: "literal";
-      value: number | bigint;
-      repr: string;
+      readonly type: "literal";
+      readonly value: number | bigint;
+      readonly repr: string;
     }
   | {
-      type: "unary";
-      operator: UnaryOperator;
-      operand: ExpressionNode;
+      readonly type: "unary";
+      readonly operator: UnaryOperator;
+      readonly operand: ExpressionNode;
     }
   | {
-      type: "binary";
-      operator: ArithmeticOperator;
-      left: ExpressionNode;
-      right: ExpressionNode;
+      readonly type: "binary";
+      readonly operator: ArithmeticOperator;
+      readonly left: ExpressionNode;
+      readonly right: ExpressionNode;
     }
   | {
-      type: "call";
-      functionName: MathFunctionName;
-      args: ExpressionNode[];
-      syntax: "suffix" | "prefix" | "legacyModifier";
+      readonly type: "call";
+      readonly functionName: MathFunctionName;
+      readonly args: readonly ExpressionNode[];
+      readonly syntax: "suffix" | "prefix" | "legacyModifier";
     };
 
 export type MessagePathExpression = {
   /** Single topic referenced by all path leaves, or undefined for constant-only expressions */
-  topicName: string | undefined;
+  readonly topicName: string | undefined;
   /** Original raw input string */
-  raw: string;
+  readonly raw: string;
   /** Root expression node */
-  ast: ExpressionNode;
+  readonly ast: ExpressionNode;
   /** Plot-only stateful modifier when present at the root (e.g. .derivative() or .@derivative) */
-  timeSeriesModifier?: TimeSeriesModifierName;
+  readonly timeSeriesModifier?: TimeSeriesModifierName;
 };
 
 export type ParseExpressionResult =
-  | { ok: true; value: MessagePathExpression }
-  | { ok: false; error: string; offset: number };
+  | { readonly ok: true; readonly value: MessagePathExpression }
+  | { readonly ok: false; readonly error: string; readonly offset: number };
