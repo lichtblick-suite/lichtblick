@@ -90,47 +90,94 @@ function getDerivativeY(
   return (item.y - prevY) / (item.x - prevX);
 }
 
-function flushPendingGap(pendingGapIndex: number | undefined, target: number[]): boolean {
-  if (pendingGapIndex == undefined) {
-    return false;
+function findFirstGapBetween(
+  items: readonly IndexedDatum[],
+  fromPos: number,
+  toPos: number,
+): number | undefined {
+  for (let pos = fromPos; pos < toPos; pos += 1) {
+    const item = items[pos];
+    if (item != undefined && Number.isNaN(item.y)) {
+      return item.index;
+    }
   }
-  target.push(pendingGapIndex);
-  return true;
+  return undefined;
+}
+
+function strideReduceIndices(indices: readonly number[], maxCount: number): number[] {
+  if (indices.length <= maxCount) {
+    return indices.slice();
+  }
+  if (maxCount <= 1) {
+    return indices.length > 0 ? [indices[0]!] : [];
+  }
+  const reduced: number[] = [];
+  const step = (indices.length - 1) / (maxCount - 1);
+  for (let i = 0; i < maxCount; i += 1) {
+    reduced.push(indices[Math.round(i * step)]!);
+  }
+  return reduced;
 }
 
 /**
- * Ensures each contiguous run of NaN items is represented by at most one NaN index in
- * `downsampledIndices`, preventing long `/ 0` gap runs from bypassing `MAX_POINTS`.
+ * Coalesces NaN gap markers against the downsampled finite points while keeping the combined
+ * finite + gap point count within `maxPoints`. Emits at most one gap marker between consecutive
+ * retained finite points when one or more NaN items appear between them.
  */
-function insertCoalescedGapIndices(
+function coalesceGapIndices(
   items: readonly IndexedDatum[],
-  downsampledIndices: number[],
-): void {
-  const kept = new Set(downsampledIndices);
-  let added = false;
-  let inGapRun = false;
-  let pendingGapIndex: number | undefined;
+  downsampledIndices: readonly number[],
+  maxPoints: number,
+): number[] {
+  const firstIndex = items[0]?.index;
+  if (firstIndex == undefined) {
+    return [];
+  }
 
-  for (const item of items) {
-    if (!Number.isNaN(item.y)) {
-      added = flushPendingGap(pendingGapIndex, downsampledIndices) || added;
-      pendingGapIndex = undefined;
-      inGapRun = false;
-      continue;
-    }
-    if (kept.has(item.index)) {
-      inGapRun = true;
-      pendingGapIndex = undefined;
-    } else if (!inGapRun) {
-      inGapRun = true;
-      pendingGapIndex = item.index;
+  let finiteIndices: number[] = [];
+  for (const idx of downsampledIndices) {
+    const item = items[idx - firstIndex];
+    if (item != undefined && !Number.isNaN(item.y)) {
+      finiteIndices.push(idx);
     }
   }
 
-  added = flushPendingGap(pendingGapIndex, downsampledIndices) || added;
-  if (added) {
-    downsampledIndices.sort((a, b) => a - b);
+  if (finiteIndices.length === 0) {
+    const firstGap = findFirstGapBetween(items, 0, items.length);
+    return firstGap == undefined ? [] : [firstGap];
   }
+
+  const budget = Math.max(1, Math.floor(maxPoints));
+  let gapCount = 0;
+  for (let i = 0; i + 1 < finiteIndices.length; i += 1) {
+    const fromPos = finiteIndices[i]! - firstIndex + 1;
+    const toPos = finiteIndices[i + 1]! - firstIndex;
+    if (findFirstGapBetween(items, fromPos, toPos) != undefined) {
+      gapCount += 1;
+    }
+  }
+
+  if (finiteIndices.length + gapCount > budget) {
+    finiteIndices = strideReduceIndices(finiteIndices, Math.max(1, Math.floor(budget / 2)));
+  }
+
+  const result: number[] = [];
+  for (let i = 0; i < finiteIndices.length; i += 1) {
+    const currentIdx = finiteIndices[i]!;
+    result.push(currentIdx);
+    if (i + 1 < finiteIndices.length) {
+      const gapIdx = findFirstGapBetween(
+        items,
+        currentIdx - firstIndex + 1,
+        finiteIndices[i + 1]! - firstIndex,
+      );
+      if (gapIdx != undefined) {
+        result.push(gapIdx);
+      }
+    }
+  }
+
+  return result;
 }
 
 export class TimestampDatasetsBuilderImpl {
@@ -223,7 +270,7 @@ export class TimestampDatasetsBuilderImpl {
       // dissapear when zooming in.
       const min = Math.min(downsampleViewport.width, maxPoints);
 
-      const downsampledIndices =
+      let downsampledIndices =
         items.length < min
           ? items.map((item) => item.index)
           : dataset.showLine === true
@@ -231,7 +278,7 @@ export class TimestampDatasetsBuilderImpl {
             : downsampleScatter(items, downsampleViewport);
 
       if (items.length >= min && dataset.showLine === true) {
-        insertCoalescedGapIndices(items, downsampledIndices);
+        downsampledIndices = coalesceGapIndices(items, downsampledIndices, maxPoints);
       }
 
       // When a series is downsampled the points are disabled as a visual indicator that

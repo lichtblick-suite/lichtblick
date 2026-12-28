@@ -53,7 +53,8 @@ export type PlotDataItem = {
  * @returns true if the series config is a reference line
  */
 export function isReferenceLinePlotPathType(path: Immutable<PlotPath>): boolean {
-  return !Number.isNaN(Number.parseFloat(path.value));
+  const trimmed = path.value.trim();
+  return trimmed.length > 0 && Number.isFinite(Number(trimmed));
 }
 
 /**

@@ -29,7 +29,7 @@ import type {
   UpdateDataAction,
 } from "./TimestampDatasetsBuilderImpl";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
 
 // If the datasets builder is garbage collected we also need to cleanup the worker
 // This registry ensures the worker is cleaned up when the builder is garbage collected
@@ -156,8 +156,9 @@ function pushResolvedDatum(
   event: Immutable<MessageEvent>,
   timestampMethod: TimestampMethod,
   startTime: Immutable<Time>,
+  mathFn?: (value: number | bigint) => number | bigint,
 ): void {
-  const datum = resolveChartDatum(item);
+  const datum = resolveChartDatum(item, mathFn);
   if (!datum) {
     return;
   }
@@ -186,14 +187,16 @@ function readMessagePathItems(
   }
 
   const out: DataItem[] = [];
-  const isPlainPath = path.ast.type === "path";
+  const legacyModifier = extractLegacyModifierPath(path);
+  const plainPath = path.ast.type === "path" ? path.ast.path : legacyModifier?.path;
+  const mathFn = legacyModifier?.fn;
 
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
-    if (!isPlainPath) {
+    if (plainPath == undefined) {
       const scalar = evaluateMessagePathScalar(event, path);
       if (scalar != undefined) {
         pushResolvedDatum(out, scalar, event, timestampMethod, startTime);
@@ -201,9 +204,9 @@ function readMessagePathItems(
       continue;
     }
 
-    const items = simpleGetMessagePathDataItems(event, path.ast.path);
+    const items = simpleGetMessagePathDataItems(event, plainPath);
     for (const item of items) {
-      pushResolvedDatum(out, item, event, timestampMethod, startTime);
+      pushResolvedDatum(out, item, event, timestampMethod, startTime, mathFn);
     }
   }
 

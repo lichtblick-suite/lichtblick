@@ -905,7 +905,86 @@ describe("TimestampDatasetsBuilder", () => {
 
     // Then
     expect(data.length).toBeLessThanOrEqual(200);
-    expect(nanCount).toBeGreaterThanOrEqual(1);
+    expect(nanCount).toBe(1);
+  });
+
+  it("should keep combined finite and gap points within MAX_POINTS for alternating finite/gap runs", async () => {
+    // Given
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(buildSeriesItems([{ value: "/motor.num / /motor.denom" }]));
+    const messages = Array.from({ length: 10_000 }, (_unused, idx) =>
+      MessageEventBuilder.messageEvent({
+        topic: "/motor",
+        receiveTime: { sec: idx, nsec: 0 },
+        message: { num: 10, denom: idx % 2 === 0 ? 2 : 0 },
+      }),
+    );
+
+    // When
+    builder.handleMessageRange(messages, { isReset: true }, { sec: 0, nsec: 0 });
+    const result = await builder.getViewportDatasets({
+      size: { width: 100, height: 100 },
+      bounds: {},
+    });
+    const data = result.datasetsByConfigIndex[0]?.data ?? [];
+
+    // Then
+    expect(data.length).toBeLessThanOrEqual(5_000);
+  });
+
+  it("should preserve elementwise array evaluation, null gaps, and chart-value conversion for legacy modifiers", async () => {
+    // Given
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(
+      buildSeriesItems([
+        { value: "/t.arr[:].@abs" },
+        { value: "/t.val.@abs" },
+        { value: "/t.str.@abs" },
+      ]),
+    );
+
+    // When
+    builder.handleMessageRange(
+      [
+        MessageEventBuilder.messageEvent({
+          topic: "/t",
+          receiveTime: { sec: 0, nsec: 0 },
+          message: { arr: [-1, 2], val: -3, str: "-5" },
+        }),
+        MessageEventBuilder.messageEvent({
+          topic: "/t",
+          receiveTime: { sec: 1, nsec: 0 },
+          message: { arr: [], val: null, str: true },
+        }),
+        MessageEventBuilder.messageEvent({
+          topic: "/t",
+          receiveTime: { sec: 2, nsec: 0 },
+          message: { arr: [], val: -4, str: false },
+        }),
+      ],
+      { isReset: true },
+      { sec: 0, nsec: 0 },
+    );
+    const result = await builder.getViewportDatasets({
+      size: { width: 1_000, height: 1_000 },
+      bounds: {},
+    });
+
+    // Then
+    expect(result.datasetsByConfigIndex[0]?.data).toEqual([
+      { x: 0, y: 1, value: 1 },
+      { x: 0, y: 2, value: 2 },
+    ]);
+    expect(result.datasetsByConfigIndex[1]?.data).toEqual([
+      { x: 0, y: 3, value: 3 },
+      { x: 1, y: NaN, value: null },
+      { x: 2, y: 4, value: 4 },
+    ]);
+    expect(result.datasetsByConfigIndex[2]?.data).toEqual([
+      { x: 0, y: 5, value: 5 },
+      { x: 1, y: 1, value: 1 },
+      { x: 2, y: 0, value: 0 },
+    ]);
   });
 
   it("should ignore topicless constant expressions instead of plotting them on unrelated topic messages", async () => {

@@ -22,7 +22,7 @@ import {
 } from "./IDatasetsBuilder";
 import { CurrentFrameSeriesItem } from "./types";
 import { buildViewportDatasets, lastMatchingTopic, setSeries } from "./utils";
-import { resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
 
 /**
  * CurrentCustomDatasetsBuilder builds datasets from a custom x-axis message path and
@@ -55,12 +55,13 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
     {
       const msgEvent = lastMatchingTopic(msgEvents, this.#xParsedPath.topicName);
       if (msgEvent) {
-        const items = simpleGetMessagePathDataItems(msgEvent, this.#xParsedPath);
+        const legacyX = extractLegacyModifierPath(this.#xParsedPath);
+        const items = simpleGetMessagePathDataItems(msgEvent, legacyX?.path ?? this.#xParsedPath);
 
         datasetsChanged ||= items.length > 0;
         this.#xValues = [];
         for (const item of items) {
-          const datum = resolveChartDatum(item);
+          const datum = resolveChartDatum(item, legacyX?.fn);
           if (datum) {
             this.#xValues.push(datum.y);
           }
@@ -78,11 +79,12 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
         continue;
       }
 
-      const items = simpleGetMessagePathDataItems(msgEvent, series.parsed);
+      const legacySeries = extractLegacyModifierPath(series.parsed);
+      const items = simpleGetMessagePathDataItems(msgEvent, legacySeries?.path ?? series.parsed);
       datasetsChanged ||= items.length > 0;
 
       const pathItems = filterMap(items, (item, idx) => {
-        const datum = resolveChartDatum(item);
+        const datum = resolveChartDatum(item, legacySeries?.fn);
         if (!datum) {
           return;
         }

@@ -7,8 +7,17 @@
 
 import { ScatterDataPoint } from "chart.js";
 
+import type {
+  MessagePath,
+  MessagePathExpression,
+  ScalarMathFunctionName,
+} from "@lichtblick/message-path";
 import { isTime, toSec } from "@lichtblick/rostime";
-import { Time } from "@lichtblick/suite";
+import { Immutable, Time } from "@lichtblick/suite";
+import {
+  NumericValue,
+  SCALAR_MATH_FUNCTIONS,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/messagePathFunctions";
 
 // In addition to the base datum, we also add receiveTime and optionally header stamp to our datums
 // These are used in the csv export.
@@ -67,14 +76,45 @@ export function getChartValue(value: unknown): number | undefined {
 
 export type ChartDatum = { y: number; value: OriginalValue };
 
+export type LegacyModifierPath = {
+  path: Immutable<MessagePath>;
+  fn: (value: NumericValue) => NumericValue;
+};
+
 /**
- * Resolves a raw message-path item into a chart-safe {y, value} pair.
- * Returns undefined when the item cannot be plotted at all.
+ * Extracts the underlying `MessagePath` and scalar math function when an expression is a legacy
+ * `.@modifier` applied directly to a single message path (e.g. `/t.val[:].@abs`), so Plot builders
+ * can preserve elementwise array evaluation, `null` gap handling, and legacy chart-value conversion.
+ */
+export function extractLegacyModifierPath(
+  expression: Immutable<MessagePathExpression>,
+): LegacyModifierPath | undefined {
+  if (
+    expression.ast.type === "call" &&
+    expression.ast.syntax === "legacyModifier" &&
+    expression.ast.args.length === 1 &&
+    expression.ast.args[0]?.type === "path" &&
+    expression.ast.functionName in SCALAR_MATH_FUNCTIONS
+  ) {
+    return {
+      path: expression.ast.args[0].path,
+      fn: SCALAR_MATH_FUNCTIONS[expression.ast.functionName as ScalarMathFunctionName],
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Resolves a raw message-path item into a chart-safe {y, value} pair, applying an optional scalar
+ * math modifier. Returns undefined when the item cannot be plotted at all.
  *
  * A `null` or non-finite (`NaN`, `±Infinity`) item represents a gap: `y` is NaN (breaks the
  * line/segment) and `value` stays `null` so CSV export and tooltips render blank.
  */
-export function resolveChartDatum(item: unknown): ChartDatum | undefined {
+export function resolveChartDatum(
+  item: unknown,
+  mathFn?: (value: NumericValue) => NumericValue,
+): ChartDatum | undefined {
   if (!isChartValue(item)) {
     return undefined;
   }
@@ -86,8 +126,9 @@ export function resolveChartDatum(item: unknown): ChartDatum | undefined {
   if (chartValue == undefined) {
     return undefined;
   }
-  if (!Number.isFinite(chartValue)) {
+  const y = mathFn ? Number(mathFn(chartValue)) : chartValue;
+  if (!Number.isFinite(y)) {
     return { y: Number.NaN, value: null };
   }
-  return { y: chartValue, value: item };
+  return { y, value: mathFn ? y : item };
 }

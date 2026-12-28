@@ -21,7 +21,7 @@ import {
 } from "./IDatasetsBuilder";
 import { CurrentFrameSeriesItem } from "./types";
 import { buildViewportDatasets, lastMatchingTopic, setSeries } from "./utils";
-import { resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
 
 export class IndexDatasetsBuilder implements IDatasetsBuilder {
   #seriesByKey = new Map<SeriesConfigKey, CurrentFrameSeriesItem>();
@@ -60,9 +60,10 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       // how many points might be produced.
       datasetsChanged = true;
 
-      const items = simpleGetMessagePathDataItems(msgEvent, series.parsed);
+      const legacySeries = extractLegacyModifierPath(series.parsed);
+      const items = simpleGetMessagePathDataItems(msgEvent, legacySeries?.path ?? series.parsed);
       const pathItems = filterMap(items, (item, idx) => {
-        const datum = resolveChartDatum(item);
+        const datum = resolveChartDatum(item, legacySeries?.fn);
         if (!datum) {
           return;
         }

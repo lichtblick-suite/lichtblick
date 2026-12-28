@@ -30,7 +30,7 @@ import {
   Viewport,
 } from "./IDatasetsBuilder";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { resolveChartDatum } from "../utils/datum";
+import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
 
 type CustomDatasetsSeriesItem = {
   config: Immutable<SeriesItem>;
@@ -213,8 +213,13 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
   }
 }
 
-function pushValueItem(out: ValueItem[], item: unknown, event: Immutable<MessageEvent>): void {
-  const datum = resolveChartDatum(item);
+function pushValueItem(
+  out: ValueItem[],
+  item: unknown,
+  event: Immutable<MessageEvent>,
+  mathFn?: (value: number | bigint) => number | bigint,
+): void {
+  const datum = resolveChartDatum(item, mathFn);
   if (!datum) {
     return;
   }
@@ -234,14 +239,16 @@ function readMessagePathItems(
   }
 
   const out: ValueItem[] = [];
-  const isPlainPath = path.ast.type === "path";
+  const legacyModifier = extractLegacyModifierPath(path);
+  const plainPath = path.ast.type === "path" ? path.ast.path : legacyModifier?.path;
+  const mathFn = legacyModifier?.fn;
 
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
-    if (!isPlainPath) {
+    if (plainPath == undefined) {
       const scalar = evaluateMessagePathScalar(event, path);
       if (scalar != undefined) {
         pushValueItem(out, scalar, event);
@@ -249,9 +256,9 @@ function readMessagePathItems(
       continue;
     }
 
-    const items = simpleGetMessagePathDataItems(event, path.ast.path);
+    const items = simpleGetMessagePathDataItems(event, plainPath);
     for (const item of items) {
-      pushValueItem(out, item, event);
+      pushValueItem(out, item, event, mathFn);
     }
   }
 
