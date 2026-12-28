@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import {
+  ExpressionNode,
+  MESSAGE_PATH_FUNCTION_ARITY,
+  MessagePathExpression,
+  MessagePathPart,
+  OperandMathFunctionName,
+  ScalarMathFunctionName,
+} from "@lichtblick/message-path";
+import { isTime, toSec } from "@lichtblick/rostime";
+import { Immutable } from "@lichtblick/suite";
+import { MessageEvent } from "@lichtblick/suite-base/players/types";
+import { isTypedArray } from "@lichtblick/suite-base/types/isTypedArray";
+
+import { filterMatches } from "./filterMatches";
+import {
+  BINARY_OPERATORS,
+  NumericValue,
+  OPERAND_MATH_FUNCTIONS,
+  SCALAR_MATH_FUNCTIONS,
+} from "./messagePathFunctions";
+
+type CompiledEvaluator = (rootMessage: unknown) => NumericValue | undefined;
+
+const compiledExpressionCache = new WeakMap<Immutable<ExpressionNode>, CompiledEvaluator>();
+
+// Module-level scratch state for zero-allocation unique-match extraction on filtered slices.
+let sliceMatchCount = 0;
+let sliceMatchedValue: unknown;
+
+function toNumericScalar(value: unknown): NumericValue | undefined {
+  if (typeof value === "number" || typeof value === "bigint") {
+    return value;
+  }
+  if (typeof value === "object" && value != undefined && isTime(value)) {
+    return toSec(value);
+  }
+  return undefined;
+}
+
+function isIndexableArray(value: unknown): value is ArrayLike<unknown> {
+  return Array.isArray(value) || isTypedArray(value);
+}
+
+function hasRangeSlice(parts: Immutable<MessagePathPart[]>): boolean {
+  for (const part of parts) {
+    if (part.type === "slice" && part.start !== part.end) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractDirectScalar(
+  rootMessage: unknown,
+  parts: Immutable<MessagePathPart[]>,
+): NumericValue | undefined {
+  let current: unknown = rootMessage;
+  for (const part of parts) {
+    if (current == undefined) {
+      return undefined;
+    }
+    switch (part.type) {
+      case "name":
+        if (typeof current !== "object") {
+          return undefined;
+        }
+        current = (current as Record<string, unknown>)[part.name];
+        break;
+      case "filter":
+        if (!filterMatches(part, current)) {
+          return undefined;
+        }
+        break;
+      case "slice": {
+        if (!isIndexableArray(current)) {
+          return undefined;
+        }
+        if (typeof part.start === "object" || typeof part.end === "object") {
+          throw new Error("Variables in slices are not supported");
+        }
+        const len = current.length;
+        const index = part.start >= 0 ? part.start : len + part.start;
+        if (index < 0 || index >= len) {
+          return undefined;
+        }
+        current = current[index];
+        break;
+      }
+    }
+  }
+  return toNumericScalar(current);
+}
+
+function visitSlicedPath(
+  value: unknown,
+  parts: Immutable<MessagePathPart[]>,
+  partIndex: number,
+): void {
+  if (sliceMatchCount > 1) {
+    return;
+  }
+  const part = parts[partIndex];
+  if (part == undefined) {
+    sliceMatchCount += 1;
+    if (sliceMatchCount === 1) {
+      sliceMatchedValue = value;
+    }
+    return;
+  }
+  if (value == undefined) {
+    return;
+  }
+
+  switch (part.type) {
+    case "name":
+      if (typeof value !== "object") {
+        return;
+      }
+      visitSlicedPath((value as Record<string, unknown>)[part.name], parts, partIndex + 1);
+      return;
+    case "filter":
+      if (filterMatches(part, value)) {
+        visitSlicedPath(value, parts, partIndex + 1);
+      }
+      return;
+    case "slice": {
+      if (!isIndexableArray(value)) {
+        return;
+      }
+      if (typeof part.start === "object" || typeof part.end === "object") {
+        throw new Error("Variables in slices are not supported");
+      }
+      const len = value.length;
+      const end = Math.min(part.end, len - 1);
+      for (let i = part.start; i <= end; i += 1) {
+        const index = i >= 0 ? i : len + i;
+        if (index >= 0 && index < len) {
+          visitSlicedPath(value[index], parts, partIndex + 1);
+          if (sliceMatchCount > 1) {
+            return;
+          }
+        }
+      }
+      return;
+    }
+  }
+}
+
+function extractUniqueSlicedScalar(
+  rootMessage: unknown,
+  parts: Immutable<MessagePathPart[]>,
+): NumericValue | undefined {
+  sliceMatchCount = 0;
+  sliceMatchedValue = undefined;
+  try {
+    visitSlicedPath(rootMessage, parts, 0);
+    return sliceMatchCount === 1 ? toNumericScalar(sliceMatchedValue) : undefined;
+  } finally {
+    sliceMatchedValue = undefined;
+  }
+}
+
+function compileNode(node: Immutable<ExpressionNode>): CompiledEvaluator {
+  switch (node.type) {
+    case "literal": {
+      const literalValue = node.value;
+      return () => literalValue;
+    }
+    case "path": {
+      const parts = node.path.messagePath;
+      return hasRangeSlice(parts)
+        ? (rootMsg) => extractUniqueSlicedScalar(rootMsg, parts)
+        : (rootMsg) => extractDirectScalar(rootMsg, parts);
+    }
+    case "unary": {
+      const evalOperand = compileNode(node.operand);
+      if (node.operator === "+") {
+        return evalOperand;
+      }
+      return (rootMsg) => {
+        const val = evalOperand(rootMsg);
+        if (val == undefined) {
+          return undefined;
+        }
+        return typeof val === "bigint" ? -val : -val;
+      };
+    }
+    case "binary": {
+      const evalLeft = compileNode(node.left);
+      const evalRight = compileNode(node.right);
+      const opFn = BINARY_OPERATORS[node.operator];
+      return (rootMsg) => {
+        const left = evalLeft(rootMsg);
+        if (left == undefined) {
+          return undefined;
+        }
+        const right = evalRight(rootMsg);
+        if (right == undefined) {
+          return undefined;
+        }
+        return opFn(left, right);
+      };
+    }
+    case "call": {
+      const arity = MESSAGE_PATH_FUNCTION_ARITY[node.functionName];
+      if (arity === 1) {
+        const evalArg0 = compileNode(node.args[0]!);
+        const fn1 = SCALAR_MATH_FUNCTIONS[node.functionName as ScalarMathFunctionName];
+        return (rootMsg) => {
+          const arg0 = evalArg0(rootMsg);
+          return arg0 == undefined ? undefined : fn1(arg0);
+        };
+      }
+      const evalArg0 = compileNode(node.args[0]!);
+      const evalArg1 = compileNode(node.args[1]!);
+      const fn2 = OPERAND_MATH_FUNCTIONS[node.functionName as OperandMathFunctionName];
+      return (rootMsg) => {
+        const arg0 = evalArg0(rootMsg);
+        if (arg0 == undefined) {
+          return undefined;
+        }
+        const arg1 = evalArg1(rootMsg);
+        if (arg1 == undefined) {
+          return undefined;
+        }
+        return fn2(arg0, arg1);
+      };
+    }
+  }
+}
+
+function getCompiledEvaluator(ast: Immutable<ExpressionNode>): CompiledEvaluator {
+  let compiled = compiledExpressionCache.get(ast);
+  if (compiled == undefined) {
+    compiled = compileNode(ast);
+    compiledExpressionCache.set(ast, compiled);
+  }
+  return compiled;
+}
+
+/**
+ * Evaluates a `MessagePathExpression` to a single numeric scalar (`number | bigint`) without
+ * allocating intermediate arrays or strings on the hot path.
+ */
+export function evaluateMessagePathScalar(
+  message: Immutable<MessageEvent>,
+  expression: Immutable<MessagePathExpression>,
+): NumericValue | undefined {
+  if (expression.topicName != undefined && message.topic !== expression.topicName) {
+    return undefined;
+  }
+  return getCompiledEvaluator(expression.ast)(message.message);
+}

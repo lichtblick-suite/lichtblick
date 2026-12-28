@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePath, parseMessagePathExpression } from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 
 import { simpleGetMessagePathDataItems } from "./simpleGetMessagePathDataItems";
@@ -111,5 +111,30 @@ describe("simpleGetMessagePathDataItems", () => {
     expect(() =>
       simpleGetMessagePathDataItems(message, parseMessagePath("/foo.foo.bars[$id]")!),
     ).toThrow("Variables in slices are not supported");
+  });
+
+  it("should evaluate arithmetic and math function expressions when given a MessagePathExpression", () => {
+    // Given
+    const message: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      sizeInBytes: 0,
+      schemaName: "datatype",
+      message: { cmd: -15, meas: 10 },
+    };
+
+    // When
+    const valid = simpleGetMessagePathDataItems(
+      message,
+      parseMessagePathExpression("/motor.cmd.abs() - /motor.meas")!,
+    );
+    const missing = simpleGetMessagePathDataItems(
+      message,
+      parseMessagePathExpression("/motor.cmd + /motor.missing")!,
+    );
+
+    // Then
+    expect(valid).toEqual([5]);
+    expect(missing).toEqual([]);
   });
 });

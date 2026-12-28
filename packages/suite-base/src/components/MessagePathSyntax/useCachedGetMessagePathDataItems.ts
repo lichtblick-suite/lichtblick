@@ -20,11 +20,13 @@ import { useCallback, useMemo } from "react";
 import { filterMap } from "@lichtblick/den/collection";
 import { useDeepMemo, useShallowMemo } from "@lichtblick/hooks";
 import {
+  ExpressionNode,
   quoteTopicNameIfNeeded,
-  parseMessagePath,
+  parseMessagePathExpression,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
   MessagePath,
+  MessagePathExpression,
 } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
@@ -38,6 +40,7 @@ import {
   extractTypeFromStudioEnumAnnotation,
 } from "@lichtblick/suite-base/util/enums";
 
+import { evaluateMessagePathScalar } from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 import { TypicalFilterNames } from "./isTypicalFilterName";
 import { messagePathStructures } from "./messagePathsForDatatype";
@@ -62,17 +65,17 @@ export function useCachedGetMessagePathDataItems(
 
   const parsedPaths = useMemo(() => {
     return filterMap(memoizedPaths, (path) => {
-      const rosPath = parseMessagePath(path);
-      return rosPath ? ([path, rosPath] satisfies [string, MessagePath]) : undefined;
+      const expr = parseMessagePathExpression(path);
+      return expr ? ([path, expr] satisfies [string, MessagePathExpression]) : undefined;
     });
   }, [memoizedPaths]);
 
   // We first fill in global variables in the paths, so we can later see which paths have really
   // changed when the global variables have changed.
   const unmemoizedFilledInPaths = useMemo(() => {
-    const filledInPaths: Record<string, MessagePath> = {};
-    for (const [path, parsedPath] of parsedPaths) {
-      filledInPaths[path] = fillInGlobalVariablesInPath(parsedPath, globalVariables);
+    const filledInPaths: Record<string, Immutable<MessagePathExpression>> = {};
+    for (const [path, parsedExpr] of parsedPaths) {
+      filledInPaths[path] = fillInGlobalVariablesInExpression(parsedExpr, globalVariables);
     }
     return filledInPaths;
   }, [globalVariables, parsedPaths]);
@@ -87,12 +90,12 @@ export function useCachedGetMessagePathDataItems(
   const unmemoizedRelevantTopics = useMemo(() => {
     const seenNames = new Set<string>();
     const result: Topic[] = [];
-    for (const [, parsedPath] of parsedPaths) {
-      if (seenNames.has(parsedPath.topicName)) {
+    for (const [, parsedExpr] of parsedPaths) {
+      if (parsedExpr.topicName == undefined || seenNames.has(parsedExpr.topicName)) {
         continue;
       }
-      seenNames.add(parsedPath.topicName);
-      const topic = topicsByName[parsedPath.topicName];
+      seenNames.add(parsedExpr.topicName);
+      const topic = topicsByName[parsedExpr.topicName];
       if (topic) {
         result.push(topic);
       }
@@ -142,21 +145,88 @@ export function useCachedGetMessagePathDataItems(
       if (!memoizedPaths.includes(path)) {
         throw new Error(`path (${path}) was not in the list of cached paths`);
       }
-      const filledInPath = memoizedFilledInPaths[path];
-      if (!filledInPath) {
+      const filledInExpr = memoizedFilledInPaths[path];
+      if (!filledInExpr) {
         return;
       }
-      const messagePathDataItems = getMessagePathDataItems(
-        message,
-        filledInPath,
-        topicsByName,
-        structures,
-        enumValues,
-      );
-      return messagePathDataItems;
+      if (filledInExpr.ast.type === "path") {
+        return getMessagePathDataItems(
+          message,
+          filledInExpr.ast.path as MessagePath,
+          topicsByName,
+          structures,
+          enumValues,
+        );
+      }
+      if (filledInExpr.topicName != undefined) {
+        const topic = topicsByName[filledInExpr.topicName];
+        if (!topic || message.topic !== filledInExpr.topicName) {
+          return;
+        }
+      }
+      const scalar = evaluateMessagePathScalar(message, filledInExpr);
+      return scalar == undefined ? [] : [{ value: scalar, path: filledInExpr.raw }];
     },
     [memoizedPaths, memoizedFilledInPaths, topicsByName, structures, enumValues],
   );
+}
+
+function pathHasVariables(rosPath: Immutable<MessagePath>): boolean {
+  for (const part of rosPath.messagePath) {
+    if (part.type === "slice" && (typeof part.start === "object" || typeof part.end === "object")) {
+      return true;
+    }
+    if (part.type === "filter" && typeof part.value === "object") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function fillVariablesInNode(
+  node: Immutable<ExpressionNode>,
+  globalVariables: GlobalVariables,
+): Immutable<ExpressionNode> {
+  switch (node.type) {
+    case "literal":
+      return node;
+    case "path":
+      return pathHasVariables(node.path)
+        ? {
+            type: "path",
+            path: fillInGlobalVariablesInPath(node.path as MessagePath, globalVariables),
+          }
+        : node;
+    case "unary": {
+      const operand = fillVariablesInNode(node.operand, globalVariables);
+      return operand === node.operand ? node : { ...node, operand };
+    }
+    case "binary": {
+      const left = fillVariablesInNode(node.left, globalVariables);
+      const right = fillVariablesInNode(node.right, globalVariables);
+      return left === node.left && right === node.right ? node : { ...node, left, right };
+    }
+    case "call": {
+      let changed = false;
+      const args: Immutable<ExpressionNode>[] = [];
+      for (const arg of node.args) {
+        const nextArg = fillVariablesInNode(arg, globalVariables);
+        if (nextArg !== arg) {
+          changed = true;
+        }
+        args.push(nextArg);
+      }
+      return changed ? { ...node, args } : node;
+    }
+  }
+}
+
+export function fillInGlobalVariablesInExpression(
+  expression: Immutable<MessagePathExpression>,
+  globalVariables: GlobalVariables,
+): Immutable<MessagePathExpression> {
+  const nextAst = fillVariablesInNode(expression.ast, globalVariables);
+  return nextAst === expression.ast ? expression : { ...expression, ast: nextAst };
 }
 
 export function fillInGlobalVariablesInPath(
@@ -353,12 +423,12 @@ export function useDecodeMessagePathsForMessagesByTopic(
       const obj: { [path: string]: MessageAndData[] } = {};
       for (const path of memoizedPaths) {
         // Create an array for invalid paths, and valid paths with entries in messagesByTopic
-        const rosPath = parseMessagePath(path);
-        if (!rosPath) {
+        const parsedExpr = parseMessagePathExpression(path);
+        if (parsedExpr?.topicName == undefined) {
           obj[path] = [];
           continue;
         }
-        const messages = messagesByTopic[rosPath.topicName];
+        const messages = messagesByTopic[parsedExpr.topicName];
         if (!messages) {
           // For the playback pipeline messagesByTopic will always include an entry for every topic.
           // For the blocks, missing entries are semantically interesting, and should result in

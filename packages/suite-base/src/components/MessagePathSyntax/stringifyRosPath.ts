@@ -5,7 +5,13 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { MessagePathFilter, MessagePathPart, MessagePath } from "@lichtblick/message-path";
+import {
+  ExpressionNode,
+  MessagePathFilter,
+  MessagePathPart,
+  MessagePath,
+  MessagePathExpression,
+} from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 
 type SlicePart = number | { variableName: string; startLoc: number };
@@ -24,6 +30,35 @@ export function stringifyMessagePath(path: Immutable<MessagePath>): string {
     path.messagePath.map(stringifyMessagePathPart).join("") +
     (path.modifier ? `.@${path.modifier}` : "")
   );
+}
+
+function stringifyExpressionNode(node: Immutable<ExpressionNode>): string {
+  switch (node.type) {
+    case "path":
+      return stringifyMessagePath(node.path);
+    case "literal":
+      if (typeof node.value === "bigint") {
+        return node.value.toString();
+      }
+      if (Object.is(node.value, -0)) {
+        return "-0.0";
+      }
+      return Number.isInteger(node.value) ? `${node.value}.0` : String(node.value);
+    case "unary":
+      return `(${node.operator}${stringifyExpressionNode(node.operand)})`;
+    case "binary":
+      return `(${stringifyExpressionNode(node.left)} ${node.operator} ${stringifyExpressionNode(node.right)})`;
+    case "call":
+      return `${node.functionName}(${node.args.map(stringifyExpressionNode).join(", ")})`;
+  }
+}
+
+/**
+ * Return a canonical, whitespace-normalized string representation of a `MessagePathExpression`.
+ */
+export function stringifyMessagePathExpression(expr: Immutable<MessagePathExpression>): string {
+  const base = stringifyExpressionNode(expr.ast);
+  return expr.timeSeriesModifier != undefined ? `${base}.@${expr.timeSeriesModifier}` : base;
 }
 
 function stringifyMessagePathPart(part: Immutable<MessagePathPart>): string {

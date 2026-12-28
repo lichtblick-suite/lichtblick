@@ -27,4 +27,26 @@ describe("subscribePayloadFromMessagePath", () => {
     const result = subscribePayloadFromMessagePath("topic{x==1}.field[:].subfield");
     expect(result).toEqual({ topic: "topic", fields: ["field"], preloadType: "partial" });
   });
+
+  it("should collect the union of top-level fields across multi-field math expressions", () => {
+    // Given
+    const expression = "/motor.commanded_speed.abs() - /motor.measured_speed * /motor.scale.factor";
+
+    // When
+    const result = subscribePayloadFromMessagePath(expression, "full");
+
+    // Then
+    expect(result).toEqual({
+      topic: "/motor",
+      fields: ["commanded_speed", "measured_speed", "scale"],
+      preloadType: "full",
+    });
+  });
+
+  it("should return undefined for constant-only or incomplete whole-topic math expressions", () => {
+    // Given / When / Then
+    expect(subscribePayloadFromMessagePath("2 * 4")).toBeUndefined();
+    expect(subscribePayloadFromMessagePath("/heavy_pointcloud + 1")).toBeUndefined();
+    expect(subscribePayloadFromMessagePath("/topicA.x + /topicB.y")).toBeUndefined();
+  });
 });

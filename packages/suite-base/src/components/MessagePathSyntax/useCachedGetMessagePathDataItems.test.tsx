@@ -18,7 +18,11 @@
 import { renderHook } from "@testing-library/react";
 import * as _ from "lodash-es";
 
-import { OperatorType, parseMessagePath } from "@lichtblick/message-path";
+import {
+  OperatorType,
+  parseMessagePath,
+  parseMessagePathExpression,
+} from "@lichtblick/message-path";
 import { messagePathStructures } from "@lichtblick/suite-base/components/MessagePathSyntax/messagePathsForDatatype";
 import MockMessagePipelineProvider from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
 import { MessageEvent, Topic } from "@lichtblick/suite-base/players/types";
@@ -27,6 +31,7 @@ import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { enumValuesByDatatypeAndField } from "@lichtblick/suite-base/util/enums";
 
 import {
+  fillInGlobalVariablesInExpression,
   fillInGlobalVariablesInPath,
   getMessagePathDataItems,
   useCachedGetMessagePathDataItems,
@@ -809,5 +814,73 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
     expect(console.error).toHaveBeenCalled();
     expect(console.error).toHaveBeenLastCalledWith("Error parsing message path", expect.any(Error));
     (console.error as jest.Mock).mockReset();
+  });
+
+  it("should evaluate math expressions in useCachedGetMessagePathDataItems and preserve reference when no variables are used", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        {
+          definitions: [
+            { name: "cmd", type: "float64" },
+            { name: "meas", type: "float64" },
+          ],
+        },
+      ],
+    ]);
+    const exprNoVar = parseMessagePathExpression("/motor.cmd.abs() - /motor.meas")!;
+    const exprWithVar = parseMessagePathExpression("/motor.arr[$idx] * 2")!;
+
+    // When
+    const filledNoVar = fillInGlobalVariablesInExpression(exprNoVar, { unrelated: 99 });
+    const filledWithVar = fillInGlobalVariablesInExpression(exprWithVar, { idx: 1 });
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.cmd.abs() - /motor.meas", "2 * 4"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const motorMsg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20, meas: 5 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+    const incompleteMsg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+    const otherMsg: MessageEvent = {
+      topic: "/other",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20, meas: 5 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(filledNoVar).toBe(exprNoVar);
+    expect(filledWithVar).not.toBe(exprWithVar);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", motorMsg)).toEqual([
+      { path: "/motor.cmd.abs() - /motor.meas", value: 15 },
+    ]);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", incompleteMsg)).toEqual([]);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", otherMsg)).toBeUndefined();
+    expect(result.current("2 * 4", motorMsg)).toEqual([{ path: "2 * 4", value: 8n }]);
   });
 });

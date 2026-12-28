@@ -5,29 +5,46 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePath, MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import { MessageEvent } from "@lichtblick/suite-base/players/types";
 import { isTypedArray } from "@lichtblick/suite-base/types/isTypedArray";
 
+import { evaluateMessagePathScalar } from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 
+function isMessagePathExpression(
+  pathOrExpression: Immutable<MessagePath> | Immutable<MessagePathExpression>,
+): pathOrExpression is Immutable<MessagePathExpression> {
+  return "ast" in pathOrExpression;
+}
+
 /**
- * Execute the given message path to extract item(s) from the message.
+ * Execute the given message path or expression to extract item(s) from the message.
  */
 export function simpleGetMessagePathDataItems(
   message: Immutable<MessageEvent>,
-  filledInPath: Immutable<MessagePath>,
+  filledInPath: Immutable<MessagePath> | Immutable<MessagePathExpression>,
 ): unknown[] {
+  if (isMessagePathExpression(filledInPath)) {
+    if (filledInPath.ast.type === "path") {
+      return simpleGetMessagePathDataItems(message, filledInPath.ast.path);
+    }
+    const scalar = evaluateMessagePathScalar(message, filledInPath);
+    return scalar == undefined ? [] : [scalar];
+  }
+
+  const rosPath = filledInPath;
+
   // We don't care about messages that don't match the topic we're looking for.
-  if (message.topic !== filledInPath.topicName) {
+  if (message.topic !== rosPath.topicName) {
     return [];
   }
 
   const results: unknown[] = [];
 
   function traverse(value: unknown, pathIndex: number): void {
-    const pathPart = filledInPath.messagePath[pathIndex];
+    const pathPart = rosPath.messagePath[pathIndex];
     if (pathPart == undefined) {
       results.push(value);
       return;
