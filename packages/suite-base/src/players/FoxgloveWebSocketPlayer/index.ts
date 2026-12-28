@@ -597,7 +597,10 @@ export default class FoxgloveWebSocketPlayer implements Player {
       }
 
       const time = fromNanoSec(timestamp);
-      if (this.#clockTime != undefined && isLessThan(time, this.#clockTime)) {
+      // After reconnecting to the same session while paused, the clock is unknown again, so the
+      // frozen time is the reference for detecting a clock that went backwards.
+      const previousTime = this.#clockTime ?? this.#livePause.frozenTime();
+      if (previousTime != undefined && isLessThan(time, previousTime)) {
         // Signaling the seek while paused would make panels clear the paused frame.
         if (this.#livePause.isPaused()) {
           this.#hasPendingTimeSeek = true;

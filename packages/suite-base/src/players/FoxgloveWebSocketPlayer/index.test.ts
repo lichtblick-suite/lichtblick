@@ -298,5 +298,27 @@ describe("FoxgloveWebSocketPlayer", () => {
       // Then
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
     });
+
+    it("should signal the seek on resume when the server clock went backwards across a reconnect while paused", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
+      player.pausePlayback();
+      await flushEmits();
+      client.emit("open");
+      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+
+      // When
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+    });
   });
 });
