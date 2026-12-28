@@ -326,7 +326,7 @@ describe("parseMessagePathExpression", () => {
       "0b102",
       "0o8",
       "1e+",
-      "12abc",
+      "12.3abc",
     ])("should reject malformed numeric literal %s", (literal) => {
       // Given / When
       const result = tryParseMessagePathExpression(literal);
@@ -512,6 +512,65 @@ describe("parseMessagePathExpression", () => {
       });
       expect(parseMessagePathExpression(deeplyNested)).toBeUndefined();
       expect(flatResult.ok).toBe(true);
+    });
+
+    it("should preserve unspaced division before prefix calls while keeping digit-leading slash topics", () => {
+      // Given / When
+      const decimalDiv = parseMessagePathExpression("1/abs(2)");
+      const hexDiv = parseMessagePathExpression("0xFF/abs(2)");
+      const slashTopic = parseMessagePathExpression("100/topic.field");
+
+      // Then
+      expect(decimalDiv).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.binary(
+            "/",
+            ExpressionBuilder.literal(1n, "1"),
+            ExpressionBuilder.call("abs", [ExpressionBuilder.literal(2n, "2")], "prefix"),
+          ),
+          { topicName: undefined, raw: "1/abs(2)" },
+        ),
+      );
+      expect(hexDiv).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.binary(
+            "/",
+            ExpressionBuilder.literal(255n, "0xFF"),
+            ExpressionBuilder.call("abs", [ExpressionBuilder.literal(2n, "2")], "prefix"),
+          ),
+          { topicName: undefined, raw: "0xFF/abs(2)" },
+        ),
+      );
+      expect(slashTopic).toEqual(
+        ExpressionBuilder.expression(ExpressionBuilder.fieldLeaf("100/topic", "field"), {
+          topicName: "100/topic",
+          raw: "100/topic.field",
+        }),
+      );
+    });
+
+    it("should parse bare digit-leading topics while keeping numeric literals intact", () => {
+      // Given / When
+      const bare = parseMessagePathExpression("3d_points");
+      const inExpr = parseMessagePathExpression("3d_points + 1");
+
+      // Then
+      expect(bare).toEqual(
+        ExpressionBuilder.expression(ExpressionBuilder.pathLeaf("3d_points", []), {
+          topicName: "3d_points",
+          raw: "3d_points",
+        }),
+      );
+      expect(inExpr).toEqual(
+        ExpressionBuilder.expression(
+          ExpressionBuilder.binary(
+            "+",
+            ExpressionBuilder.pathLeaf("3d_points", []),
+            ExpressionBuilder.literal(1n, "1"),
+          ),
+          { topicName: "3d_points", raw: "3d_points + 1" },
+        ),
+      );
     });
   });
 });

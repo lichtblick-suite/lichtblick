@@ -358,6 +358,17 @@ function isFieldAccessAfterDot(input: string, dotIndex: number): boolean {
   return isIdentStart(afterDot) && !hasSuffixCallAtDot(input, dotIndex);
 }
 
+function isPrefixCallAt(input: string, start: number): boolean {
+  if (!isIdentStart(input[start])) {
+    return false;
+  }
+  let idx = start + 1;
+  while (isIdentPart(input[idx])) {
+    idx += 1;
+  }
+  return input[idx] === "(";
+}
+
 function startsDigitLeadingPath(input: string, start: number): boolean {
   let idx = start + 1;
   while (isPathIdentPart(input[idx])) {
@@ -369,9 +380,46 @@ function startsDigitLeadingPath(input: string, start: number): boolean {
   }
   if (next === "/") {
     const afterSlash = input[idx + 1];
-    return isIdentStart(afterSlash) || afterSlash === '"';
+    if (afterSlash === '"') {
+      return true;
+    }
+    return isIdentStart(afterSlash) && !isPrefixCallAt(input, idx + 1);
   }
   return next === "." && isFieldAccessAfterDot(input, idx);
+}
+
+function isBareDigitLeadingTopic(input: string, start: number): boolean {
+  const first = input[start];
+  const second = input[start + 1];
+  if (first === "0" && second != undefined && "xXbBoO".includes(second)) {
+    return false;
+  }
+  let idx = start + 1;
+  let hasLetter = false;
+  while (isPathIdentPart(input[idx])) {
+    const ch = input[idx]!;
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) {
+      hasLetter = true;
+    }
+    idx += 1;
+  }
+  const next = input[idx];
+  return hasLetter && next !== "." && next !== "+" && next !== "-";
+}
+
+function scanDigitLeadingPrimary(s: ParserState, start: number): InternalNode {
+  if (startsDigitLeadingPath(s.input, start)) {
+    return scanPath(s);
+  }
+  try {
+    return scanNumber(s);
+  } catch (err) {
+    if (err instanceof ParseFailure && isBareDigitLeadingTopic(s.input, start)) {
+      s.pos = start;
+      return scanPath(s);
+    }
+    throw err;
+  }
 }
 
 function consumeQuotedIdentifier(s: ParserState, start: number): void {
@@ -582,7 +630,7 @@ function parsePrimary(s: ParserState): InternalNode {
   }
 
   if (isDigit(ch)) {
-    return startsDigitLeadingPath(s.input, start) ? scanPath(s) : scanNumber(s);
+    return scanDigitLeadingPrimary(s, start);
   }
 
   if (ch === "." && isDigit(s.input[start + 1])) {
