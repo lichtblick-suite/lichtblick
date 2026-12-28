@@ -591,8 +591,9 @@ export default class FoxgloveWebSocketPlayer implements Player {
         this.#countTopicMessage(topic);
 
         if (!this.#ishighFrequencyMessage) {
-          const duration =
-            this.#startTime && this.#endTime ? subtract(this.#endTime, this.#startTime) : undefined;
+          // The receive time keeps moving while paused, unlike the end time, and the topic stats
+          // also count the messages received while paused.
+          const duration = this.#startTime ? subtract(receiveTime, this.#startTime) : undefined;
           this.#ishighFrequencyMessage = isTopicHighFrequency({
             topicStats: this.#topicsStats,
             topic: { name: topic, schemaName: chanInfo.channel.schemaName },
@@ -625,14 +626,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
       // The last server time is kept across a reconnect to the same session, so a clock that went
       // backwards meanwhile is detected as well.
       if (this.#lastServerTime != undefined && isLessThan(time, this.#lastServerTime)) {
-        // Signaling the seek while paused would make panels clear the paused frame.
-        if (this.#livePause.isPaused()) {
-          this.#hasPendingTimeSeek = true;
-        } else {
-          this.#numTimeSeeks++;
-        }
-        this.#parsedMessages = [];
-        this.#parsedMessagesBytes = 0;
+        this.#handleClockRewind(time);
       }
 
       // Override any previous start/end time when we set a clockTime for the first time which means
@@ -1286,6 +1280,26 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
   #getCurrentTime(): Time {
     return this.#getKnownTime() ?? ZERO_TIME;
+  }
+
+  #handleClockRewind(time: Time): void {
+    // Signaling the seek while paused would make panels clear the paused frame.
+    if (this.#livePause.isPaused()) {
+      this.#hasPendingTimeSeek = true;
+    } else {
+      this.#numTimeSeeks++;
+    }
+    if (this.#clockTime == undefined) {
+      // The first clock after a reconnect: the messages received since then belong to the new
+      // timeline, so they are kept with its time instead of the last server time.
+      this.#parsedMessages = this.#parsedMessages.map((msgEvent) => ({
+        ...msgEvent,
+        receiveTime: time,
+      }));
+      return;
+    }
+    this.#parsedMessages = [];
+    this.#parsedMessagesBytes = 0;
   }
 
   #countTopicMessage(topic: string): void {

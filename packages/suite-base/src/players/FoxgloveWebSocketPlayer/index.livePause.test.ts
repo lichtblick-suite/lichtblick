@@ -13,6 +13,7 @@ import {
 import { fromMillis } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import { MessageEvent, PlayerState } from "@lichtblick/suite-base/players/types";
+import { HIGH_FREQUENCY_ALERT } from "@lichtblick/suite-base/players/utils/constants";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import FoxgloveWebSocketPlayer from "./index";
@@ -539,6 +540,77 @@ describe("FoxgloveWebSocketPlayer", () => {
 
       // Then
       expect(states.at(-1)?.activeData?.currentTime).toEqual(fromMillis(10_000));
+    });
+
+    it("should keep a message received before the first clock when that clock went backwards", async () => {
+      // Given
+      const { player, client, states, emittedMessages, topic } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      newClient.emit("advertise", [buildJsonChannel(topic)]);
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, like a listener still rendering the previous frame.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      const heldStateIndex = states.length;
+      const value = BasicBuilder.number();
+      newClient.emit("message", buildMessageData(value));
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+
+      // When
+      releaseListener?.();
+      await flushEmits();
+
+      // Then
+      expect(emittedMessages(heldStateIndex)).toEqual([
+        expect.objectContaining({ message: { value }, receiveTime: fromMillis(1_000) }),
+      ]);
+    });
+  });
+
+  describe("high frequency detection", () => {
+    it("should not report a high frequency topic because of the messages counted while paused", async () => {
+      // Given
+      const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000);
+      const { player, client, states } = await setup();
+      // One second of messages at 10 Hz, then a ten second pause at the same rate.
+      for (let index = 1; index <= 10; index++) {
+        nowSpy.mockReturnValue(1_000 + index * 100);
+        client.emit("message", buildMessageData(index));
+        await flushEmits();
+      }
+      player.pausePlayback();
+      for (let index = 1; index <= 100; index++) {
+        client.emit("message", buildMessageData(index));
+      }
+      await flushEmits();
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, so the resume is not emitted before the next message.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      player.startPlayback();
+      nowSpy.mockReturnValue(12_100);
+
+      // When
+      client.emit("message", buildMessageData(BasicBuilder.number()));
+      releaseListener?.();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.alerts).not.toContainEqual(
+        expect.objectContaining({ message: HIGH_FREQUENCY_ALERT.message }),
+      );
     });
   });
 });
