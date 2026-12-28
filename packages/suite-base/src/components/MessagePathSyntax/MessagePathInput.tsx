@@ -44,6 +44,7 @@ import useGlobalVariables, {
 } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { Topic } from "@lichtblick/suite-base/players/types";
 
+import { extractLegacyScalarModifier } from "./evaluateMessagePathExpression";
 import {
   traverseStructure,
   messagePathStructures,
@@ -389,25 +390,40 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     [path],
   );
 
+  const legacyScalarModifier = useMemo(
+    () =>
+      expressionResult?.ok === true
+        ? extractLegacyScalarModifier(expressionResult.value)
+        : undefined,
+    [expressionResult],
+  );
+
   const isCompoundInput = useMemo(() => {
     if (!expressionResult) {
       return false;
     }
     if (expressionResult.ok) {
-      return expressionResult.value.ast.type !== "path";
+      return (
+        expressionResult.value.ast.type !== "path" &&
+        expressionResult.value.ast.type !== "literal" &&
+        legacyScalarModifier == undefined
+      );
     }
     return hasUnquotedCompoundSyntax(path);
-  }, [expressionResult, path]);
+  }, [expressionResult, legacyScalarModifier, path]);
 
   const rosPath = useMemo(() => {
     if (isCompoundInput || path.length === 0) {
       return undefined;
     }
+    if (legacyScalarModifier != undefined) {
+      return legacyScalarModifier.path as MessagePath;
+    }
     if (expressionResult?.ok === true && expressionResult.value.ast.type === "path") {
       return expressionResult.value.ast.path;
     }
     return parseMessagePath(path);
-  }, [expressionResult, isCompoundInput, path]);
+  }, [expressionResult, isCompoundInput, legacyScalarModifier, path]);
 
   const topicsByName = useMemo(() => {
     const map = new Map(topics.map((topic) => [topic.name, topic]));
@@ -663,10 +679,20 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     validTypes,
   ]);
 
-  const hasError = isCompoundInput
-    ? !isValidCompound
-    : usesUnsupportedTimeSeriesModifier ||
-      (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const isNumericReferenceLine = useMemo(() => {
+    if (supportsMathModifiers !== true) {
+      return false;
+    }
+    const trimmed = path.trim();
+    return trimmed.length > 0 && Number.isFinite(Number(trimmed));
+  }, [path, supportsMathModifiers]);
+
+  const hasError = isNumericReferenceLine
+    ? false
+    : isCompoundInput
+      ? !isValidCompound
+      : usesUnsupportedTimeSeriesModifier ||
+        (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
 
   return (
     <Autocomplete

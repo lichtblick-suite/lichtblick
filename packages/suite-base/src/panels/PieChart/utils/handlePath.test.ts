@@ -178,7 +178,7 @@ describe("handlePath", () => {
     expect(withoutVarState.pathParseError).toBeUndefined();
   });
 
-  it("should normalize expression results to Float32Array and evaluate constant expressions without latestMessage", () => {
+  it("should normalize paused topic expression results to Float32Array and skip topic-free constants", () => {
     // Given
     const constantExpr = {
       topicName: undefined,
@@ -208,7 +208,7 @@ describe("handlePath", () => {
       },
     };
 
-    // When: constant expression with no latestMessage
+    // When: constant expression with no topic
     (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
     const constState = handlePath({
       state: PieChartBuilder.pieChartState({ latestMessage: undefined }),
@@ -228,7 +228,7 @@ describe("handlePath", () => {
     });
 
     // Then
-    expect(constState.latestMatchingQueriedData).toEqual(new Float32Array([3]));
+    expect(constState.latestMatchingQueriedData).toBeUndefined();
     expect(pausedState.latestMatchingQueriedData).toEqual(new Float32Array([3]));
   });
 });

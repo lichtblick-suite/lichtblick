@@ -22,6 +22,7 @@ import { useDataSourceInfo, useMessagesByTopic } from "@lichtblick/suite-base/Pa
 import EmptyState from "@lichtblick/suite-base/components/EmptyState";
 import MessagePathInput from "@lichtblick/suite-base/components/MessagePathSyntax/MessagePathInput";
 import {
+  buildTopicPresenceMap,
   parsePathWithLegacyFallback,
   useCachedGetMessagePathDataItems,
 } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
@@ -57,15 +58,7 @@ function TablePanel({ config, saveConfig }: Props) {
   );
 
   const { topics } = useDataSourceInfo();
-  const topicsByName = React.useMemo(() => {
-    const map: Record<string, true> = {};
-    if (Array.isArray(topics)) {
-      for (const topic of topics) {
-        map[topic.name] = true;
-      }
-    }
-    return map;
-  }, [topics]);
+  const topicsByName = React.useMemo(() => buildTopicPresenceMap(topics), [topics]);
 
   const topicRosPath: MessagePathExpression | undefined = React.useMemo(
     () => parsePathWithLegacyFallback(topicPath, topicsByName),

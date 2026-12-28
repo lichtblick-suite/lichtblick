@@ -351,6 +351,39 @@ describe("MessagePathInput Component", () => {
       const equalVarSlice = renderComponent({ path: "/motor.arr[$i:$i] * 2" });
       expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
       equalVarSlice.unmount();
+
+      // When / Then: legacy .@abs on array slices is accepted when multi-slices are allowed
+      const legacySlice = renderComponent({ path: "/motor.arr[:].@abs" });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      legacySlice.unmount();
+
+      // When / Then: numeric reference lines (-3.5, 5) are accepted when supportsMathModifiers is true
+      for (const refLine of ["5", "-3.5"]) {
+        const refView = renderComponent({ path: refLine, supportsMathModifiers: true });
+        expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+        refView.unmount();
+      }
+    });
+
+    it("should keep topic autocomplete active when typing digits", async () => {
+      // Given
+      mockTopics = [{ name: "/lidar_3d", schemaName: "std_msgs/Float64" }];
+      mockDatatypes = new Map([
+        [
+          "std_msgs/Float64",
+          { definitions: [{ name: "data", type: "float64", isArray: false, isComplex: false }] },
+        ],
+      ]);
+
+      // When
+      renderComponent({ path: "3" });
+      const input = screen.getByRole("combobox");
+      fireEvent.click(input);
+      fireEvent.focus(input);
+
+      // Then
+      const options = await screen.findAllByRole("option");
+      expect(options.some((opt) => opt.textContent.includes("/lidar_3d"))).toBe(true);
     });
   });
 });

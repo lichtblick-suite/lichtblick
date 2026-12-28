@@ -22,7 +22,10 @@ import { useTranslation } from "react-i18next";
 import { add as addTimes, fromSec } from "@lichtblick/rostime";
 import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
-import { parsePathWithLegacyFallback } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import {
+  buildTopicPresenceMap,
+  parsePathWithLegacyFallback,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import useMessagesByPath from "@lichtblick/suite-base/components/MessagePathSyntax/useMessagesByPath";
 import {
   MessagePipelineContext,
@@ -76,15 +79,7 @@ function StateTransitions(props: StateTransitionPanelProps) {
   const { startTime, currentTimeSinceStart, endTimeSinceStart } = useStateTransitionsTime();
 
   const { topics: dataSourceTopics } = useDataSourceInfo();
-  const topicsByName = useMemo(() => {
-    const map: Record<string, true> = {};
-    if (Array.isArray(dataSourceTopics)) {
-      for (const topic of dataSourceTopics) {
-        map[topic.name] = true;
-      }
-    }
-    return map;
-  }, [dataSourceTopics]);
+  const topicsByName = useMemo(() => buildTopicPresenceMap(dataSourceTopics), [dataSourceTopics]);
 
   const { topics, pathStrings } = useMemo(() => {
     const newPathStrings = paths.map(({ value }) => value);

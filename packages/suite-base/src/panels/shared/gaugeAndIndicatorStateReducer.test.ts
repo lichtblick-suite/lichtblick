@@ -263,7 +263,7 @@ describe("stateReducer", () => {
       expect(newState.latestMatchingQueriedData).toBe(expectedLatestMessage);
     });
 
-    it("should keep unresolved variable references in parsedPath and evaluate constant expressions without latestMessage", () => {
+    it("should keep unresolved variable references in parsedPath and skip topic-free constant expressions", () => {
       // Given: path with unresolved $idx variable and undefined globalVariables
       const variableExpr = buildMessagePath({
         topicName: "/a",
@@ -288,7 +288,7 @@ describe("stateReducer", () => {
       // Then: parsedPath keeps the unresolved $idx reference
       expect(afterVarPath.parsedPath).toBe(variableExpr);
 
-      // Given: constant expression with no topic and no latestMessage
+      // Given: constant expression with no topic
       const constantExpr = {
         topicName: undefined,
         raw: "1 + 2",
@@ -300,13 +300,12 @@ describe("stateReducer", () => {
         },
       };
       (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
-      (simpleGetMessagePathDataItems as jest.Mock).mockReturnValueOnce([3n]);
 
       // When
       const afterConstPath = stateReducer(state, { type: "path", path: "1 + 2" });
 
       // Then
-      expect(afterConstPath.latestMatchingQueriedData).toBe(3n);
+      expect(afterConstPath.latestMatchingQueriedData).toBeUndefined();
     });
   });
 
