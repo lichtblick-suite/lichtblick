@@ -42,7 +42,6 @@ import {
   YScale,
 } from "./types";
 import { isReferenceLinePlotPathType, PlotConfig } from "./utils/config";
-import { extractLegacyModifierPath } from "./utils/datum";
 import { pathToSubscribePayload } from "./utils/subscription";
 import { getSlidingWindow, getSlidingWindowBounds } from "./utils/timeWindow";
 
@@ -175,10 +174,13 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
 
     for (const seriesItem of this.series) {
-      if (seriesItem.timestampMethod === "headerStamp") {
-        // We currently do not support showing current values in the legend for header.stamp mode,
-        // which would require keeping a buffer of messages to sort (currently done in
-        // TimestampDatasetsBuilderImpl)
+      if (
+        seriesItem.timestampMethod === "headerStamp" ||
+        seriesItem.parsed.timeSeriesModifier != undefined
+      ) {
+        // We currently do not support showing current values in the legend for header.stamp mode or
+        // stateful time-series modifiers (.derivative()), which require multi-sample state from
+        // TimestampDatasetsBuilderImpl.
         continue;
       }
       for (let i = messages.length - 1; i >= 0; --i) {
@@ -298,10 +300,9 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       //
       // This key lets us treat series with the same name but different timestamp methods as distinct
       // using a key instead of the path index lets us preserve loaded data when a path is removed
-      const legacySuffix = extractLegacyModifierPath(filledParsed) != undefined ? ":legacy" : "";
       const key = `${idx}:${path.timestampMethod}:${stringifyMessagePathExpression(
         filledParsed,
-      )}${legacySuffix}` as SeriesConfigKey;
+      )}` as SeriesConfigKey;
 
       // Keep current values for paths that match existing ones
       const existingSeries = this.series.find((series) => series.key === key);

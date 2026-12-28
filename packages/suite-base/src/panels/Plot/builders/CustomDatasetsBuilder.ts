@@ -9,8 +9,12 @@ import * as Comlink from "@lichtblick/comlink";
 import { ComlinkWrap } from "@lichtblick/den/worker";
 import { MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
-import { evaluateMessagePathScalar } from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
+import {
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 import { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 import { extendBounds1D, unionBounds1D } from "@lichtblick/suite-base/types/Bounds";
@@ -29,7 +33,7 @@ import {
   Viewport,
 } from "./IDatasetsBuilder";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { extractLegacyModifierPath, getPlotExpressionKey, resolveChartDatum } from "../utils/datum";
+import { resolveChartDatum } from "../utils/datum";
 
 type CustomDatasetsSeriesItem = {
   config: Immutable<SeriesItem>;
@@ -165,8 +169,10 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
   }
 
   public setXPath(path: Immutable<MessagePathExpression> | undefined): void {
-    const nextKey = path ? getPlotExpressionKey(path) : undefined;
-    const prevKey = this.#xParsedPath ? getPlotExpressionKey(this.#xParsedPath) : undefined;
+    const nextKey = path ? stringifyMessagePathExpression(path) : undefined;
+    const prevKey = this.#xParsedPath
+      ? stringifyMessagePathExpression(this.#xParsedPath)
+      : undefined;
     if (nextKey === prevKey) {
       return;
     }
@@ -210,13 +216,8 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
   }
 }
 
-function pushValueItem(
-  out: ValueItem[],
-  item: unknown,
-  event: Immutable<MessageEvent>,
-  mathFn?: (value: number | bigint) => number | bigint,
-): void {
-  const datum = resolveChartDatum(item, mathFn);
+function pushValueItem(out: ValueItem[], item: unknown, event: Immutable<MessageEvent>): void {
+  const datum = resolveChartDatum(item);
   if (!datum) {
     return;
   }
@@ -236,16 +237,15 @@ function readMessagePathItems(
   }
 
   const out: ValueItem[] = [];
-  const legacyModifier = extractLegacyModifierPath(path);
-  const plainPath = path.ast.type === "path" ? path.ast.path : legacyModifier?.path;
-  const mathFn = legacyModifier?.fn;
+  const usesListTraversal =
+    path.ast.type === "path" || extractLegacyScalarModifier(path) != undefined;
 
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
-    if (plainPath == undefined) {
+    if (!usesListTraversal) {
       const scalar = evaluateMessagePathScalar(event, path);
       if (scalar != undefined) {
         pushValueItem(out, scalar, event);
@@ -253,9 +253,9 @@ function readMessagePathItems(
       continue;
     }
 
-    const items = simpleGetMessagePathDataItems(event, plainPath);
+    const items = simpleGetMessagePathDataItems(event, path);
     for (const item of items) {
-      pushValueItem(out, item, event, mathFn);
+      pushValueItem(out, item, event);
     }
   }
 

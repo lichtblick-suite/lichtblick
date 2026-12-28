@@ -10,7 +10,10 @@ import { ComlinkWrap } from "@lichtblick/den/worker";
 import { MessagePathExpression } from "@lichtblick/message-path";
 import { toSec, subtract as subtractTime } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Time } from "@lichtblick/suite";
-import { evaluateMessagePathScalar } from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
+import {
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 import { TimestampMethod, getTimestampForMessage } from "@lichtblick/suite-base/util/time";
@@ -29,7 +32,7 @@ import type {
   UpdateDataAction,
 } from "./TimestampDatasetsBuilderImpl";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { extractLegacyModifierPath, resolveChartDatum } from "../utils/datum";
+import { resolveChartDatum } from "../utils/datum";
 
 // If the datasets builder is garbage collected we also need to cleanup the worker
 // This registry ensures the worker is cleaned up when the builder is garbage collected
@@ -156,9 +159,8 @@ function pushResolvedDatum(
   event: Immutable<MessageEvent>,
   timestampMethod: TimestampMethod,
   startTime: Immutable<Time>,
-  mathFn?: (value: number | bigint) => number | bigint,
 ): void {
-  const datum = resolveChartDatum(item, mathFn);
+  const datum = resolveChartDatum(item);
   if (!datum) {
     return;
   }
@@ -187,16 +189,15 @@ function readMessagePathItems(
   }
 
   const out: DataItem[] = [];
-  const legacyModifier = extractLegacyModifierPath(path);
-  const plainPath = path.ast.type === "path" ? path.ast.path : legacyModifier?.path;
-  const mathFn = legacyModifier?.fn;
+  const usesListTraversal =
+    path.ast.type === "path" || extractLegacyScalarModifier(path) != undefined;
 
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
-    if (plainPath == undefined) {
+    if (!usesListTraversal) {
       const scalar = evaluateMessagePathScalar(event, path);
       if (scalar != undefined) {
         pushResolvedDatum(out, scalar, event, timestampMethod, startTime);
@@ -204,9 +205,9 @@ function readMessagePathItems(
       continue;
     }
 
-    const items = simpleGetMessagePathDataItems(event, plainPath);
+    const items = simpleGetMessagePathDataItems(event, path);
     for (const item of items) {
-      pushResolvedDatum(out, item, event, timestampMethod, startTime, mathFn);
+      pushResolvedDatum(out, item, event, timestampMethod, startTime);
     }
   }
 

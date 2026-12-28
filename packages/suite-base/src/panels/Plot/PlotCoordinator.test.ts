@@ -581,6 +581,30 @@ describe("PlotCoordinator", () => {
       expect(simpleGetMessagePathDataItems).not.toHaveBeenCalled();
       expect(plotCoordinator["currentValuesByConfigIndex"]).toEqual([]);
     });
+
+    it("should skip updating currentValuesByConfigIndex for derivative series", () => {
+      // Given
+      const state = PlayerBuilder.playerState({
+        activeData: PlayerBuilder.activeData(),
+      });
+      plotCoordinator["series"] = [
+        {
+          parsed: {
+            topicName: state.activeData?.messages[0]?.topic,
+            timeSeriesModifier: "derivative",
+          },
+          configIndex: 0,
+          timestampMethod: "receiveTime",
+        },
+      ] as SeriesItem[];
+
+      // When
+      plotCoordinator.handlePlayerState(state);
+
+      // Then
+      expect(simpleGetMessagePathDataItems).not.toHaveBeenCalled();
+      expect(plotCoordinator["currentValuesByConfigIndex"]).toEqual([]);
+    });
   });
 
   describe("topic range subscriptions", () => {
