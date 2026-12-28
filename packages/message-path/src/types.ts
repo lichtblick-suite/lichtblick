@@ -95,3 +95,79 @@ export type MessagePathStructureItem =
   | MessagePathStructureItemMessage
   | MessagePathStructureItemArray
   | MessagePathStructureItemPrimitive;
+
+export type ScalarMathFunctionName =
+  | "abs"
+  | "acos"
+  | "asin"
+  | "atan"
+  | "ceil"
+  | "cos"
+  | "log"
+  | "log1p"
+  | "log2"
+  | "log10"
+  | "round"
+  | "sign"
+  | "sin"
+  | "sqrt"
+  | "tan"
+  | "trunc"
+  | "negative"
+  | "degrees"
+  | "rad2deg"
+  | "radians"
+  | "deg2rad";
+
+export type OperandMathFunctionName = "add" | "sub" | "mul" | "div";
+
+export type MathFunctionName = ScalarMathFunctionName | OperandMathFunctionName;
+
+export type TimeSeriesModifierName = "derivative";
+
+export type ArithmeticOperator = "+" | "-" | "*" | "/" | "%" | "**";
+
+export type UnaryOperator = "+" | "-";
+
+export type ExpressionNode =
+  | {
+      type: "path";
+      path: MessagePath;
+    }
+  | {
+      type: "literal";
+      value: number | bigint;
+      repr: string;
+    }
+  | {
+      type: "unary";
+      operator: UnaryOperator;
+      operand: ExpressionNode;
+    }
+  | {
+      type: "binary";
+      operator: ArithmeticOperator;
+      left: ExpressionNode;
+      right: ExpressionNode;
+    }
+  | {
+      type: "call";
+      functionName: MathFunctionName;
+      args: ExpressionNode[];
+      syntax: "suffix" | "prefix" | "legacyModifier";
+    };
+
+export type MessagePathExpression = {
+  /** Single topic referenced by all path leaves, or undefined for constant-only expressions */
+  topicName: string | undefined;
+  /** Original raw input string */
+  raw: string;
+  /** Root expression node */
+  ast: ExpressionNode;
+  /** Plot-only stateful modifier when present at the root (e.g. .derivative() or .@derivative) */
+  timeSeriesModifier?: TimeSeriesModifierName;
+};
+
+export type ParseExpressionResult =
+  | { ok: true; value: MessagePathExpression }
+  | { ok: false; error: string; offset: number };

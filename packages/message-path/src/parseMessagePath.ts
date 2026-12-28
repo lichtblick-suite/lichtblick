@@ -39,19 +39,22 @@ export function quoteFieldNameIfNeeded(name: string): string {
   return `"${name.replace(/[\\"]/g, (char) => `\\${char}`)}"`;
 }
 
-const CacheMessagePath: Record<string, MessagePath> = {};
+const cacheMessagePath = new Map<string, MessagePath>();
 
 const parseMessagePath = (path: string): MessagePath | undefined => {
-  // Cache the parsed message path to avoid re-parsing the same path
-  if (CacheMessagePath[path]) {
-    return CacheMessagePath[path];
+  const cached = cacheMessagePath.get(path);
+  if (cached != undefined) {
+    return cached;
   }
 
   const parser = new Parser(grammarObj);
   try {
     const feedResults = parser.feed(path).results;
-    CacheMessagePath[path] = feedResults[0];
-    return feedResults[0];
+    const result = feedResults[0] as MessagePath | undefined;
+    if (result != undefined) {
+      cacheMessagePath.set(path, result);
+    }
+    return result;
   } catch (err: unknown) {
     console.error("Error parsing message path", err);
     return undefined;
