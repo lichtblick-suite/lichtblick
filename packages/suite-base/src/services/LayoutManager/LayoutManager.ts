@@ -548,16 +548,16 @@ export default class LayoutManager implements ILayoutManager {
   }
 
   public canFavorite(layout: Layout): boolean {
-    return layoutIsShared(layout)
+    return shouldSyncLayout(layout)
       ? this.remoteFavorites != undefined && layout.externalId != undefined
       : this.userProfile != undefined;
   }
 
   public async setFavorite(layout: Layout, params: { favorite: boolean }): Promise<void> {
     const { userProfile, remoteFavorites } = this;
-    if (!layoutIsShared(layout) && userProfile) {
+    if (!shouldSyncLayout(layout) && userProfile) {
       await this.setPersonalFavorite(userProfile, layout.id, params);
-    } else if (layoutIsShared(layout) && remoteFavorites && layout.externalId != undefined) {
+    } else if (shouldSyncLayout(layout) && remoteFavorites && layout.externalId != undefined) {
       await this.setRemoteFavorite(remoteFavorites, layout.externalId, params);
     } else {
       throw new Error(`Layout "${layout.name}" cannot be marked as favorite`);
