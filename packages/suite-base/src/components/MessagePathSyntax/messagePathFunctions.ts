@@ -40,7 +40,10 @@ function divBigIntBySafeInt(n: bigint, divisor: number): number {
 }
 
 function mulBigIntByFloat(n: bigint, factor: number): number {
-  if (factor !== 0 && Number.isFinite(factor) && Math.abs(factor) < 1) {
+  if (factor === 0) {
+    return 0;
+  }
+  if (Number.isFinite(factor) && Math.abs(factor) < 1) {
     const inv = Math.round(1 / factor);
     if (Number.isSafeInteger(inv) && inv !== 0 && 1 / inv === factor) {
       return divBigIntBySafeInt(n, inv);

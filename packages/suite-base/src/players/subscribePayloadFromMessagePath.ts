@@ -12,6 +12,7 @@ import {
   parseMessagePath,
   parseMessagePathExpression,
 } from "@lichtblick/message-path";
+import { Immutable } from "@lichtblick/suite";
 
 import { SubscriptionPreloadType, SubscribePayload } from "./types";
 
@@ -98,6 +99,21 @@ function tryBuildLegacyNumericPayload(
   return legacyPath ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest) : undefined;
 }
 
+function getPlainOrLegacyPath(ast: Immutable<ExpressionNode>): Immutable<MessagePath> | undefined {
+  if (ast.type === "path") {
+    return ast.path;
+  }
+  if (
+    ast.type === "call" &&
+    ast.syntax === "legacyModifier" &&
+    ast.args.length === 1 &&
+    ast.args[0]?.type === "path"
+  ) {
+    return ast.args[0].path;
+  }
+  return undefined;
+}
+
 /**
  * Builds a SubscribePayload from a message path or expression, requesting the union of top-level
  * fields referenced across all path leaves.
@@ -119,10 +135,11 @@ export function subscribePayloadFromMessagePath(
       : undefined;
   }
 
-  // Plain single-path (including legacy modifiers like `.@derivative`): preserve whole-topic
-  // subscription when no field is specified.
-  if (parsed.ast.type === "path") {
-    return buildSinglePathPayload(parsed.ast.path, preloadType, samplingRequest);
+  // Plain single-path (including legacy modifiers like `.@derivative` or `.@abs`): preserve
+  // whole-topic subscription when no field is specified.
+  const singlePath = getPlainOrLegacyPath(parsed.ast);
+  if (singlePath) {
+    return buildSinglePathPayload(singlePath as MessagePath, preloadType, samplingRequest);
   }
 
   // Compound expression: require explicit top-level fields on every path leaf so typing an

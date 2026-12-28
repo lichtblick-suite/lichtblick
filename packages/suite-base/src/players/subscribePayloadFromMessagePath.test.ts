@@ -61,6 +61,10 @@ describe("subscribePayloadFromMessagePath", () => {
       topic: "/temperature",
       preloadType: "partial",
     });
+    expect(subscribePayloadFromMessagePath("/temperature.@abs")).toEqual({
+      topic: "/temperature",
+      preloadType: "partial",
+    });
     expect(subscribePayloadFromMessagePath("123.value")).toEqual({
       topic: "123",
       fields: ["value"],

@@ -265,6 +265,9 @@ describe("evaluateMessagePathScalar", () => {
       expect(
         evaluateMessagePathScalar(msg, parseMessagePathExpression("(-2) ** 9007199254740993")!),
       ).toBe(Number.NEGATIVE_INFINITY);
+      expect(
+        evaluateMessagePathScalar(msg, parseMessagePathExpression("((2 ** 32) ** 32) * 0.0")!),
+      ).toBe(0);
     });
   });
 });

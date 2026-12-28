@@ -932,4 +932,45 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
       { path: "-camera.value", value: 7 },
     ]);
   });
+
+  it("should preserve list dispatch for legacy modified array paths", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        { definitions: [{ name: "values", type: "float64", isArray: true, isComplex: false }] },
+      ],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.values[:].@abs"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const msg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { values: [-2, -3] },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("/motor.values[:].@abs", msg)).toEqual([
+      { path: "/motor.values[0]", value: -2 },
+      { path: "/motor.values[1]", value: -3 },
+    ]);
+  });
 });

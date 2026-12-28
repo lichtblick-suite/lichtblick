@@ -94,6 +94,23 @@ function parsePathWithLegacyFallback(
   return expr;
 }
 
+function getLegacyOrPlainSinglePath(
+  ast: Immutable<ExpressionNode>,
+): Immutable<MessagePath> | undefined {
+  if (ast.type === "path") {
+    return ast.path;
+  }
+  if (
+    ast.type === "call" &&
+    ast.syntax === "legacyModifier" &&
+    ast.args.length === 1 &&
+    ast.args[0]?.type === "path"
+  ) {
+    return ast.args[0].path;
+  }
+  return undefined;
+}
+
 // Given a set of message paths, this returns a function that you can call to resolve a single path
 // and message to an array of `MessagePathDataItem` objects. The array+objects will be the same by
 // reference, as long as topics/datatypes/global variables haven't changed in the meantime.
@@ -189,10 +206,11 @@ export function useCachedGetMessagePathDataItems(
       if (!filledInExpr) {
         return;
       }
-      if (filledInExpr.ast.type === "path") {
+      const plainOrLegacyPath = getLegacyOrPlainSinglePath(filledInExpr.ast);
+      if (plainOrLegacyPath) {
         return getMessagePathDataItems(
           message,
-          filledInExpr.ast.path as MessagePath,
+          plainOrLegacyPath as MessagePath,
           topicsByName,
           structures,
           enumValues,
