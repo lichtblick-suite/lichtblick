@@ -49,27 +49,30 @@ function buildSinglePathPayload(
   return payload;
 }
 
+function collectPathLeafFields(rosPath: MessagePath, fields: Set<string>): boolean {
+  for (const part of rosPath.messagePath) {
+    if (part.type === "filter") {
+      const filterField = part.path[0];
+      if (filterField != undefined && filterField.length > 0) {
+        fields.add(filterField);
+      }
+      continue;
+    }
+    if (part.type === "name") {
+      if (part.name.length === 0) {
+        return false;
+      }
+      fields.add(part.name);
+      return true;
+    }
+  }
+  return false;
+}
+
 function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): boolean {
   switch (node.type) {
-    case "path": {
-      for (const part of node.path.messagePath) {
-        if (part.type === "filter") {
-          const filterField = part.path[0];
-          if (filterField != undefined && filterField.length > 0) {
-            fields.add(filterField);
-          }
-          continue;
-        }
-        if (part.type === "name") {
-          if (part.name.length === 0) {
-            return false;
-          }
-          fields.add(part.name);
-          return true;
-        }
-      }
-      return false;
-    }
+    case "path":
+      return collectPathLeafFields(node.path, fields);
     case "literal":
       return true;
     case "unary":
@@ -79,16 +82,21 @@ function collectLeafFirstFields(node: ExpressionNode, fields: Set<string>): bool
         collectLeafFirstFields(node.left, fields) && collectLeafFirstFields(node.right, fields)
       );
     case "call":
-      for (const arg of node.args) {
-        if (!collectLeafFirstFields(arg, fields)) {
-          return false;
-        }
-      }
-      return true;
+      return node.args.every((arg) => collectLeafFirstFields(arg, fields));
   }
 }
 
-const LEGACY_NUMERIC_TOPIC_PATH_RE = /^\d+[a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
+const LEGACY_NUMERIC_TOPIC_PATH_RE = /^[0-9][a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
+const BARE_DIGITS_RE = /^\d+$/;
+
+function tryBuildLegacyNumericPayload(
+  path: string,
+  preloadType?: SubscriptionPreloadType,
+  samplingRequest?: SubscribePayload["samplingRequest"],
+): undefined | SubscribePayload {
+  const legacyPath = parseMessagePath(path);
+  return legacyPath ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest) : undefined;
+}
 
 /**
  * Builds a SubscribePayload from a message path or expression, requesting the union of top-level
@@ -101,22 +109,14 @@ export function subscribePayloadFromMessagePath(
 ): undefined | SubscribePayload {
   const parsed = parseMessagePathExpression(path);
   if (parsed == undefined) {
-    if (LEGACY_NUMERIC_TOPIC_PATH_RE.test(path)) {
-      const legacyPath = parseMessagePath(path);
-      return legacyPath
-        ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest)
-        : undefined;
-    }
-    return undefined;
+    return LEGACY_NUMERIC_TOPIC_PATH_RE.test(path)
+      ? tryBuildLegacyNumericPayload(path, preloadType, samplingRequest)
+      : undefined;
   }
   if (parsed.topicName == undefined) {
-    if (parsed.ast.type === "literal" && /^\d+$/.test(path)) {
-      const legacyPath = parseMessagePath(path);
-      return legacyPath
-        ? buildSinglePathPayload(legacyPath, preloadType, samplingRequest)
-        : undefined;
-    }
-    return undefined;
+    return parsed.ast.type === "literal" && BARE_DIGITS_RE.test(path)
+      ? tryBuildLegacyNumericPayload(path, preloadType, samplingRequest)
+      : undefined;
   }
 
   // Plain single-path (including legacy modifiers like `.@derivative`): preserve whole-topic
