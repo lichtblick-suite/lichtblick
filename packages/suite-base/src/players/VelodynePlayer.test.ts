@@ -4,7 +4,7 @@
 import { Sockets, UdpRemoteInfo } from "@lichtblick/electron-socket/renderer";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import VelodynePlayer from "@lichtblick/suite-base/players/VelodynePlayer";
-import { PlayerState } from "@lichtblick/suite-base/players/types";
+import { PlayerPresence, PlayerState } from "@lichtblick/suite-base/players/types";
 
 jest.mock("@lichtblick/electron-socket/renderer", () => ({
   Sockets: { Create: jest.fn() },
@@ -60,6 +60,57 @@ describe("VelodynePlayer", () => {
 
   afterEach(() => {
     player.close();
+  });
+
+  describe("socket binding", () => {
+    let otherPlayer: VelodynePlayer | undefined;
+
+    const openPlayer = async (bind: () => Promise<void>): Promise<PlayerState[]> => {
+      (Sockets.Create as jest.Mock).mockResolvedValue({
+        createUdpSocket: async () => ({
+          on: jest.fn(),
+          bind,
+          dispose: jest.fn().mockResolvedValue(undefined),
+        }),
+      });
+      const otherStates: PlayerState[] = [];
+      otherPlayer = new VelodynePlayer({ metricsCollector: new NoopMetricsCollector() });
+      otherPlayer.setListener(async (state) => {
+        otherStates.push(state);
+      });
+      await flushEmits();
+      return otherStates;
+    };
+
+    afterEach(() => {
+      otherPlayer?.close();
+    });
+
+    it("should report the player as initializing until the UDP socket is bound", async () => {
+      // Given
+      const pendingBind = async () => {
+        await new Promise<void>(() => undefined);
+      };
+
+      // When
+      const otherStates = await openPlayer(pendingBind);
+
+      // Then
+      expect(otherStates.at(-1)?.presence).toBe(PlayerPresence.INITIALIZING);
+    });
+
+    it("should report an error when the UDP socket cannot be bound", async () => {
+      // Given
+      const failingBind = async () => {
+        throw new Error("Port in use");
+      };
+
+      // When
+      const otherStates = await openPlayer(failingBind);
+
+      // Then
+      expect(otherStates.at(-1)?.presence).toBe(PlayerPresence.ERROR);
+    });
   });
 
   describe("pausePlayback", () => {

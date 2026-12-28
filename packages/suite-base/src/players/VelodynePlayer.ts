@@ -121,7 +121,7 @@ export default class VelodynePlayer implements Player {
     if (this.#closed) {
       return;
     }
-    this.#presence = PlayerPresence.PRESENT;
+    // The player stays INITIALIZING until the UDP socket is bound and listening.
     this.#emitState();
 
     if (this.#socket == undefined) {
@@ -147,7 +147,11 @@ export default class VelodynePlayer implements Player {
     try {
       await this.#socket.bind({ address: "0.0.0.0", port: this.#port });
       log.debug(`Bound Velodyne UDP listener socket to port ${this.#port}`);
+      this.#presence = PlayerPresence.PRESENT;
+      this.#emitState();
     } catch (error) {
+      // Without a bound socket no data can arrive, and binding is not retried.
+      this.#presence = PlayerPresence.ERROR;
       this.#addAlert(PROBLEM_SOCKET_ERROR, {
         message: "Could not bind to the Velodyne UDP data port",
         severity: "error",
