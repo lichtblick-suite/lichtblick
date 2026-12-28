@@ -126,6 +126,8 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #livePause = new LivePause();
   /* The server clock went backwards while paused; the time seek is applied on resume */
   #hasPendingTimeSeek = false;
+  /* The frozen time, when playback resumed before the first server clock after a reconnect */
+  #pausedTimeAwaitingClock?: Time;
 
   #unresolvedSubscriptions = new Set<string>();
   #resolvedSubscriptionsByTopic = new Map<string, SubscriptionId>();
@@ -301,6 +303,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
         // the previous session and must not carry over.
         this.#livePause.resume();
         this.#hasPendingTimeSeek = false;
+        this.#pausedTimeAwaitingClock = undefined;
       }
 
       this.#id = newSessionId;
@@ -619,9 +622,11 @@ export default class FoxgloveWebSocketPlayer implements Player {
       }
 
       const time = fromNanoSec(timestamp);
-      // After reconnecting to the same session while paused, the clock is unknown again, so the
-      // frozen time is the reference for detecting a clock that went backwards.
-      const previousTime = this.#clockTime ?? this.#livePause.frozenTime();
+      // After reconnecting to the same session the clock is unknown again, so the time of the
+      // paused frame is the reference for detecting a clock that went backwards.
+      const previousTime =
+        this.#clockTime ?? this.#livePause.frozenTime() ?? this.#pausedTimeAwaitingClock;
+      this.#pausedTimeAwaitingClock = undefined;
       if (previousTime != undefined && isLessThan(time, previousTime)) {
         // Signaling the seek while paused would make panels clear the paused frame.
         if (this.#livePause.isPaused()) {
@@ -980,14 +985,22 @@ export default class FoxgloveWebSocketPlayer implements Player {
   }
 
   public pausePlayback(): void {
-    if (this.#livePause.pause()) {
+    // Freeze the time now, so a clock received before the paused state is emitted (e.g. while the
+    // listener is busy) cannot change the time of the paused frame. An unknown clock is not frozen.
+    const currentTime = this.#getCurrentTime();
+    if (this.#livePause.pause(this.#clockTime != undefined ? currentTime : undefined)) {
       this.#emitState();
     }
   }
 
   public startPlayback(): void {
+    const frozenTime = this.#livePause.frozenTime();
     if (!this.#livePause.resume()) {
       return;
+    }
+    if (this.#serverPublishesTime && this.#clockTime == undefined) {
+      // Resumed before the first clock after a reconnect: that clock is compared with this time.
+      this.#pausedTimeAwaitingClock = frozenTime;
     }
     if (this.#hasPendingTimeSeek) {
       this.#hasPendingTimeSeek = false;
@@ -1313,14 +1326,14 @@ export default class FoxgloveWebSocketPlayer implements Player {
     this.#parsedMessagesBytes -= droppedBytes;
   }
 
-  // While paused, the time is frozen at the first known clock time emitted after pausing, so it is
-  // never earlier than the receive time of the messages queued before the pause. Without a known
-  // clock (before the first one, or after reconnecting to the same session) ZERO_TIME is never
-  // frozen, but an already frozen time is kept.
+  // While paused, the time is frozen at the known clock time when pausing (or the first one emitted
+  // after pausing), so it is never earlier than the receive time of the messages queued before the
+  // pause. Without a known clock (before the first one, or after reconnecting to the same session)
+  // ZERO_TIME is never frozen, and the time of the paused frame is kept until the next clock.
   #getEmittedTime(): Time {
     const currentTime = this.#getCurrentTime();
     if (this.#clockTime == undefined) {
-      return this.#livePause.frozenTime() ?? currentTime;
+      return this.#livePause.frozenTime() ?? this.#pausedTimeAwaitingClock ?? currentTime;
     }
     return this.#livePause.currentTime(currentTime);
   }

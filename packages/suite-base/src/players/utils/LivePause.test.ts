@@ -33,6 +33,19 @@ describe("LivePause", () => {
       expect(result).toEqual(pausedTime);
     });
 
+    it("should freeze the time passed when pausing", () => {
+      // Given
+      const livePause = new LivePause();
+      const pausedTime = RosTimeBuilder.time({ sec: 10 });
+      livePause.pause(pausedTime);
+
+      // When
+      const result = livePause.currentTime(RosTimeBuilder.time({ sec: 5 }));
+
+      // Then
+      expect(result).toEqual(pausedTime);
+    });
+
     it("should return the live time again after resuming", () => {
       // Given
       const livePause = new LivePause();

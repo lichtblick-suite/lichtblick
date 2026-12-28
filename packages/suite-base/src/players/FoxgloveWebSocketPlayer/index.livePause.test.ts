@@ -86,6 +86,25 @@ async function flushEmits(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+const RECONNECT_DELAY_MS = 3000;
+
+/** Closes the connection and reconnects to the same session, returning the new client. */
+function reconnectToSameSession(
+  client: MockFoxgloveClient,
+  serverCapabilities: string[],
+): MockFoxgloveClient {
+  jest.useFakeTimers();
+  client.emit("close", {});
+  // The expected "Connection failed" alert is logged via console.error.
+  (console.error as jest.Mock).mockClear();
+  jest.advanceTimersByTime(RECONNECT_DELAY_MS);
+  jest.useRealTimers();
+  const newClient = mockClients.at(-1)!;
+  newClient.emit("open");
+  newClient.emit("serverInfo", buildServerInfo(serverCapabilities));
+  return newClient;
+}
+
 async function setup({ serverCapabilities }: { serverCapabilities?: string[] } = {}) {
   const topic = `/${BasicBuilder.string()}`;
   const states: PlayerState[] = [];
@@ -207,7 +226,7 @@ describe("FoxgloveWebSocketPlayer", () => {
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause);
     });
 
-    it("should keep the frozen time when reconnecting to the same session while paused", async () => {
+    it("should keep the pause and the frozen time when reconnecting to the same session", async () => {
       // Given
       const { player, client, states } = await setup({
         serverCapabilities: [ServerCapability.time],
@@ -217,13 +236,64 @@ describe("FoxgloveWebSocketPlayer", () => {
       await flushEmits();
 
       // When
-      client.emit("open");
-      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
-      client.emit("status", {
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      newClient.emit("status", {
         op: "status",
         level: StatusLevel.INFO,
         message: BasicBuilder.string(),
       });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(10_000),
+      });
+    });
+
+    it("should defer the seek while paused when the server clock went backwards across a reconnect", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime;
+      player.pausePlayback();
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        lastSeekTime: lastSeekTimeBeforePause,
+      });
+    });
+
+    it("should keep the time known when pausing if the clock goes backwards before the paused state is emitted", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, like a listener still rendering the previous frame.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      player.pausePlayback();
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+
+      // When
+      releaseListener?.();
       await flushEmits();
 
       // Then
@@ -309,9 +379,8 @@ describe("FoxgloveWebSocketPlayer", () => {
       const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
       player.pausePlayback();
       await flushEmits();
-      client.emit("open");
-      client.emit("serverInfo", buildServerInfo([ServerCapability.time]));
-      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
 
       // When
       player.startPlayback();
@@ -319,6 +388,49 @@ describe("FoxgloveWebSocketPlayer", () => {
 
       // Then
       expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+    });
+
+    it("should signal the seek when the first clock after a paused reconnect went backwards and playback resumed before it", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      await flushEmits();
+      const lastSeekTimeBeforePause = states.at(-1)?.activeData?.lastSeekTime ?? 0;
+      player.pausePlayback();
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+      player.startPlayback();
+      await flushEmits();
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp: 1_000_000_000n });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData?.lastSeekTime).toBe(lastSeekTimeBeforePause + 1);
+    });
+
+    it("should keep the time of the paused frame after resuming until the first clock after a reconnect", async () => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      player.pausePlayback();
+      await flushEmits();
+      reconnectToSameSession(client, [ServerCapability.time]);
+
+      // When
+      player.startPlayback();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: true,
+        currentTime: fromMillis(10_000),
+      });
     });
   });
 });
