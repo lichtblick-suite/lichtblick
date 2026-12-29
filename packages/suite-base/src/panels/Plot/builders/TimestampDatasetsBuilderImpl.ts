@@ -185,7 +185,7 @@ function reducePreservingExtrema(
     return indices.length > 0 ? [indices[0]!] : [];
   }
   const firstEndpoint = indices[0]!;
-  const lastEndpoint = indices[indices.length - 1]!;
+  const lastEndpoint = indices.at(-1)!;
   if (maxCount === 2) {
     return [firstEndpoint, lastEndpoint];
   }
