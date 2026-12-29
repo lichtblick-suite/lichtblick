@@ -973,4 +973,52 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
       { path: "/motor.values[1]", value: 3 },
     ]);
   });
+
+  it("should clear constantName when a legacy modifier changes an enum value", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        {
+          definitions: [
+            { name: "ON", type: "int32", isConstant: true, value: 1 },
+            { name: "state", type: "int32", isComplex: false },
+          ],
+        },
+      ],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.state.@negative", "/motor.state.@abs"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const msg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { state: 1 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("/motor.state.@negative", msg)).toEqual([
+      { path: "/motor.state", value: -1, constantName: undefined },
+    ]);
+    expect(result.current("/motor.state.@abs", msg)).toEqual([
+      { path: "/motor.state", value: 1, constantName: "ON" },
+    ]);
+  });
 });

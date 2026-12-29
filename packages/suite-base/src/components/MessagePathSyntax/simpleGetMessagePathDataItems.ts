@@ -73,8 +73,14 @@ export function simpleGetMessagePathDataItems(
           throw new Error("Variables in slices are not supported");
         }
         const { start, end } = pathPart;
-        for (let i = start; i < value.length && i <= end; i++) {
-          traverse(value[i], pathIndex + 1);
+        const len = value.length;
+        const clampedStart = Math.max(start, -len);
+        const clampedEnd = Math.min(end, len - 1);
+        for (let i = clampedStart; i <= clampedEnd; i++) {
+          const idx = i >= 0 ? i : len + i;
+          if (idx >= 0 && idx < len) {
+            traverse(value[idx], pathIndex + 1);
+          }
         }
         return;
       }

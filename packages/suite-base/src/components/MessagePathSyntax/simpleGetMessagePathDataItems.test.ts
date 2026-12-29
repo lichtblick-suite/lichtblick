@@ -148,5 +148,17 @@ describe("simpleGetMessagePathDataItems", () => {
         parseMessagePathExpression("/motor.arr[:].@abs")!,
       ),
     ).toEqual([2, null, 5]);
+    expect(
+      simpleGetMessagePathDataItems(
+        {
+          topic: "/motor",
+          receiveTime: { sec: 0, nsec: 0 },
+          sizeInBytes: 0,
+          schemaName: "datatype",
+          message: { arr: [-2, -3] },
+        },
+        parseMessagePathExpression("/motor.arr[-1].@abs")!,
+      ),
+    ).toEqual([3]);
   });
 });

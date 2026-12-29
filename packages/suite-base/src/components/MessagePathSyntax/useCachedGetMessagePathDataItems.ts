@@ -234,10 +234,14 @@ export function useCachedGetMessagePathDataItems(
           structures,
           enumValues,
         );
-        return items?.map((item) => ({
-          ...item,
-          value: applyLegacyScalarModifier(item.value, legacy.fn),
-        }));
+        return items?.map((item) => {
+          const nextValue = applyLegacyScalarModifier(item.value, legacy.fn);
+          return {
+            ...item,
+            value: nextValue,
+            constantName: nextValue === item.value ? item.constantName : undefined,
+          };
+        });
       }
       if (filledInExpr.topicName != undefined) {
         const topic = topicsByName[filledInExpr.topicName];
