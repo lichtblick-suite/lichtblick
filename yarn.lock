@@ -3659,7 +3659,7 @@ __metadata:
     "@lichtblick/wasm-lz4": "npm:1.0.0"
     "@lichtblick/xmlrpc": "npm:1.0.0"
     "@mcap/core": "npm:2.4.0"
-    "@mui/icons-material": "npm:9.5.0"
+    "@mui/icons-material": "npm:9.6.0"
     "@mui/material": "npm:9.5.0"
     "@mui/system": "npm:9.5.0"
     "@mui/x-data-grid": "npm:9.5.0"
@@ -3917,7 +3917,7 @@ __metadata:
     "@emotion/styled": "npm:11.14.1"
     "@fluentui/react-icons": "npm:2.0.347"
     "@lichtblick/tsconfig": "npm:1.1.2"
-    "@mui/icons-material": "npm:9.5.0"
+    "@mui/icons-material": "npm:9.6.0"
     "@mui/material": "npm:9.5.0"
     "@mui/system": "npm:9.5.0"
     "@mui/x-data-grid": "npm:9.5.0"
@@ -4050,19 +4050,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mui/icons-material@npm:9.5.0":
-  version: 9.5.0
-  resolution: "@mui/icons-material@npm:9.5.0"
+"@mui/icons-material@npm:9.6.0":
+  version: 9.6.0
+  resolution: "@mui/icons-material@npm:9.6.0"
   dependencies:
     "@babel/runtime": "npm:^7.29.7 || ^8.0.5"
   peerDependencies:
-    "@mui/material": ^9.5.0
+    "@mui/material": ^9.6.0
     "@types/react": ^17.0.0 || ^18.0.0 || ^19.0.0
     react: ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/d58a410f5628da5e55b99f995e5f680edb3fffbc42ec4c1fd4fa7cde13821cfaaf4c160c787842502948cf1027325f97dc2e05e97a9a1b9fb72077a933700514
+  checksum: 10/04e364c6f2341afa480b6a12bbb3982c93ff7d4fc85d7b9a82b87f8341b23e6cbbd50f42780df411aa093fa14dea13bd3291bd69e7ff6aefbf89957c9483507c
   languageName: node
   linkType: hard
 
