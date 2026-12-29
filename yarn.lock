@@ -3778,7 +3778,7 @@ __metadata:
     react-transition-group: "npm:4.4.5"
     react-use: "npm:17.6.1"
     react-virtualized-auto-sizer: "npm:1.0.26"
-    react-window: "npm:2.5.6"
+    react-window: "npm:2.5.7"
     readable-stream: "npm:4.8.0"
     recharts: "npm:3.11.0"
     rehype-raw: "npm:7.0.0"
@@ -18620,9 +18620,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-window@npm:*, react-window@npm:2.5.6":
-  version: 2.5.6
-  resolution: "react-window@npm:2.5.6"
+"react-window@npm:*, react-window@npm:2.5.7":
+  version: 2.5.7
+  resolution: "react-window@npm:2.5.7"
   peerDependencies:
     "@types/react": ^18.2.6 || ^19.0.0
     react: ^18.0.0 || ^19.0.0
@@ -18630,7 +18630,7 @@ __metadata:
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/c9bc094423d117e703072e19d4413dced31c411f4768a72ffbf743ad53c2859e5c37c2cf9269fb23fdbbac1fa770ff32798ebd4e0ae453874dcc9b4c6b51de23
+  checksum: 10/3d798c5af7cae96edccf990573de8a55dd2d37385057ed57d63a83e5c6e7d6fdc7deb786bd034a577f1291503d4bf926ccd49dcd4907aab8fca881ae1589a577
   languageName: node
   linkType: hard
 
