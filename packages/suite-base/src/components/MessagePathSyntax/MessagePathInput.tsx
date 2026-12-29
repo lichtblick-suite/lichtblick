@@ -687,12 +687,11 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     return trimmed.length > 0 && Number.isFinite(Number(trimmed));
   }, [path, supportsMathModifiers]);
 
-  const hasError = isNumericReferenceLine
-    ? false
-    : isCompoundInput
-      ? !isValidCompound
-      : usesUnsupportedTimeSeriesModifier ||
-        (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const hasPathError = isCompoundInput
+    ? !isValidCompound
+    : usesUnsupportedTimeSeriesModifier ||
+      (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const hasError = !isNumericReferenceLine && hasPathError;
 
   return (
     <Autocomplete
