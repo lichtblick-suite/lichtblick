@@ -20,12 +20,12 @@ export class LiveEmitTimer {
     this.#livePause = livePause;
   }
 
-  /** Replaces any pending emit while the player is connected and not paused. */
+  /** Replaces any pending emit, scheduling a new one only while connected and not paused. */
   public schedule(presence: PlayerPresence): void {
+    this.cancel();
     if (presence !== PlayerPresence.PRESENT || this.#livePause.isPaused()) {
       return;
     }
-    this.cancel();
     this.#timeout = setTimeout(this.#emit, LIVE_EMIT_INTERVAL_MS);
   }
 

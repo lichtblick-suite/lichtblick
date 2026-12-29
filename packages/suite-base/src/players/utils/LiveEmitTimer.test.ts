@@ -84,6 +84,31 @@ describe("LiveEmitTimer", () => {
     expect(emit).toHaveBeenCalledTimes(1);
   });
 
+  it("should drop the pending emit when scheduling again after pausing", () => {
+    // Given
+    timer.schedule(PlayerPresence.PRESENT);
+    livePause.pause();
+
+    // When
+    timer.schedule(PlayerPresence.PRESENT);
+    jest.advanceTimersByTime(LIVE_EMIT_INTERVAL_MS);
+
+    // Then
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("should drop the pending emit when scheduling again after disconnecting", () => {
+    // Given
+    timer.schedule(PlayerPresence.PRESENT);
+
+    // When
+    timer.schedule(PlayerPresence.RECONNECTING);
+    jest.advanceTimersByTime(LIVE_EMIT_INTERVAL_MS);
+
+    // Then
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it("should not emit after cancelling", () => {
     // Given
     timer.schedule(PlayerPresence.PRESENT);
