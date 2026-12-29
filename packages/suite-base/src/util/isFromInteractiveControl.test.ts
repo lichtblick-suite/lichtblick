@@ -19,6 +19,10 @@ describe("isFromInteractiveControl", () => {
   it.each([
     { markup: "<button><span id='target'></span></button>", description: "inside a button" },
     { markup: "<div role='menuitem' id='target'></div>", description: "on a menu item" },
+    {
+      markup: "<div role='combobox' id='target'></div>",
+      description: "on a combobox, such as a MUI Select",
+    },
   ])("should return true for a key event $description", ({ markup }) => {
     // Given
     document.body.innerHTML = markup;

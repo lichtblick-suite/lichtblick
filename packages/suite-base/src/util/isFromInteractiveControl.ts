@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 const INTERACTIVE_CONTROL_SELECTOR =
-  "button, a[href], select, summary, [role='button'], [role='checkbox'], [role='switch'], [role='radio'], [role='menuitem'], [role='option'], [role='tab'], [role='slider']";
+  "button, a[href], select, summary, [role='button'], [role='checkbox'], [role='switch'], [role='radio'], [role='menuitem'], [role='option'], [role='tab'], [role='slider'], [role='combobox']";
 
 /**
  * Returns whether a keyboard event targets a focused control that the key activates itself, such
