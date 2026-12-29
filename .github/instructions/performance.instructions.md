@@ -1,10 +1,14 @@
 ---
-applyTo: "**/*.ts,**/*.tsx"
+applyTo: "packages/suite-base/src/players/**,packages/suite-base/src/components/MessagePipeline/**,packages/suite-base/src/components/PanelExtensionAdapter/**,packages/suite-base/src/panels/ThreeDeeRender/**,packages/suite-base/src/panels/Plot/**,packages/suite-base/src/panels/Image/**,packages/suite-base/src/panels/StateTransitions/**,packages/den/worker/**,**/*.worker.ts"
 ---
 
 # Performance Guidelines
 
-These rules apply to ALL TypeScript and TSX code in the Lichtblick monorepo. Violations cause measurable frame drops, memory pressure, or delayed startup.
+These rules apply to the hot paths of the Lichtblick monorepo: players and data sources, the
+MessagePipeline, the panel adapter, render-heavy panels and Web Workers (the same paths CodeRabbit
+reviews for performance). Violations there cause measurable frame drops, memory pressure, or
+delayed startup. They do not apply to test files, and in cold code prefer readability: measure
+before you optimize.
 
 ## Allocation Rules
 

@@ -452,58 +452,32 @@ The following checks run automatically on every PR:
 
 ## AI-Assisted Development
 
-The project uses **GitHub Copilot agent mode** (VS Code 1.99+) with project-specific agents and skills to accelerate development workflows. AI agents are configured via Markdown files in `.github/` and operate within clearly defined conventions.
+The project is set up for **GitHub Copilot** (VS Code, Copilot CLI and the cloud agent); the same
+files work with other tools that read `AGENTS.md` and Agent Skills. Everything is plain Markdown in
+the repo:
 
-### Available Agents
+| What | Where | Loaded |
+| --- | --- | --- |
+| Project guidance, commands, subsystem → skill map | `AGENTS.md` | Always |
+| Short core rules for Copilot surfaces that only read this file | `.github/copilot-instructions.md` | Always |
+| Hot-path performance rules | `.github/instructions/performance.instructions.md` | When editing players, pipeline, render-heavy panels or workers |
+| Domain knowledge (player, pipeline, panels, platform, testing, benchmarks) | `.github/skills/<name>/SKILL.md` | Automatically, when a task matches the skill description |
+| Workflows (`/lb-bug-fix`, `/lb-feature-develop`, `/lb-review-pr`, `/lb-open-pr`, `/lb-release`, …) | `.github/skills/lb-*/SKILL.md` | On demand, as slash commands |
+| Role agents (`@lb-reviewer`, `@lb-benchmark-analyst`, `@lb-e2e-test`) | `.github/agents/` | When selected |
+| Read-only guard for analysis agents | `.github/hooks/read-only-guard.cjs` | As an agent-scoped `preToolUse` hook |
+| MCP servers (`github`, `playwright`) | `.mcp.json` | By MCP-aware tools |
 
-| Agent                 | Invocation     | Purpose                                                                                                              |
-| --------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `Lichtblick E2E Test` | `@lb-e2e-test` | Creates Playwright E2E tests for desktop (Electron) and web, using the Playwright MCP browser for web UI exploration |
+Use the default agent for implementation work; it loads the right skills for the code it touches.
+The SDD workflow skills follow Specify → Setup → Plan → Tasks → Implement with a human checkpoint
+before editing, and `/lb-open-pr` detects fork vs direct clone to set the PR `head` correctly.
 
-For the full agent catalog see [docs/ai-agents/README.md](docs/ai-agents/README.md).
+When you change code that a skill describes, update the skill in the same PR and run
+`yarn lint:ai-docs`. See
+[docs/ai-agents/README.md](docs/ai-agents/README.md) for the full catalog and how to add skills or
+agents.
 
-### SDD Workflow Prompts
-
-Reusable prompts in `.github/prompts/` implement a Specify → Setup → Plan → Tasks → Implement cycle:
-
-| Prompt                         | Purpose                                                   |
-| ------------------------------ | --------------------------------------------------------- |
-| `lb-feature-develop.prompt.md` | Feature development end-to-end                            |
-| `lb-bug-fix.prompt.md`         | Root-cause-driven bug fixes                               |
-| `lb-upstream-sync.prompt.md`   | Upstream merge with risk analysis                         |
-| `lb-feature-adopt.prompt.md`   | Adopt a specific upstream feature                         |
-| `lb-open-pr.prompt.md`         | Create a well-structured PR via `github` MCP (fork-aware) |
-| `lb-review-pr.prompt.md`       | Structured review integrating CodeRabbit                  |
-
-> **Fork-aware PR creation:** The `open-pr` and SDD prompts auto-detect whether the contributor is working from a fork or a direct clone. The correct `head` parameter (`owner:branch` for forks, `branch` for direct) is set automatically when calling `github/create_pull_request`.
-
-### MCP Servers
-
-Configured in `.mcp.json` at the repo root. Placing the config at the root makes it recognized by any MCP-compatible tool — VS Code Copilot, Claude Code, Cursor, and others. Two servers are available:
-
-| Server       | Purpose                                                                            |
-| ------------ | ---------------------------------------------------------------------------------- |
-| `github`     | Read/create GitHub Issues and PRs. Authenticated automatically via GitHub Copilot. |
-| `playwright` | Drive Chrome for web app exploration and E2E test scaffold generation.             |
-
-### Skills
-
-Skills are reusable domain knowledge files loaded by agents before performing tasks:
-
-| Skill                | Location                                     | Scope                                                                                     |
-| -------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `test-conventions`   | `.github/skills/test-conventions/SKILL.md`   | GWT pattern, quality rules, and test-writing workflow for all test types                  |
-| `e2e-playwright-mcp` | `.github/skills/e2e-playwright-mcp/SKILL.md` | E2E-specific: fixture reference, selector strategy, MCP usage, and source instrumentation |
-
-### Global Context
-
-`.github/copilot-instructions.md` is auto-loaded at the start of every Copilot Chat session. It defines project-wide rules for code style, testing, available agents, and MCP servers.
-
-### Playwright MCP Server
-
-The Playwright MCP server (configured in `.mcp.json`) enables AI agents to explore the running web app via accessibility snapshots, discover stable selectors, and generate test scaffolds interactively.
-
-> **Note**: The MCP server drives Chrome (web) only — it cannot automate the Electron desktop app. See `e2e/README.md` for detailed workflow documentation.
+> The Playwright MCP server drives Chrome (web) only; it cannot automate the Electron app. See
+> `e2e/README.md` for the E2E workflow.
 
 ---
 
