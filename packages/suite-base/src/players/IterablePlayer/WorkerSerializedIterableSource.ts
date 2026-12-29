@@ -197,6 +197,10 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     }
   }
 
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    return await this.#sourceWorkerRemote?.readAttachment(index);
+  }
+
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<Uint8Array>[]> {

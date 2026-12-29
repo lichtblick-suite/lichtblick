@@ -13,6 +13,109 @@ import { BlobReadable } from "@lichtblick/suite-base/players/IterablePlayer/Mcap
 import { McapIndexedIterableSource } from "@lichtblick/suite-base/players/IterablePlayer/Mcap/McapIndexedIterableSource";
 
 describe("McapIndexedIterableSource", () => {
+  it("lists attachments and reads the selected record even when names and times match", async () => {
+    const buffer = new TempBuffer();
+    const writer = new McapWriter({ writable: buffer });
+    await writer.start({ library: "", profile: "" });
+    for (const value of [11, 22]) {
+      await writer.addAttachment({
+        name: "sample.bin",
+        mediaType: "application/octet-stream",
+        createTime: 1n,
+        logTime: 2n,
+        data: Uint8Array.of(value),
+      });
+    }
+    await writer.end();
+
+    const readable = new BlobReadable(new Blob([buffer.get()]) as unknown as globalThis.Blob);
+    const reader = await McapIndexedReader.Initialize({ readable });
+    const source = new McapIndexedIterableSource(reader, readable);
+    const reads = jest.spyOn(readable, "read");
+    const { attachments } = await source.initialize();
+    expect(attachments).toHaveLength(2);
+    expect(attachments?.[1]).toMatchObject({ name: "sample.bin", size: 1 });
+    expect(reads).not.toHaveBeenCalled();
+    const blob = await source.readAttachment(1);
+    expect(new Uint8Array(await blob!.arrayBuffer())).toEqual(Uint8Array.of(22));
+    expect(await source.readAttachment(2)).toBeUndefined();
+  });
+
+  it.each([
+    true,
+    false,
+  ])("finds records when their optional summary indexes are omitted (statistics=%s)", async (useStatistics) => {
+    const buffer = new TempBuffer();
+    const writer = new McapWriter({
+      writable: buffer,
+      useAttachmentIndex: false,
+      useMetadataIndex: false,
+      useStatistics,
+    });
+    await writer.start({ library: "", profile: "" });
+    const channelId = await writer.registerChannel({
+      topic: "/sample",
+      schemaId: 0,
+      messageEncoding: "json",
+      metadata: new Map(),
+    });
+    await writer.addMessage({
+      channelId,
+      logTime: 1n,
+      publishTime: 1n,
+      sequence: 0,
+      data: new TextEncoder().encode("{}"),
+    });
+    await writer.addMetadata({
+      name: "record",
+      metadata: new Map([["key", "value"]]),
+    });
+    await writer.addAttachment({
+      name: "empty.bin",
+      mediaType: "",
+      createTime: 1n,
+      logTime: 1n,
+      data: new Uint8Array(),
+    });
+    await writer.end();
+    const readable = new BlobReadable(new Blob([buffer.get()]) as unknown as globalThis.Blob);
+    const reader = await McapIndexedReader.Initialize({ readable });
+    const source = new McapIndexedIterableSource(reader, readable);
+    const init = await source.initialize();
+    expect(init.metadata).toEqual([{ name: "record", metadata: { key: "value" } }]);
+    expect(init.attachments).toMatchObject([{ name: "empty.bin", size: 0 }]);
+    expect((await source.readAttachment(0))?.size).toBe(0);
+  });
+
+  it("bounds concurrent metadata reads and returns records in file order", async () => {
+    const buffer = new TempBuffer();
+    const writer = new McapWriter({ writable: buffer });
+    await writer.start({ library: "", profile: "" });
+    const names = ["third", "first", "second", "last"];
+    for (const name of names) {
+      await writer.addMetadata({ name, metadata: new Map() });
+    }
+    await writer.end();
+    const readable = new BlobReadable(new Blob([buffer.get()]) as unknown as globalThis.Blob);
+    const reader = await McapIndexedReader.Initialize({ readable });
+    const read = readable.read.bind(readable);
+    let inFlight = 0;
+    let peak = 0;
+    jest.spyOn(readable, "read").mockImplementation(async (offset, length) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      try {
+        return await read(offset, length);
+      } finally {
+        inFlight--;
+      }
+    });
+    const source = new McapIndexedIterableSource(reader, readable);
+    const { metadata } = await source.initialize();
+    expect(peak).toBe(2);
+    expect(metadata?.map((record) => record.name)).toEqual(names);
+  });
+
   it("returns the correct metadata", async () => {
     const tempBuffer = new TempBuffer();
 
@@ -46,7 +149,7 @@ describe("McapIndexedIterableSource", () => {
     const decompressHandlers = await loadDecompressHandlers();
     const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
 
-    const source = new McapIndexedIterableSource(reader);
+    const source = new McapIndexedIterableSource(reader, readable);
 
     const { metadata } = await source.initialize();
 
@@ -88,7 +191,7 @@ describe("McapIndexedIterableSource", () => {
     const decompressHandlers = await loadDecompressHandlers();
     const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
 
-    const source = new McapIndexedIterableSource(reader);
+    const source = new McapIndexedIterableSource(reader, readable);
 
     const { metadata } = await source.initialize();
 
@@ -137,7 +240,7 @@ describe("McapIndexedIterableSource", () => {
     const decompressHandlers = await loadDecompressHandlers();
     const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
 
-    const source = new McapIndexedIterableSource(reader);
+    const source = new McapIndexedIterableSource(reader, readable);
 
     const { topicStats, start, end } = await source.initialize();
 
@@ -182,7 +285,7 @@ describe("McapIndexedIterableSource", () => {
       const readable = new BlobReadable(new Blob([tempBuffer.get()]) as unknown as globalThis.Blob);
       const decompressHandlers = await loadDecompressHandlers();
       const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
-      const source = new McapIndexedIterableSource(reader);
+      const source = new McapIndexedIterableSource(reader, readable);
 
       // When calling getEnd before initialize
       // Then it should return undefined
@@ -224,7 +327,7 @@ describe("McapIndexedIterableSource", () => {
       const readable = new BlobReadable(new Blob([tempBuffer.get()]) as unknown as globalThis.Blob);
       const decompressHandlers = await loadDecompressHandlers();
       const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
-      const source = new McapIndexedIterableSource(reader);
+      const source = new McapIndexedIterableSource(reader, readable);
 
       // When initializing and calling getEnd
       await source.initialize();
@@ -264,7 +367,7 @@ describe("McapIndexedIterableSource", () => {
       const readable = new BlobReadable(new Blob([tempBuffer.get()]) as unknown as globalThis.Blob);
       const decompressHandlers = await loadDecompressHandlers();
       const reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
-      const source = new McapIndexedIterableSource(reader);
+      const source = new McapIndexedIterableSource(reader, readable);
       await source.initialize();
       return source;
     }

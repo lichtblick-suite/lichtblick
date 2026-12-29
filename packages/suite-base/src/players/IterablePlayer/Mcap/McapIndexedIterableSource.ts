@@ -6,6 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { McapIndexedReader, McapTypes } from "@mcap/core";
+import { Semaphore } from "async-mutex";
 
 import Logger from "@lichtblick/log";
 import { ParsedChannel, parseChannel } from "@lichtblick/mcap-support";
@@ -22,10 +23,14 @@ import {
 import { PlayerAlert, TopicStats } from "@lichtblick/suite-base/players/types";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 
+import { getFileRecordIndexes, readFileRecord } from "./fileRecords";
+
 const log = Logger.getLogger(__filename);
 
 export class McapIndexedIterableSource implements ISerializedIterableSource {
   #reader: McapIndexedReader;
+  #readable: McapTypes.IReadable;
+  #attachmentIndexes: readonly McapTypes.AttachmentIndex[] = [];
   #channelInfoById = new Map<
     number,
     {
@@ -39,7 +44,8 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
 
   public readonly sourceType = "serialized";
 
-  public constructor(reader: McapIndexedReader) {
+  public constructor(reader: McapIndexedReader, readable: McapTypes.IReadable) {
+    this.#readable = readable;
     this.#reader = reader;
   }
 
@@ -59,7 +65,6 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
     const topicsByName = new Map<string, TopicWithDecodingInfo>();
     const datatypes: RosDatatypes = new Map();
     const alerts: PlayerAlert[] = [];
-    const metadata: Metadata[] = [];
 
     const publishersByTopic = new Map<string, Set<string>>();
 
@@ -127,15 +132,22 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
     this.#start = fromNanoSec(startTime ?? 0n);
     this.#end = fromNanoSec(endTime ?? startTime ?? 0n);
 
-    const metadataGenerator = this.#reader.readMetadata();
-    let metadataIterator = await metadataGenerator.next();
-    while (metadataIterator.done !== true) {
-      metadata.push({
-        name: metadataIterator.value.name,
-        metadata: Object.fromEntries(metadataIterator.value.metadata),
-      });
-      metadataIterator = await metadataGenerator.next();
-    }
+    const indexes = await getFileRecordIndexes(this.#reader, this.#readable);
+    this.#attachmentIndexes = indexes.attachments;
+    // Bound concurrent range reads when a remote recording contains many metadata records.
+    const reads = new Semaphore(2);
+    const metadata: Metadata[] = await Promise.all(
+      indexes.metadata.map(
+        async (entry) =>
+          await reads.runExclusive(async () => {
+            const record = await readFileRecord(this.#readable, entry);
+            if (record?.type !== "Metadata") {
+              throw new Error(`Invalid metadata record at offset ${entry.offset}`);
+            }
+            return { name: record.name, metadata: Object.fromEntries(record.metadata) };
+          }),
+      ),
+    );
 
     return {
       start: this.#start,
@@ -145,9 +157,30 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
       profile: this.#reader.header.profile,
       alerts,
       metadata,
+      attachments: this.#attachmentIndexes.map((entry) => ({
+        name: entry.name,
+        mediaType: entry.mediaType,
+        size: Number(entry.dataSize),
+        logTime: fromNanoSec(entry.logTime),
+        createTime: fromNanoSec(entry.createTime),
+      })),
       publishersByTopic,
       topicStats,
     };
+  }
+
+  public async readAttachment(index: number): Promise<Blob | undefined> {
+    const entry = this.#attachmentIndexes[index];
+    if (!entry) {
+      return undefined;
+    }
+    const record = await readFileRecord(this.#readable, entry);
+    if (record?.type !== "Attachment") {
+      throw new Error(`Invalid attachment record at offset ${entry.offset}`);
+    }
+    return new Blob([record.data as Uint8Array<ArrayBuffer>], {
+      type: record.mediaType,
+    });
   }
 
   public async *messageIterator(
