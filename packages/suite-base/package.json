@@ -179,7 +179,7 @@
     "recharts": "3.11.0",
     "rehype-raw": "7.0.0",
     "reselect": "5.1.1",
-    "sanitize-html": "2.18.2",
+    "sanitize-html": "2.19.0",
     "seedrandom": "3.0.5",
     "shallowequal": "1.1.0",
     "storybook": "10.6.10",
