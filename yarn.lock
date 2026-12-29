@@ -3740,7 +3740,7 @@ __metadata:
     immer: "npm:11.2.10"
     intervals-fn: "npm:3.0.3"
     jest-canvas-mock: "npm:2.5.8"
-    jszip: "npm:3.10.1"
+    jszip: "npm:3.10.2"
     leaflet: "npm:1.9.4"
     leaflet-ellipse: "npm:0.9.1"
     lodash-es: "npm:4.18.1"
@@ -3844,7 +3844,7 @@ __metadata:
     eventemitter3: "npm:5.0.4"
     fork-ts-checker-webpack-plugin: "npm:9.0.2"
     html-webpack-plugin: "npm:5.6.8"
-    jszip: "npm:3.10.1"
+    jszip: "npm:3.10.2"
     mock-fs: "npm:5.5.0"
     path-browserify: "npm:1.0.1"
     plist: "npm:5.2.2"
@@ -15176,15 +15176,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jszip@npm:3.10.1, jszip@npm:^3.1.0":
-  version: 3.10.1
-  resolution: "jszip@npm:3.10.1"
+"jszip@npm:3.10.2, jszip@npm:^3.1.0":
+  version: 3.10.2
+  resolution: "jszip@npm:3.10.2"
   dependencies:
     lie: "npm:~3.3.0"
     pako: "npm:~1.0.2"
     readable-stream: "npm:~2.3.6"
     setimmediate: "npm:^1.0.5"
-  checksum: 10/bfbfbb9b0a27121330ac46ab9cdb3b4812433faa9ba4a54742c87ca441e31a6194ff70ae12acefa5fe25406c432290e68003900541d948a169b23d30c34dd984
+  checksum: 10/86666f57397df56a29968e5cbf25a6b50a4812ab7258e1165ae907e6d3b442e84290cd5eefa9cdd4298653009ebe4599dae17f3de30050e4bf4a5e54462fdfd6
   languageName: node
   linkType: hard
 
