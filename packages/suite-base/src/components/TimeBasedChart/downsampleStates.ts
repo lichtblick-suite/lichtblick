@@ -56,6 +56,8 @@ type Interval = {
   labels: Immutable<Label[]>;
   // The index of the point that started the interval
   index: number;
+  // The last unlabelled repeat of the state in this interval, which ends its band
+  lastRepeat?: StatePoint;
 };
 
 /**
@@ -131,10 +133,15 @@ export function downsampleStates(
     });
 
     if (!haveMultiple) {
+      // Keep where the state was last seen so its band reaches up to a following gap or end.
+      if (interval.lastRepeat) {
+        indices.push(interval.lastRepeat);
+      }
       return;
     }
 
     indices.push({
+      // Don't let the synthetic end run past a gap that starts within the same pixel.
       x: gapX != undefined ? Math.min(endX, gapX) : endX,
       index: last.index,
     });
@@ -163,11 +170,17 @@ export function downsampleStates(
       continue;
     }
 
-    // Gap markers and synthetic endpoints are represented without labels.
-    // They must also break the current interval so that the first point of the
-    // next segment is not merged away when it has the same state value.
+    // Unlabelled points repeat the previous state (shown points, segment ends) or mark a gap
+    // (y = NaN). A repeat inside the open interval is folded into it. Anything else closes
+    // the interval first so output stays in x order and a same-state segment after a gap isn't
+    // merged into the one before.
     if (label == undefined) {
-      finishInterval(x);
+      const isGap = Number.isNaN(datum.y);
+      if (!isGap && interval?.xPixel === Math.trunc(x * pixelPerXValue)) {
+        interval.lastRepeat = { x, index };
+        continue;
+      }
+      finishInterval(isGap ? x : undefined);
       interval = undefined;
       indices.push({
         x,

@@ -97,9 +97,8 @@ describe("downsampleStates", () => {
     ]);
   });
 
-  it("preserves the first segment after a gap when pre/post states are equal", () => {
-    // in:  --A gap A-- (all within one interval around x=50)
-    // out: --A gap A-- (post-gap A must not be merged away)
+  it("keeps the segment after a gap when the state is the same on both sides", () => {
+    // in:  A gap A-- (gap within one interval)
     const gapData: Datum[] = [
       { x: 50, y: 0, label: A },
       { x: 50.1, y: Number.NaN },
@@ -107,9 +106,7 @@ describe("downsampleStates", () => {
       { x: 100, y: 0, label: A },
     ];
 
-    const result = downsampleStates(iterateObjects(gapData), bounds, numPoints);
-
-    expect(result).toEqual([
+    expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
       { x: 50, index: 0 },
       { x: 50.1, index: 1 },
       { x: 50.2, index: 2 },
@@ -117,21 +114,44 @@ describe("downsampleStates", () => {
     ]);
   });
 
-  it("clamps synthetic endpoint when a multi-state interval is followed by a gap in the same pixel", () => {
-    // in:  A-B-gap (all within one pixel interval around x=50)
-    // out: first point + synthetic endpoint clamped to gap + gap point
+  it("ends a multi-state interval at a gap in the same pixel", () => {
     const gapData: Datum[] = [
       { x: 50, y: 0, label: A },
       { x: 50.02, y: 0, label: B },
       { x: 50.04, y: Number.NaN },
     ];
 
-    const result = downsampleStates(iterateObjects(gapData), bounds, numPoints);
-
-    expect(result).toEqual([
+    expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
       { x: 50, index: undefined, states: [A, B] },
       { x: 50.04, index: 1 },
       { x: 50.04, index: 2 },
+    ]);
+  });
+
+  it("keeps the multi-state summary when a repeated state point is in the interval", () => {
+    // A, repeated A (no label, e.g. with "show points"), B within one interval
+    const data: Datum[] = [
+      { x: 50, y: 0, label: A },
+      { x: 50.01, y: 0 },
+      { x: 50.02, y: 0, label: B },
+      { x: 100, y: 0, label: B },
+    ];
+
+    const result = downsampleStates(iterateObjects(data), bounds, numPoints);
+    expect(result[0]).toEqual({ x: 50, index: undefined, states: [A, B] });
+  });
+
+  it("keeps the last repeat of a state before a gap in the same interval", () => {
+    const data: Datum[] = [
+      { x: 50, y: 0, label: A },
+      { x: 50.01, y: 0 },
+      { x: 50.02, y: Number.NaN },
+    ];
+
+    expect(downsampleStates(iterateObjects(data), bounds, numPoints)).toEqual([
+      { x: 50, index: 0 },
+      { x: 50.01, index: 1 },
+      { x: 50.02, index: 2 },
     ]);
   });
 });
