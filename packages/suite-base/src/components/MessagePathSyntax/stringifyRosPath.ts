@@ -32,23 +32,26 @@ export function stringifyMessagePath(path: Immutable<MessagePath>): string {
   );
 }
 
+function stringifyNumericLiteral(value: number | bigint): string {
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (Object.is(value, -0)) {
+    return "-0.0";
+  }
+  if (!Number.isFinite(value)) {
+    return value > 0 ? "1e309" : "-1e309";
+  }
+  const str = String(value);
+  return !str.includes(".") && !str.includes("e") && !str.includes("E") ? `${str}.0` : str;
+}
+
 function stringifyExpressionNode(node: Immutable<ExpressionNode>): string {
   switch (node.type) {
     case "path":
       return stringifyMessagePath(node.path);
-    case "literal": {
-      if (typeof node.value === "bigint") {
-        return node.value.toString();
-      }
-      if (Object.is(node.value, -0)) {
-        return "-0.0";
-      }
-      if (!Number.isFinite(node.value)) {
-        return node.value > 0 ? "1e309" : "-1e309";
-      }
-      const str = String(node.value);
-      return !str.includes(".") && !str.includes("e") && !str.includes("E") ? `${str}.0` : str;
-    }
+    case "literal":
+      return stringifyNumericLiteral(node.value);
     case "unary":
       return `(${node.operator}${stringifyExpressionNode(node.operand)})`;
     case "binary":

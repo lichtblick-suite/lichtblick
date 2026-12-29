@@ -37,7 +37,7 @@ export default function useMessagesByPath(
   const memoizedPaths: string[] = useShallowMemo(paths);
   const { topics: providerTopics } = PanelAPI.useDataSourceInfo();
   const needsLegacyLookup = useMemo(
-    () => memoizedPaths.some(hasLegacyTopicCandidate),
+    () => memoizedPaths.some((path) => hasLegacyTopicCandidate(path)),
     [memoizedPaths],
   );
   const knownTopics = useMemo(
