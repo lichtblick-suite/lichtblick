@@ -303,7 +303,8 @@ export default class VelodynePlayer implements Player {
   }
 
   public pausePlayback(): void {
-    if (this.#livePause.pause()) {
+    // Freeze the time now rather than at the paused emit, which waits while the listener is busy.
+    if (this.#livePause.pause(fromMillis(Date.now()))) {
       // Drop the partial scan so a scan never spans the pause.
       this.#packets = [];
       this.#emitState();

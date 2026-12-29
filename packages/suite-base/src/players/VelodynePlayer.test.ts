@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { Sockets, UdpRemoteInfo } from "@lichtblick/electron-socket/renderer";
+import { fromMillis } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import VelodynePlayer from "@lichtblick/suite-base/players/VelodynePlayer";
 import { PlayerPresence, PlayerState } from "@lichtblick/suite-base/players/types";
@@ -196,6 +197,33 @@ describe("VelodynePlayer", () => {
 
       // Then
       expect(states).toHaveLength(pausedStateCount);
+    });
+
+    it("should freeze the time when pausing while the listener is busy", async () => {
+      // Given
+      const pauseTimeMs = Date.now();
+      const now = jest.spyOn(Date, "now").mockReturnValue(pauseTimeMs);
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, like a listener still rendering the previous frame.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      await flushEmits();
+      player.pausePlayback();
+      now.mockReturnValue(pauseTimeMs + 1000);
+
+      // When
+      releaseListener?.();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(pauseTimeMs),
+      });
     });
   });
 

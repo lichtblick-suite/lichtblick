@@ -15,7 +15,7 @@
 //   You may not use this file except in compliance with the License.
 
 import { signal } from "@lichtblick/den/async";
-import { Time } from "@lichtblick/rostime";
+import { fromMillis, Time } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import RosbridgePlayer from "@lichtblick/suite-base/players/RosbridgePlayer";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
@@ -367,6 +367,34 @@ describe("RosbridgePlayer", () => {
 
       // Then
       expect(states.at(-1)?.activeData?.currentTime).toEqual(clock);
+    });
+
+    it("should freeze the time when pausing while the listener is busy", async () => {
+      // Given
+      const states = await listenUntilActive();
+      const pauseTimeMs = Date.now();
+      const now = jest.spyOn(Date, "now").mockReturnValue(pauseTimeMs);
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, like a listener still rendering the previous frame.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      await flushEmits();
+      player.pausePlayback();
+      now.mockReturnValue(pauseTimeMs + 1000);
+
+      // When
+      releaseListener?.();
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(pauseTimeMs),
+      });
     });
   });
 });

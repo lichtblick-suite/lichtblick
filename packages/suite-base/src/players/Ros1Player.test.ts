@@ -4,7 +4,7 @@
 import { signal } from "@lichtblick/den/async";
 import { Sockets } from "@lichtblick/electron-socket/renderer";
 import { RosNode } from "@lichtblick/ros1";
-import { Time } from "@lichtblick/rostime";
+import { fromMillis, Time } from "@lichtblick/rostime";
 import NoopMetricsCollector from "@lichtblick/suite-base/players/NoopMetricsCollector";
 import Ros1Player from "@lichtblick/suite-base/players/Ros1Player";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
@@ -174,6 +174,32 @@ describe("Ros1Player", () => {
 
       // Then
       expect(states.at(-1)?.activeData?.currentTime).toEqual(clock);
+    });
+
+    it("should freeze the time when pausing while the listener is busy", async () => {
+      // Given
+      const pauseTimeMs = Date.now();
+      let releaseListener: (() => void) | undefined;
+      // Holds each emit until released, like a listener still rendering the previous frame.
+      player.setListener(async (state) => {
+        states.push(state);
+        await new Promise<void>((resolve) => {
+          releaseListener = resolve;
+        });
+      });
+      await jest.advanceTimersByTimeAsync(0);
+      player.pausePlayback();
+      jest.setSystemTime(pauseTimeMs + 1000);
+
+      // When
+      releaseListener?.();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        currentTime: fromMillis(pauseTimeMs),
+      });
     });
   });
 

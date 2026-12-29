@@ -368,7 +368,8 @@ export default class Ros1Player implements Player {
   }
 
   public pausePlayback(): void {
-    if (this.#livePause.pause()) {
+    // Freeze the time now rather than at the paused emit, which waits while the listener is busy.
+    if (this.#livePause.pause(this.#getCurrentTime())) {
       this.#emitState();
     }
   }
