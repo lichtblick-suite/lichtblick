@@ -9,6 +9,9 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-latest
@@ -18,7 +21,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -33,7 +36,13 @@ jobs:
 
       - name: Read version from package.json
         id: package_version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version in package.json: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_ENV"
 
       - name: Build prod files
         run: yarn run desktop:build:prod
