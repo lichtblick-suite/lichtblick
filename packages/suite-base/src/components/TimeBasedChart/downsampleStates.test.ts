@@ -17,19 +17,19 @@ const createData = (refs: [x: number, label: string][]): Datum[] =>
     label,
   }));
 
-class StateDatumBuilder {
-  public static state(x: number, label: string): Datum {
+const stateDatumBuilder = {
+  state(x: number, label: string): Datum {
     return { x, y: 0, label };
-  }
+  },
 
-  public static repeat(x: number): Datum {
+  repeat(x: number): Datum {
     return { x, y: 0 };
-  }
+  },
 
-  public static gap(x: number): Datum {
+  gap(x: number): Datum {
     return { x, y: Number.NaN };
-  }
-}
+  },
+};
 
 const A = "a";
 const B = "b";
@@ -114,10 +114,10 @@ describe("downsampleStates", () => {
   it("keeps the segment after a gap when the state is the same on both sides", () => {
     // in:  A gap A-- (gap within one interval)
     const gapData: Datum[] = [
-      StateDatumBuilder.state(50, A),
-      StateDatumBuilder.gap(50.1),
-      StateDatumBuilder.state(50.2, A),
-      StateDatumBuilder.state(100, A),
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.gap(50.1),
+      stateDatumBuilder.state(50.2, A),
+      stateDatumBuilder.state(100, A),
     ];
 
     expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
@@ -130,9 +130,9 @@ describe("downsampleStates", () => {
 
   it("ends a multi-state interval at a gap in the same pixel", () => {
     const gapData: Datum[] = [
-      StateDatumBuilder.state(50, A),
-      StateDatumBuilder.state(50.02, B),
-      StateDatumBuilder.gap(50.04),
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.state(50.02, B),
+      stateDatumBuilder.gap(50.04),
     ];
 
     expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
@@ -145,10 +145,10 @@ describe("downsampleStates", () => {
   it("keeps the multi-state summary when a repeated state point is in the interval", () => {
     // A, repeated A (no label, e.g. with "show points"), B within one interval
     const data: Datum[] = [
-      StateDatumBuilder.state(50, A),
-      StateDatumBuilder.repeat(50.01),
-      StateDatumBuilder.state(50.02, B),
-      StateDatumBuilder.state(100, B),
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.repeat(50.01),
+      stateDatumBuilder.state(50.02, B),
+      stateDatumBuilder.state(100, B),
     ];
 
     const result = downsampleStates(iterateObjects(data), bounds, numPoints);
@@ -157,9 +157,9 @@ describe("downsampleStates", () => {
 
   it("keeps the last repeat of a state before a gap in the same interval", () => {
     const data: Datum[] = [
-      StateDatumBuilder.state(50, A),
-      StateDatumBuilder.repeat(50.01),
-      StateDatumBuilder.gap(50.02),
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.repeat(50.01),
+      stateDatumBuilder.gap(50.02),
     ];
 
     expect(downsampleStates(iterateObjects(data), bounds, numPoints)).toEqual([
