@@ -120,6 +120,7 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
     return new IterablePlayer({
       source,
       name: urls.join(),
+      fileCount: urls.length,
       metricsCollector: args.metricsCollector,
       urlParams: { urls },
       sourceId: this.id,

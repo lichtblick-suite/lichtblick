@@ -113,6 +113,39 @@ describe("LayoutRow rendering", () => {
     expect(screen.getByText("Another Layout")).toBeInTheDocument();
   });
 
+  it("Given a focused layout row, when Space is pressed, then the layout is not selected again", () => {
+    // GIVEN
+    const onSelect = jest.fn();
+    renderComponent({ onSelect });
+    const row = screen.getByTestId("layout-list-item");
+    act(() => {
+      row.focus();
+    });
+
+    // WHEN
+    fireEvent.keyDown(row, { key: " " });
+    fireEvent.keyUp(row, { key: " " });
+
+    // THEN
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("Given a focused layout row, when Enter is pressed, then the layout is selected", () => {
+    // GIVEN
+    const onSelect = jest.fn();
+    renderComponent({ onSelect });
+    const row = screen.getByTestId("layout-list-item");
+    act(() => {
+      row.focus();
+    });
+
+    // WHEN
+    fireEvent.keyDown(row, { key: "Enter" });
+
+    // THEN
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("Given multiSelectedIds includes layout id, when rendered, then the list item is marked as selected", () => {
     // GIVEN / WHEN
     renderComponent({ multiSelectedIds: [layoutId] });

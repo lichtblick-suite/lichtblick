@@ -66,7 +66,7 @@ function DataSourceInfoContent(props: {
     <Stack gap={1.5}>
       {!disableSource && (
         <Stack>
-          <Typography className={classes.overline} display="block" variant="overline">
+          <Typography className={classes.overline} style={{ display: "block" }} variant="overline">
             {t("currentSource")}
           </Typography>
           {playerPresence === PlayerPresence.INITIALIZING ? (

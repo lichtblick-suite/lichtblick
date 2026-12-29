@@ -153,4 +153,6 @@ export type SourceWithTime = {
 export type SequentialIteratorMergeOptions<T extends IteratorResult> = {
   value: T;
   iterator: AsyncIterableIterator<Readonly<IteratorResult>>;
+  // Position of the source in the merged list, used to break ties at the same time.
+  order: number;
 };

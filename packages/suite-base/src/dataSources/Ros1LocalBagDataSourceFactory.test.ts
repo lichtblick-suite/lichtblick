@@ -81,6 +81,7 @@ describe("Ros1LocalBagDataSourceFactory", () => {
       metricsCollector: args.metricsCollector,
       source: expect.any(WorkerSerializedIterableSource),
       name: expectedInitArgs.file?.name,
+      fileCount: 1,
       sourceId: expect.any(String),
       readAheadDuration: { sec: 120, nsec: 0 },
     });

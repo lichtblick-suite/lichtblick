@@ -37,13 +37,17 @@ import {
   InteractionEvent,
   PlotCoordinatorEventTypes,
   Scale,
+  SlidingWindow,
   UpdateAction,
   YScale,
 } from "./types";
 import { isReferenceLinePlotPathType, PlotConfig } from "./utils/config";
 import { pathToSubscribePayload } from "./utils/subscription";
+import { getSlidingWindow, getSlidingWindowBounds } from "./utils/timeWindow";
 
 const replaceUndefinedWithEmptyDataset = (dataset: Dataset | undefined) => dataset ?? { data: [] };
+
+type GlobalBounds = Bounds1D & { userInteraction?: boolean };
 
 /**
  * PlotCoordinator interfaces commands and updates between the dataset builder and the chart
@@ -54,9 +58,9 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private datasetsBuilder: IDatasetsBuilder;
   private shouldSync: boolean = false;
   private configBounds: ConfigBounds = { x: {}, y: {} };
-  private globalBounds?: Immutable<Partial<Bounds1D>>;
+  private globalBounds?: Immutable<GlobalBounds>;
   private datasetRange?: Bounds1D;
-  private followRange?: number;
+  private slidingWindow?: SlidingWindow;
   private interactionBounds?: Bounds;
   private lastSeekTime = NaN;
   /** Normalized series from latest config */
@@ -158,9 +162,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
 
     this.subscribeTopicRanges(this.seriesKeysByTopic);
 
-    if (this.isTimeseriesPlot) {
+    // Live sources move the time and the dataset range together; queueing a render for each would
+    // draw the same sliding window twice, so a single render is queued at the end.
+    let shouldRender =
+      this.isTimeseriesPlot &&
       this.updateCurrentSeconds(toSec(subtractTime(currentTime, startTime)));
-    }
 
     if (lastSeekTime !== this.lastSeekTime) {
       this.currentValuesByConfigIndex = [];
@@ -203,6 +209,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     // axis
     if (!_.isEqual(this.datasetRange, newRange)) {
       this.datasetRange = handlePlayerStateResult.range;
+      shouldRender = true;
+    }
+
+    if (shouldRender) {
       this.queueDispatchRender();
     }
 
@@ -223,13 +233,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     if (!this.isTimeseriesPlot) {
       this.currentSeconds = undefined;
     }
-    this.followRange = config.followingViewWidth;
+    this.slidingWindow = getSlidingWindow(config);
 
-    const newConfigBounds = {
-      x: {
-        max: config.maxXValue,
-        min: config.minXValue,
-      },
+    const newConfigBounds: ConfigBounds = {
+      x: this.slidingWindow ? {} : { max: config.maxXValue, min: config.minXValue },
       y: {
         max: config.maxYValue == undefined ? undefined : +config.maxYValue,
         min: config.minYValue == undefined ? undefined : +config.minYValue,
@@ -342,8 +349,17 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.queueDispatchDownsample();
   }
 
-  public setGlobalBounds(bounds: Immutable<Bounds1D> | undefined): void {
+  public setGlobalBounds(bounds: Immutable<GlobalBounds> | undefined): void {
+    const wasFollowingGlobalBounds = this.getActiveGlobalBounds() != undefined;
     this.globalBounds = bounds;
+    if (bounds != undefined && !this.followsGlobalBounds(bounds)) {
+      if (wasFollowingGlobalBounds) {
+        // Return to the sliding window
+        this.queueDispatchRender();
+      }
+      return;
+    }
+
     this.interactionBounds = undefined;
     if (bounds == undefined) {
       // This happens when "reset view" is clicked in a different panel or otherwise cleared the global bounds
@@ -404,17 +420,34 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     return await this.datasetsBuilder.getCsvData();
   }
 
-  private updateCurrentSeconds(secondsSinceStart: number): void {
+  private updateCurrentSeconds(secondsSinceStart: number): boolean {
     const moved = secondsSinceStart !== this.currentSeconds;
-    // Set the time first: queueDispatchRender may start rendering right away and reads it.
     this.currentSeconds = secondsSinceStart;
-    // In follow mode the x-axis window ends at the current time. A source with a fixed range
-    // (file playback) never changes the dataset range, so nothing else would re-render the axis
-    // and it would stay where the panel was first drawn. A zoomed/panned or synced x-axis does not
-    // follow the time, so there is nothing to re-render then.
-    if (this.followRange != undefined && moved && !this.interactionBounds && !this.globalBounds) {
-      this.queueDispatchRender();
+    // A sliding window is placed at the current time. A source with a fixed range (file playback)
+    // never changes the dataset range, so nothing else would re-render the axis and it would stay
+    // where the panel was first drawn. A zoomed/panned or synced x-axis does not follow the time,
+    // so there is nothing to re-render then.
+    return (
+      this.slidingWindow != undefined &&
+      moved &&
+      !this.interactionBounds &&
+      !this.getActiveGlobalBounds()
+    );
+  }
+
+  /**
+   * A sliding window follows the playback time. Only another panel's zoom/pan takes it over, not
+   * another panel's auto-fit data range (e.g. a live source growing it every frame).
+   */
+  private followsGlobalBounds(bounds: Immutable<GlobalBounds>): boolean {
+    return this.slidingWindow == undefined || bounds.userInteraction === true;
+  }
+
+  private getActiveGlobalBounds(): Immutable<GlobalBounds> | undefined {
+    if (this.globalBounds == undefined || !this.followsGlobalBounds(this.globalBounds)) {
+      return undefined;
     }
+    return this.globalBounds;
   }
 
   private canReset(): boolean {
@@ -422,35 +455,32 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return true;
     }
 
-    if (this.globalBounds) {
+    const globalBounds = this.getActiveGlobalBounds();
+    if (globalBounds) {
       const resetBounds = this.getXResetBounds();
-      return this.globalBounds.min !== resetBounds.min || this.globalBounds.max !== resetBounds.max;
+      return globalBounds.min !== resetBounds.min || globalBounds.max !== resetBounds.max;
     }
 
     return false;
   }
 
   private getXResetBounds(): Partial<Bounds1D> {
-    const currentSecondsIfFollowMode =
-      this.isTimeseriesPlot && this.followRange != undefined && this.currentSeconds != undefined
-        ? this.currentSeconds
-        : undefined;
-    const xMax = currentSecondsIfFollowMode ?? this.configBounds.x.max ?? this.datasetRange?.max;
+    if (this.slidingWindow && this.currentSeconds != undefined) {
+      return getSlidingWindowBounds(this.currentSeconds, this.slidingWindow);
+    }
 
-    const xMinIfFollowMode =
-      this.isTimeseriesPlot && this.followRange != undefined && xMax != undefined
-        ? xMax - this.followRange
-        : undefined;
-    const xMin = xMinIfFollowMode ?? this.configBounds.x.min ?? this.datasetRange?.min;
-
-    return { min: xMin, max: xMax };
+    return {
+      min: this.configBounds.x.min ?? this.datasetRange?.min,
+      max: this.configBounds.x.max ?? this.datasetRange?.max,
+    };
   }
 
   private getXBounds(): Partial<Bounds1D> {
     const resetBounds = this.getXResetBounds();
+    const globalBounds = this.getActiveGlobalBounds();
     return {
-      min: this.interactionBounds?.x.min ?? this.globalBounds?.min ?? resetBounds.min,
-      max: this.interactionBounds?.x.max ?? this.globalBounds?.max ?? resetBounds.max,
+      min: this.interactionBounds?.x.min ?? globalBounds?.min ?? resetBounds.min,
+      max: this.interactionBounds?.x.max ?? globalBounds?.max ?? resetBounds.max,
     };
   }
 

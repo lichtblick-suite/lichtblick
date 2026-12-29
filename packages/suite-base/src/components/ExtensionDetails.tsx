@@ -88,7 +88,7 @@ export function ExtensionDetails({
         >
           Back
         </Button>
-        <Typography variant="h3" fontWeight={500}>
+        <Typography variant="h3" style={{ fontWeight: 500 }}>
           {extension.name}
         </Typography>
       </div>

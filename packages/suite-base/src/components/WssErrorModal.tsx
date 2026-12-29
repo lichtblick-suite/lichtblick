@@ -6,11 +6,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import CloseIcon from "@mui/icons-material/Close";
-import { Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography } from "@mui/material";
+import { Dialog, DialogContent, DialogTitle, IconButton, Typography } from "@mui/material";
 import { useState } from "react";
 import { makeStyles } from "tss-react/mui";
 
 import { Immutable } from "@lichtblick/suite";
+import Stack from "@lichtblick/suite-base/components/Stack";
 import { PlayerAlert } from "@lichtblick/suite-base/players/types";
 
 import WssErrorModalScreenshot from "./WssErrorModal.png";

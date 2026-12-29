@@ -57,7 +57,7 @@ and traces to `${OTLP_ENDPOINT}/v1/logs` and `${OTLP_ENDPOINT}/v1/traces`.
 
 **Dependencies:**
 
-- [Node.js](https://nodejs.org/en/) v16.10+
+- [Node.js](https://nodejs.org/en/) v24+
 
 <hr/>
 
