@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { MessagePath, MessagePathExpression } from "@lichtblick/message-path";
+import { MessagePath, MessagePathExpression, MessagePathPart } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import { MessageEvent } from "@lichtblick/suite-base/players/types";
 import { isTypedArray } from "@lichtblick/suite-base/types/isTypedArray";
@@ -17,10 +17,72 @@ import {
 } from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 
+type SlicePart = Extract<MessagePathPart, { type: "slice" }>;
+
 function isMessagePathExpression(
   pathOrExpression: Immutable<MessagePath> | Immutable<MessagePathExpression>,
 ): pathOrExpression is Immutable<MessagePathExpression> {
   return "ast" in pathOrExpression;
+}
+
+function traverseSlice(
+  value: unknown,
+  pathPart: Immutable<SlicePart>,
+  parts: Immutable<MessagePathPart[]>,
+  pathIndex: number,
+  results: unknown[],
+): void {
+  if (!Array.isArray(value) && !isTypedArray(value)) {
+    return;
+  }
+  if (typeof pathPart.start === "object" || typeof pathPart.end === "object") {
+    throw new TypeError("Variables in slices are not supported");
+  }
+  const len = value.length;
+  const clampedStart = Math.max(pathPart.start, -len);
+  const clampedEnd = Math.min(pathPart.end, len - 1);
+  for (let i = clampedStart; i <= clampedEnd; i++) {
+    const idx = i >= 0 ? i : len + i;
+    if (idx >= 0 && idx < len) {
+      traverseMessagePath(value[idx], parts, pathIndex + 1, results);
+    }
+  }
+}
+
+function traverseMessagePath(
+  value: unknown,
+  parts: Immutable<MessagePathPart[]>,
+  pathIndex: number,
+  results: unknown[],
+): void {
+  const pathPart = parts[pathIndex];
+  if (pathPart == undefined) {
+    results.push(value);
+    return;
+  }
+  if (value == undefined) {
+    return;
+  }
+  switch (pathPart.type) {
+    case "slice":
+      traverseSlice(value, pathPart, parts, pathIndex, results);
+      return;
+    case "filter":
+      if (filterMatches(pathPart, value)) {
+        traverseMessagePath(value, parts, pathIndex + 1, results);
+      }
+      return;
+    case "name":
+      if (typeof value === "object") {
+        traverseMessagePath(
+          (value as Record<string, unknown>)[pathPart.name],
+          parts,
+          pathIndex + 1,
+          results,
+        );
+      }
+      return;
+  }
 }
 
 /**
@@ -46,59 +108,12 @@ export function simpleGetMessagePathDataItems(
     return scalar == undefined ? [] : [scalar];
   }
 
-  const rosPath = filledInPath;
-
   // We don't care about messages that don't match the topic we're looking for.
-  if (message.topic !== rosPath.topicName) {
+  if (message.topic !== filledInPath.topicName) {
     return [];
   }
 
   const results: unknown[] = [];
-
-  function traverse(value: unknown, pathIndex: number): void {
-    const pathPart = rosPath.messagePath[pathIndex];
-    if (pathPart == undefined) {
-      results.push(value);
-      return;
-    }
-    if (value == undefined) {
-      return;
-    }
-    switch (pathPart.type) {
-      case "slice": {
-        if (!Array.isArray(value) && !isTypedArray(value)) {
-          return;
-        }
-        if (typeof pathPart.start === "object" || typeof pathPart.end === "object") {
-          throw new Error("Variables in slices are not supported");
-        }
-        const { start, end } = pathPart;
-        const len = value.length;
-        const clampedStart = Math.max(start, -len);
-        const clampedEnd = Math.min(end, len - 1);
-        for (let i = clampedStart; i <= clampedEnd; i++) {
-          const idx = i >= 0 ? i : len + i;
-          if (idx >= 0 && idx < len) {
-            traverse(value[idx], pathIndex + 1);
-          }
-        }
-        return;
-      }
-      case "filter":
-        if (!filterMatches(pathPart, value)) {
-          return undefined;
-        }
-        traverse(value, pathIndex + 1);
-        return;
-      case "name":
-        if (typeof value !== "object") {
-          return undefined;
-        }
-        traverse((value as Record<string, unknown>)[pathPart.name], pathIndex + 1);
-        return;
-    }
-  }
-  traverse(message.message, 0);
-
+  traverseMessagePath(message.message, filledInPath.messagePath, 0, results);
   return results;
 }
