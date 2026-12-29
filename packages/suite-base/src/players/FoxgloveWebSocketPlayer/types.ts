@@ -19,6 +19,7 @@ export type ResolvedChannel = {
 export type Publication = ClientChannel & { messageWriter?: Ros1MessageWriter | Ros2MessageWriter };
 export type ResolvedService = {
   service: Service;
+  parsedRequest: ParsedChannel;
   parsedResponse: ParsedChannel;
   requestMessageWriter: MessageWriter;
 };

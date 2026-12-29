@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { AutocompleteRenderOptionState } from "@mui/material/Autocomplete";
-import MenuItem from "@mui/material/MenuItem";
+import ListItemButton from "@mui/material/ListItemButton";
 import { FzfResultItem } from "fzf";
 import { useMemo } from "react";
 import { List, RowComponentProps } from "react-window";
@@ -119,7 +119,7 @@ function FixedSizeListRenderRow(
 
   return (
     <div style={inlineStyle} key={itemValue}>
-      <MenuItem
+      <ListItemButton
         {...optProps}
         dense
         component="span"
@@ -130,7 +130,7 @@ function FixedSizeListRenderRow(
         })}
       >
         <HighlightChars str={itemValue} indices={item.positions} />
-      </MenuItem>
+      </ListItemButton>
     </div>
   );
 }

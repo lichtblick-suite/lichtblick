@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import { Button, ButtonGroup, ButtonProps, Stack } from "@mui/material";
+import { Button, ButtonGroup, ButtonProps, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 
 const variants: ButtonProps["variant"][] = ["text", "outlined", "contained"];
@@ -25,9 +25,10 @@ export default {
   component: ButtonGroup,
   title: "Theme/Inputs/Button Group",
   decorators: [
-    (Story) => {
+    function Decorator(Story) {
+      const { spacing } = useTheme();
       return (
-        <Stack padding={2} gap={2} alignItems="center">
+        <Stack spacing={2} useFlexGap style={{ padding: spacing(2), alignItems: "center" }}>
           <Story />
         </Stack>
       );
@@ -93,7 +94,7 @@ export const Sizes: StoryObj = {
 
 export const Orientation: StoryObj = {
   render: () => (
-    <Stack direction="row" gap={2}>
+    <Stack direction="row" spacing={2} useFlexGap>
       {variants.map((variant) => (
         <ButtonGroup
           orientation="vertical"

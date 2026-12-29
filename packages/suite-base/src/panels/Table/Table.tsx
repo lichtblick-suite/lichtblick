@@ -354,7 +354,7 @@ export default function Table({
             >
               <KeyboardArrowLeftIcon fontSize="small" />
             </IconButton>
-            <Typography flex="auto" variant="inherit" align="center" noWrap>
+            <Typography style={{ flex: "auto" }} variant="inherit" align="center" noWrap>
               Page{" "}
               <strong>
                 {table.state.pagination.pageIndex + 1} of {table.getPageOptions().length}
@@ -382,7 +382,7 @@ export default function Table({
               onChange={(e) => {
                 table.setPageSize(Number(e.target.value));
               }}
-              MenuProps={{ MenuListProps: { dense: true } }}
+              MenuProps={{ slotProps: { list: { dense: true } } }}
             >
               {[10, 20, 30, 40, 50].map((size) => (
                 <MenuItem key={size} value={size}>{`Show ${size}`}</MenuItem>

@@ -30,9 +30,9 @@ describe("useChartData", () => {
     const { result } = renderHook(() => useChartData(rawValue, config));
 
     expect(result.current).toEqual([
-      { name: "Data 1", value: 16.666666666666664, color: "hsl(200, 20%, 50%)" },
-      { name: "Data 2", value: 33.33333333333333, color: "hsl(213.33333333333334, 20%, 45%)" },
-      { name: "Data 3", value: 50, color: "hsl(226.66666666666666, 20%, 40%)" },
+      { name: "Data 1", value: 16.666666666666664, fill: "hsl(200, 20%, 50%)" },
+      { name: "Data 2", value: 33.33333333333333, fill: "hsl(213.33333333333334, 20%, 45%)" },
+      { name: "Data 3", value: 50, fill: "hsl(226.66666666666666, 20%, 40%)" },
     ]);
   });
 
@@ -45,9 +45,9 @@ describe("useChartData", () => {
     });
     const { result } = renderHook(() => useChartData(rawValue, config));
     expect(result.current).toEqual([
-      { name: "Legend A", value: 16.666666666666664, color: "hsl(200, 20%, 50%)" },
-      { name: "Legend B", value: 33.33333333333333, color: "hsl(213.33333333333334, 20%, 45%)" },
-      { name: "Legend C", value: 50, color: "hsl(226.66666666666666, 20%, 40%)" },
+      { name: "Legend A", value: 16.666666666666664, fill: "hsl(200, 20%, 50%)" },
+      { name: "Legend B", value: 33.33333333333333, fill: "hsl(213.33333333333334, 20%, 45%)" },
+      { name: "Legend C", value: 50, fill: "hsl(226.66666666666666, 20%, 40%)" },
     ]);
   });
 
@@ -59,8 +59,8 @@ describe("useChartData", () => {
     });
     const { result } = renderHook(() => useChartData(rawValue, config));
     expect(result.current).toEqual([
-      { name: "Data 1", value: 33.33333333333333, color: "hsl(200, 20%, 50%)" },
-      { name: "Valid Legend", value: 66.66666666666666, color: "hsl(220, 20%, 45%)" },
+      { name: "Data 1", value: 33.33333333333333, fill: "hsl(200, 20%, 50%)" },
+      { name: "Valid Legend", value: 66.66666666666666, fill: "hsl(220, 20%, 45%)" },
     ]);
   });
 
@@ -69,7 +69,7 @@ describe("useChartData", () => {
     const config = PieChartBuilder.pieChartConfig({ legend1: "Single Data" });
     const { result } = renderHook(() => useChartData(rawValue, config));
     expect(result.current).toEqual([
-      { name: "Single Data", value: 100, color: "hsl(200, 20%, 50%)" },
+      { name: "Single Data", value: 100, fill: "hsl(200, 20%, 50%)" },
     ]);
   });
 });

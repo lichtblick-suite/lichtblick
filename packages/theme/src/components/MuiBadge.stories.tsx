@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { Alert24Filled } from "@fluentui/react-icons";
-import { BadgeProps, Badge as MuiBadge, Stack } from "@mui/material";
+import { BadgeProps, Badge as MuiBadge, Stack, useTheme } from "@mui/material";
 import { Meta, StoryObj } from "@storybook/react-webpack5";
 
 const colors: BadgeProps["color"][] = [
@@ -27,11 +27,14 @@ export default {
     children: <Alert24Filled />,
   },
   decorators: [
-    (Story) => (
-      <Stack direction="row" gap={2} padding={2}>
-        <Story />
-      </Stack>
-    ),
+    function Decorator(Story) {
+      const { spacing } = useTheme();
+      return (
+        <Stack direction="row" spacing={2} useFlexGap style={{ padding: spacing(2) }}>
+          <Story />
+        </Stack>
+      );
+    },
   ],
 } as Meta<typeof MuiBadge>;
 

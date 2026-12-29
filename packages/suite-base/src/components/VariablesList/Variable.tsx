@@ -260,7 +260,7 @@ export default function Variable(props: {
             slotProps={{
               primary: {
                 component: "div",
-                fontWeight: 600,
+                style: { fontWeight: 600 },
                 variant: "body2",
               },
             }}

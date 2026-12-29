@@ -211,7 +211,7 @@ export default function DiagnosticTable({
                 <Typography
                   color={MESSAGE_COLORS[info.status.level]}
                   variant="subtitle1"
-                  fontWeight={800}
+                  style={{ fontWeight: 800 }}
                 >
                   {info.displayName}
                 </Typography>
@@ -228,10 +228,9 @@ export default function DiagnosticTable({
                 gap={1}
               >
                 <Typography
-                  flex="auto"
                   color={MESSAGE_COLORS[info.status.level]}
                   variant="inherit"
-                  fontWeight={800}
+                  style={{ flex: "auto", fontWeight: 800 }}
                 >
                   {info.status.message}
                 </Typography>
