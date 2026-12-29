@@ -629,9 +629,11 @@ export default class FoxgloveWebSocketPlayer implements Player {
         this.#handleClockRewind(time);
       }
 
-      // Override any previous start/end time when we set a clockTime for the first time which means
-      // we've received the first "time" event and know the server controlled time.
-      if (!this.#clockTime) {
+      // Override the start/end time emitted before the first "time" event of the session, when the
+      // server controlled time was not known yet. After a reconnect to the same session, the start
+      // and end times are initialized from the emitted time instead, so they never pass the frozen
+      // time while paused.
+      if (!this.#lastServerTime) {
         this.#startTime = time;
         this.#endTime = time;
       }

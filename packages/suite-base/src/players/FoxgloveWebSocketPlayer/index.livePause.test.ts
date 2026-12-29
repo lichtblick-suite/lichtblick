@@ -275,6 +275,34 @@ describe("FoxgloveWebSocketPlayer", () => {
       });
     });
 
+    it.each([
+      { direction: "forward", timestamp: 20_000_000_000n },
+      { direction: "backwards", timestamp: 1_000_000_000n },
+    ])("should keep the start and end times at the frozen time when the first clock after a reconnect moves $direction", async ({
+      timestamp,
+    }) => {
+      // Given
+      const { player, client, states } = await setup({
+        serverCapabilities: [ServerCapability.time],
+      });
+      client.emit("time", { op: BinaryOpcode.TIME, timestamp: 10_000_000_000n });
+      player.pausePlayback();
+      await flushEmits();
+      const newClient = reconnectToSameSession(client, [ServerCapability.time]);
+
+      // When
+      newClient.emit("time", { op: BinaryOpcode.TIME, timestamp });
+      await flushEmits();
+
+      // Then
+      expect(states.at(-1)?.activeData).toMatchObject({
+        isPlaying: false,
+        startTime: fromMillis(10_000),
+        endTime: fromMillis(10_000),
+        currentTime: fromMillis(10_000),
+      });
+    });
+
     it("should keep the time known when pausing if the clock goes backwards before the paused state is emitted", async () => {
       // Given
       const { player, client, states } = await setup({
