@@ -929,7 +929,7 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
     expect(result.current("123.value", numericMsg)).toEqual([{ path: "123.value", value: 42 }]);
     expect(result.current("123", numericMsg)).toEqual([{ path: "123", value: { value: 42 } }]);
     expect(result.current("-camera.value", hyphenMsg)).toEqual([
-      { path: "-camera.value", value: 7 },
+      { path: '"-camera".value', value: 7 },
     ]);
   });
 

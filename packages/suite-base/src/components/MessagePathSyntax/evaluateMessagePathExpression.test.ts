@@ -8,7 +8,10 @@
 import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 
-import { evaluateMessagePathScalar } from "./evaluateMessagePathExpression";
+import {
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "./evaluateMessagePathExpression";
 
 function buildMessage(message: unknown, topic = "/robot"): MessageEvent {
   return {
@@ -189,7 +192,14 @@ describe("evaluateMessagePathScalar", () => {
       expect(result).toBe(51.5);
     });
 
-    it("should return undefined when fields are missing, null, non-numeric, wrong topic, or multi-valued slices", () => {
+    it.each([
+      ["missing field", "/robot.present + /robot.missing"],
+      ["null field", "/robot.present + /robot.explicitNull"],
+      ["string field", "/robot.text * 2"],
+      ["boolean field", "/robot.flag + 1"],
+      ["multi-valued slice", "/robot.arr[:] * 2"],
+      ["mismatched topic", "/other_topic.present * 2"],
+    ])("should return undefined for %s (%s)", (_label, expression) => {
       // Given
       const msg = buildMessage({
         present: 10,
@@ -199,75 +209,62 @@ describe("evaluateMessagePathScalar", () => {
         arr: [1, 2, 3],
       });
 
-      // When / Then
-      expect(
-        evaluateMessagePathScalar(
-          msg,
-          parseMessagePathExpression("/robot.present + /robot.missing")!,
-        ),
-      ).toBeUndefined();
-      expect(
-        evaluateMessagePathScalar(
-          msg,
-          parseMessagePathExpression("/robot.present + /robot.explicitNull")!,
-        ),
-      ).toBeUndefined();
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("/robot.text * 2")!),
-      ).toBeUndefined();
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("/robot.flag + 1")!),
-      ).toBeUndefined();
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("/robot.arr[:] * 2")!),
-      ).toBeUndefined();
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("/other_topic.present * 2")!),
-      ).toBeUndefined();
+      // When
+      const result = evaluateMessagePathScalar(msg, parseMessagePathExpression(expression)!);
+
+      // Then
+      expect(result).toBeUndefined();
     });
 
-    it("should clamp excessive negative slice bounds and skip null/undefined slice elements", () => {
+    it.each([
+      ["excessive negative slice bound", "/robot.single[-10000000000000000:-1] * 2", 6],
+      ["slice containing null element", "/robot.arr[0:1] * 2", 14],
+    ])("should handle %s (%s)", (_label, expression, expected) => {
       // Given
       const msg = buildMessage({ arr: [7, null], single: [3] });
 
-      // When / Then
-      expect(
-        evaluateMessagePathScalar(
-          msg,
-          parseMessagePathExpression("/robot.single[-10000000000000000:-1] * 2")!,
-        ),
-      ).toBe(6);
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("/robot.arr[0:1] * 2")!),
-      ).toBe(14);
+      // When
+      const result = evaluateMessagePathScalar(msg, parseMessagePathExpression(expression)!);
+
+      // Then
+      expect(result).toBe(expected);
     });
 
-    it("should preserve finite ratios for huge bigint division and sign parity for huge bigint exponents", () => {
+    it.each([
+      ["equal huge bigint division", "((2 ** 32) ** 32) / ((2 ** 32) ** 32)", 1],
+      ["half-ratio huge bigint division", "((2 ** 32) ** 32) / (2 * ((2 ** 32) ** 32))", 0.5],
+      ["negative odd bigint exponent on -1", "(-1) ** -9007199254740993", -1n],
+      ["positive odd bigint exponent on -2", "(-2) ** 9007199254740993", Number.NEGATIVE_INFINITY],
+      ["huge bigint multiplied by 0.0", "((2 ** 32) ** 32) * 0.0", 0],
+    ])("should preserve %s", (_label, expression, expected) => {
       // Given
       const msg = buildMessage({});
 
-      // When / Then
-      expect(
-        evaluateMessagePathScalar(
-          msg,
-          parseMessagePathExpression("((2 ** 32) ** 32) / ((2 ** 32) ** 32)")!,
-        ),
-      ).toBe(1);
-      expect(
-        evaluateMessagePathScalar(
-          msg,
-          parseMessagePathExpression("((2 ** 32) ** 32) / (2 * ((2 ** 32) ** 32))")!,
-        ),
-      ).toBe(0.5);
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("(-1) ** -9007199254740993")!),
-      ).toBe(-1n);
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("(-2) ** 9007199254740993")!),
-      ).toBe(Number.NEGATIVE_INFINITY);
-      expect(
-        evaluateMessagePathScalar(msg, parseMessagePathExpression("((2 ** 32) ** 32) * 0.0")!),
-      ).toBe(0);
+      // When
+      const result = evaluateMessagePathScalar(msg, parseMessagePathExpression(expression)!);
+
+      // Then
+      expect(result).toBe(expected);
+    });
+
+    it("should preserve number fast-path and exact bigint semantics for integer literals and cache legacy modifiers", () => {
+      // Given
+      const msg = buildMessage({ num: 3.5, big: 9_007_199_254_740_993n });
+      const mulExpr = parseMessagePathExpression("/robot.num * 2")!;
+      const bigMulExpr = parseMessagePathExpression("2 * /robot.big")!;
+      const legacyExpr = parseMessagePathExpression("/robot.num.@abs")!;
+
+      // When
+      const numResult = evaluateMessagePathScalar(msg, mulExpr);
+      const bigResult = evaluateMessagePathScalar(msg, bigMulExpr);
+      const firstLegacy = extractLegacyScalarModifier(legacyExpr);
+      const secondLegacy = extractLegacyScalarModifier(legacyExpr);
+
+      // Then
+      expect(numResult).toBe(7);
+      expect(bigResult).toBe(18_014_398_509_481_986n);
+      expect(firstLegacy).toBeDefined();
+      expect(secondLegacy).toBe(firstLegacy);
     });
   });
 });

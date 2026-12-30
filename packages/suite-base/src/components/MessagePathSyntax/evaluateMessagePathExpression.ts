@@ -6,6 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import {
+  ArithmeticOperator,
   ExpressionNode,
   MESSAGE_PATH_FUNCTION_ARITY,
   MessagePath,
@@ -31,6 +32,95 @@ import {
 type CompiledEvaluator = (rootMessage: unknown) => NumericValue | undefined;
 
 const compiledExpressionCache = new WeakMap<Immutable<ExpressionNode>, CompiledEvaluator>();
+const legacyModifierCache = new WeakMap<
+  Immutable<ExpressionNode>,
+  LegacyScalarModifier | undefined
+>();
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+
+function toSafeIntNumber(value: NumericValue): number | undefined {
+  if (typeof value === "bigint" && value >= MIN_SAFE_BIGINT && value <= MAX_SAFE_BIGINT) {
+    return Number(value);
+  }
+  return undefined;
+}
+
+function evalNumberBinary(op: ArithmeticOperator, left: number, right: number): number {
+  switch (op) {
+    case "+":
+      return left + right;
+    case "-":
+      return left - right;
+    case "*":
+      return left * right;
+    case "/":
+      return left / right;
+    case "**":
+      return left ** right;
+    case "%": {
+      if (right === 0 || Number.isNaN(left) || Number.isNaN(right) || !Number.isFinite(left)) {
+        return Number.NaN;
+      }
+      const rem = left % right;
+      const mod = rem !== 0 && rem < 0 !== right < 0 ? rem + right : rem;
+      return mod === 0 ? 0 : mod;
+    }
+  }
+}
+
+function compileBinaryNode(
+  operator: ArithmeticOperator,
+  leftNode: Immutable<ExpressionNode>,
+  rightNode: Immutable<ExpressionNode>,
+): CompiledEvaluator {
+  const opFn = BINARY_OPERATORS[operator];
+  if (rightNode.type === "literal") {
+    const rightNum = toSafeIntNumber(rightNode.value);
+    if (rightNum != undefined) {
+      const evalLeft = compileNode(leftNode);
+      const rightVal = rightNode.value;
+      return (rootMsg) => {
+        const left = evalLeft(rootMsg);
+        if (left == undefined) {
+          return undefined;
+        }
+        return typeof left === "number"
+          ? evalNumberBinary(operator, left, rightNum)
+          : opFn(left, rightVal);
+      };
+    }
+  }
+  if (leftNode.type === "literal") {
+    const leftNum = toSafeIntNumber(leftNode.value);
+    if (leftNum != undefined) {
+      const evalRight = compileNode(rightNode);
+      const leftVal = leftNode.value;
+      return (rootMsg) => {
+        const right = evalRight(rootMsg);
+        if (right == undefined) {
+          return undefined;
+        }
+        return typeof right === "number"
+          ? evalNumberBinary(operator, leftNum, right)
+          : opFn(leftVal, right);
+      };
+    }
+  }
+  const evalLeft = compileNode(leftNode);
+  const evalRight = compileNode(rightNode);
+  return (rootMsg) => {
+    const left = evalLeft(rootMsg);
+    if (left == undefined) {
+      return undefined;
+    }
+    const right = evalRight(rootMsg);
+    if (right == undefined) {
+      return undefined;
+    }
+    return opFn(left, right);
+  };
+}
 
 // Module-level scratch state for zero-allocation unique-match extraction on filtered slices.
 let sliceMatchCount = 0;
@@ -217,22 +307,8 @@ function compileNode(node: Immutable<ExpressionNode>): CompiledEvaluator {
         return negateNumeric(val);
       };
     }
-    case "binary": {
-      const evalLeft = compileNode(node.left);
-      const evalRight = compileNode(node.right);
-      const opFn = BINARY_OPERATORS[node.operator];
-      return (rootMsg) => {
-        const left = evalLeft(rootMsg);
-        if (left == undefined) {
-          return undefined;
-        }
-        const right = evalRight(rootMsg);
-        if (right == undefined) {
-          return undefined;
-        }
-        return opFn(left, right);
-      };
-    }
+    case "binary":
+      return compileBinaryNode(node.operator, node.left, node.right);
     case "call": {
       const arity = MESSAGE_PATH_FUNCTION_ARITY[node.functionName];
       if (arity === 1) {
@@ -283,19 +359,27 @@ export function extractLegacyScalarModifier(
   expression: Immutable<MessagePathExpression> | undefined,
 ): LegacyScalarModifier | undefined {
   const ast = expression?.ast;
+  if (ast == undefined) {
+    return undefined;
+  }
+  if (legacyModifierCache.has(ast)) {
+    return legacyModifierCache.get(ast);
+  }
+  let result: LegacyScalarModifier | undefined;
   if (
-    ast?.type === "call" &&
+    ast.type === "call" &&
     ast.syntax === "legacyModifier" &&
     ast.args.length === 1 &&
     ast.args[0]?.type === "path" &&
     Object.hasOwn(SCALAR_MATH_FUNCTIONS, ast.functionName)
   ) {
-    return {
+    result = {
       path: ast.args[0].path,
       fn: SCALAR_MATH_FUNCTIONS[ast.functionName as ScalarMathFunctionName],
     };
   }
-  return undefined;
+  legacyModifierCache.set(ast, result);
+  return result;
 }
 
 /**

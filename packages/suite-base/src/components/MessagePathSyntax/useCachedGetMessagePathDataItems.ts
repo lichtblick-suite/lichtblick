@@ -20,10 +20,7 @@ import { useCallback, useMemo } from "react";
 import { filterMap } from "@lichtblick/den/collection";
 import { useDeepMemo, useShallowMemo } from "@lichtblick/hooks";
 import {
-  ExpressionNode,
   quoteTopicNameIfNeeded,
-  parseMessagePath,
-  parseMessagePathExpression,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
   MessagePath,
@@ -31,9 +28,7 @@ import {
 } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
-import useGlobalVariables, {
-  GlobalVariables,
-} from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import useGlobalVariables from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { MessageEvent, Topic } from "@lichtblick/suite-base/players/types";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import {
@@ -49,6 +44,25 @@ import {
 import { filterMatches } from "./filterMatches";
 import { TypicalFilterNames } from "./isTypicalFilterName";
 import { messagePathStructures } from "./messagePathsForDatatype";
+import {
+  buildTopicPresenceMap,
+  expressionHasVariables,
+  fillInGlobalVariablesInExpression,
+  fillInGlobalVariablesInPath,
+  hasLegacyTopicCandidate,
+  normalizeLegacyTopicPath,
+  parsePathWithLegacyFallback,
+} from "./utils/expressionUtils";
+
+export {
+  buildTopicPresenceMap,
+  expressionHasVariables,
+  fillInGlobalVariablesInExpression,
+  fillInGlobalVariablesInPath,
+  hasLegacyTopicCandidate,
+  normalizeLegacyTopicPath,
+  parsePathWithLegacyFallback,
+};
 
 type ValueInMapRecord<T> = T extends Map<unknown, infer I> ? I : never;
 
@@ -57,63 +71,6 @@ export type MessagePathDataItem = {
   path: string; // The path to get to this value. Tries to use "nice ids" like `[:]{some_id==123}` wherever possible.
   constantName?: string; // The name of the constant that the value matches up with, if any.
 };
-
-const LEGACY_TOPIC_PREFIX_RE = /^([0-9-][a-zA-Z0-9_/-]*)(?:[.[\]{}]|$)/;
-
-export function hasLegacyTopicCandidate(path: string): boolean {
-  return LEGACY_TOPIC_PREFIX_RE.test(path);
-}
-
-export function buildTopicPresenceMap(topics: readonly Topic[] | undefined): Record<string, true> {
-  const map: Record<string, true> = {};
-  if (Array.isArray(topics)) {
-    for (const topic of topics) {
-      map[topic.name] = true;
-    }
-  }
-  return map;
-}
-
-export function normalizeLegacyTopicPath(
-  path: string,
-  knownTopics?: Readonly<Record<string, unknown>>,
-): string {
-  if (knownTopics == undefined) {
-    return path;
-  }
-  const match = LEGACY_TOPIC_PREFIX_RE.exec(path);
-  const candidateTopic = match?.[1];
-  if (candidateTopic == undefined || !Object.hasOwn(knownTopics, candidateTopic)) {
-    return path;
-  }
-  const escaped = candidateTopic.replace(/[\\"]/g, (ch) => `\\${ch}`);
-  return `"${escaped}"${path.slice(candidateTopic.length)}`;
-}
-
-function wrapLegacyPathAsExpression(raw: string, legacyPath: MessagePath): MessagePathExpression {
-  return {
-    raw,
-    topicName: legacyPath.topicName,
-    ast: { type: "path", path: legacyPath },
-    timeSeriesModifier: legacyPath.modifier === "derivative" ? "derivative" : undefined,
-  };
-}
-
-export function parsePathWithLegacyFallback(
-  path: string,
-  knownTopics?: Readonly<Record<string, unknown>>,
-): MessagePathExpression | undefined {
-  const normalized = normalizeLegacyTopicPath(path, knownTopics);
-  const expr = parseMessagePathExpression(normalized);
-  if (expr == undefined) {
-    if (LEGACY_TOPIC_PREFIX_RE.test(path)) {
-      const legacy = parseMessagePath(path);
-      return legacy ? wrapLegacyPathAsExpression(path, legacy) : undefined;
-    }
-    return undefined;
-  }
-  return normalized === path ? expr : { ...expr, raw: path };
-}
 
 // Given a set of message paths, this returns a function that you can call to resolve a single path
 // and message to an array of `MessagePathDataItem` objects. The array+objects will be the same by
@@ -127,7 +84,7 @@ export function useCachedGetMessagePathDataItems(
   const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
 
   const needsLegacyTopicLookup = useMemo(
-    () => memoizedPaths.some(hasLegacyTopicCandidate),
+    () => memoizedPaths.some((p) => hasLegacyTopicCandidate(p)),
     [memoizedPaths],
   );
   const legacyLookupMap = needsLegacyTopicLookup ? topicsByName : undefined;
@@ -254,131 +211,6 @@ export function useCachedGetMessagePathDataItems(
     },
     [memoizedPaths, memoizedFilledInPaths, topicsByName, structures, enumValues],
   );
-}
-
-function pathHasVariables(rosPath: Immutable<MessagePath>): boolean {
-  for (const part of rosPath.messagePath) {
-    if (part.type === "slice" && (typeof part.start === "object" || typeof part.end === "object")) {
-      return true;
-    }
-    if (part.type === "filter" && typeof part.value === "object") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function fillVariablesInNode(
-  node: Immutable<ExpressionNode>,
-  globalVariables: GlobalVariables,
-): Immutable<ExpressionNode> {
-  switch (node.type) {
-    case "literal":
-      return node;
-    case "path":
-      return pathHasVariables(node.path)
-        ? {
-            type: "path",
-            path: fillInGlobalVariablesInPath(node.path as MessagePath, globalVariables),
-          }
-        : node;
-    case "unary": {
-      const operand = fillVariablesInNode(node.operand, globalVariables);
-      return operand === node.operand ? node : { ...node, operand };
-    }
-    case "binary": {
-      const left = fillVariablesInNode(node.left, globalVariables);
-      const right = fillVariablesInNode(node.right, globalVariables);
-      return left === node.left && right === node.right ? node : { ...node, left, right };
-    }
-    case "call": {
-      let changed = false;
-      const args: Immutable<ExpressionNode>[] = [];
-      for (const arg of node.args) {
-        const nextArg = fillVariablesInNode(arg, globalVariables);
-        if (nextArg !== arg) {
-          changed = true;
-        }
-        args.push(nextArg);
-      }
-      return changed ? { ...node, args } : node;
-    }
-  }
-}
-
-export function expressionHasVariables(ast: Immutable<ExpressionNode>): boolean {
-  const stack: Immutable<ExpressionNode>[] = [ast];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    switch (node.type) {
-      case "path":
-        if (pathHasVariables(node.path)) {
-          return true;
-        }
-        break;
-      case "literal":
-        break;
-      case "unary":
-        stack.push(node.operand);
-        break;
-      case "binary":
-        stack.push(node.right, node.left);
-        break;
-      case "call":
-        for (const arg of node.args) {
-          stack.push(arg);
-        }
-        break;
-    }
-  }
-  return false;
-}
-
-export function fillInGlobalVariablesInExpression(
-  expression: Immutable<MessagePathExpression>,
-  globalVariables: GlobalVariables,
-): Immutable<MessagePathExpression> {
-  if (!expressionHasVariables(expression.ast)) {
-    return expression;
-  }
-  const nextAst = fillVariablesInNode(expression.ast, globalVariables);
-  return nextAst === expression.ast ? expression : { ...expression, ast: nextAst };
-}
-
-export function fillInGlobalVariablesInPath(
-  rosPath: MessagePath,
-  globalVariables: GlobalVariables,
-): MessagePath {
-  return {
-    ...rosPath,
-    messagePath: rosPath.messagePath.map((messagePathPart) => {
-      if (messagePathPart.type === "slice") {
-        const start =
-          typeof messagePathPart.start === "object"
-            ? Number(globalVariables[messagePathPart.start.variableName])
-            : messagePathPart.start;
-        const end =
-          typeof messagePathPart.end === "object"
-            ? Number(globalVariables[messagePathPart.end.variableName])
-            : messagePathPart.end;
-
-        return {
-          ...messagePathPart,
-          start: isNaN(start) ? 0 : start,
-          end: isNaN(end) ? Infinity : end,
-        };
-      } else if (messagePathPart.type === "filter" && typeof messagePathPart.value === "object") {
-        let value;
-        const variable = globalVariables[messagePathPart.value.variableName];
-        if (typeof variable === "number" || typeof variable === "string") {
-          value = variable;
-        }
-        return { ...messagePathPart, value };
-      }
-
-      return messagePathPart;
-    }),
-  };
 }
 
 // Get a new item that has `queriedData` set to the values and paths as queried by `rosPath`.

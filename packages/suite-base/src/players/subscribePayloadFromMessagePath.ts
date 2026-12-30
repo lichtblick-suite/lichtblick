@@ -7,6 +7,7 @@
 
 import {
   ExpressionNode,
+  forEachPathLeaf,
   MessagePath,
   MessagePathPart,
   parseMessagePath,
@@ -81,35 +82,12 @@ export function collectExpressionFields(
   initialFields?: readonly string[],
 ): string[] | undefined {
   const fields = new Set<string>(initialFields);
-  const stack: Immutable<ExpressionNode>[] = [ast];
-  let hasPathLeaf = false;
-
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    switch (node.type) {
-      case "path":
-        hasPathLeaf = true;
-        if (!collectPathLeafFields(node.path, fields)) {
-          return undefined;
-        }
-        break;
-      case "literal":
-        break;
-      case "unary":
-        stack.push(node.operand);
-        break;
-      case "binary":
-        stack.push(node.right, node.left);
-        break;
-      case "call":
-        for (let i = node.args.length - 1; i >= 0; i -= 1) {
-          stack.push(node.args[i]!);
-        }
-        break;
-    }
-  }
-
-  return hasPathLeaf ? Array.from(fields) : undefined;
+  let leafCount = 0;
+  const allValid = forEachPathLeaf(ast as ExpressionNode, (path) => {
+    leafCount += 1;
+    return collectPathLeafFields(path, fields);
+  });
+  return allValid && leafCount > 0 ? Array.from(fields) : undefined;
 }
 
 const LEGACY_NUMERIC_TOPIC_PATH_RE = /^\d[a-zA-Z0-9_/-]*(?:[.[\]{}]|$)/;
