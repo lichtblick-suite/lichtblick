@@ -82,6 +82,22 @@ function sameSliceBound(a: SlicePart["start"], b: SlicePart["end"]): boolean {
   return a === b;
 }
 
+function hasFilterBeforeNextMultiSlice(
+  parts: readonly MessagePathPart[],
+  startIdx: number,
+): boolean {
+  for (let i = startIdx; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    if (part.type === "filter") {
+      return true;
+    }
+    if (part.type === "slice" && !sameSliceBound(part.start, part.end)) {
+      return false;
+    }
+  }
+  return false;
+}
+
 function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
   const parts = rosPath.messagePath;
   for (let i = 0; i < parts.length; i += 1) {
@@ -89,7 +105,7 @@ function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
     if (
       part.type === "slice" &&
       !sameSliceBound(part.start, part.end) &&
-      parts[i + 1]?.type !== "filter"
+      !hasFilterBeforeNextMultiSlice(parts, i + 1)
     ) {
       return true;
     }

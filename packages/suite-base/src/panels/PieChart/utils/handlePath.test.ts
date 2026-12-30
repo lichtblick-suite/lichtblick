@@ -97,79 +97,20 @@ describe("handlePath", () => {
 
   it("should detect variable slices inside nested unary, binary, and call expressions", () => {
     // Given
-    const astWithVar = {
-      topicName: "/a",
-      raw: "abs(-(/a.arr[$idx] + 1))",
-      ast: {
-        type: "call",
-        functionName: "abs",
-        syntax: "prefix",
-        args: [
-          {
-            type: "unary",
-            operator: "-",
-            operand: {
-              type: "binary",
-              operator: "+",
-              left: {
-                type: "path",
-                path: {
-                  topicName: "/a",
-                  topicNameRepr: "/a",
-                  messagePath: [
-                    { type: "name", name: "arr", repr: "arr" },
-                    { type: "slice", start: { variableName: "idx", startLoc: 13 }, end: 5 },
-                  ],
-                },
-              },
-              right: { type: "literal", value: 1n, repr: "1" },
-            },
-          },
-        ],
-      },
-    };
-    const astWithoutVar = {
-      ...astWithVar,
-      raw: "abs(-(/a.arr[0] + 1))",
-      ast: {
-        ...astWithVar.ast,
-        args: [
-          {
-            type: "unary",
-            operator: "-",
-            operand: {
-              type: "binary",
-              operator: "+",
-              left: {
-                type: "path",
-                path: {
-                  topicName: "/a",
-                  topicNameRepr: "/a",
-                  messagePath: [
-                    { type: "name", name: "arr", repr: "arr" },
-                    { type: "slice", start: 0, end: 0 },
-                  ],
-                },
-              },
-              right: { type: "literal", value: 1n, repr: "1" },
-            },
-          },
-        ],
-      },
-    };
+    const actualParse = jest.requireActual<typeof import("@lichtblick/message-path")>(
+      "@lichtblick/message-path",
+    ).parseMessagePathExpression;
+    (parseMessagePathExpression as jest.Mock).mockImplementation(actualParse);
     const initialState = PieChartBuilder.pieChartState();
 
     // When
-    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(astWithVar);
     const withVarState = handlePath({
       state: initialState,
-      action: { type: "path", path: astWithVar.raw },
+      action: { type: "path", path: "abs(-(/a.arr[$idx] + 1))" },
     });
-
-    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(astWithoutVar);
     const withoutVarState = handlePath({
       state: initialState,
-      action: { type: "path", path: astWithoutVar.raw },
+      action: { type: "path", path: "abs(-(/a.arr[0] + 1))" },
     });
 
     // Then
@@ -181,43 +122,18 @@ describe("handlePath", () => {
 
   it("should normalize paused topic expression results to Float32Array and skip topic-free constants", () => {
     // Given
-    const constantExpr = {
-      topicName: undefined,
-      raw: "1 + 2",
-      ast: {
-        type: "binary",
-        operator: "+",
-        left: { type: "literal", value: 1n, repr: "1" },
-        right: { type: "literal", value: 2n, repr: "2" },
-      },
-    };
-    const topicExpr = {
-      topicName: "/a",
-      raw: "/a.value + 1",
-      ast: {
-        type: "binary",
-        operator: "+",
-        left: {
-          type: "path",
-          path: {
-            topicName: "/a",
-            topicNameRepr: "/a",
-            messagePath: [{ type: "name", name: "value", repr: "value" }],
-          },
-        },
-        right: { type: "literal", value: 1n, repr: "1" },
-      },
-    };
+    const actualParse = jest.requireActual<typeof import("@lichtblick/message-path")>(
+      "@lichtblick/message-path",
+    ).parseMessagePathExpression;
+    (parseMessagePathExpression as jest.Mock).mockImplementation(actualParse);
 
     // When: constant expression with no topic
-    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
     const constState = handlePath({
       state: PieChartBuilder.pieChartState({ latestMessage: undefined }),
       action: { type: "path", path: "1 + 2" },
     });
 
     // When: paused path edit with latestMessage
-    (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(topicExpr);
     const pausedState = handlePath({
       state: PieChartBuilder.pieChartState({
         latestMessage: MessageEventBuilder.messageEvent({

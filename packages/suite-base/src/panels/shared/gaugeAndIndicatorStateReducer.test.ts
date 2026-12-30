@@ -289,7 +289,7 @@ describe("stateReducer", () => {
       // Then: parsedPath keeps the unresolved $idx reference
       expect(afterVarPath.parsedPath).toBe(variableExpr);
 
-      // Given: constant expression with no topic
+      // Given: constant expression with no topic and an existing latestMessage
       const constantExpr = {
         topicName: undefined,
         raw: "1 + 2",
@@ -300,12 +300,20 @@ describe("stateReducer", () => {
           right: { type: "literal", value: 2n, repr: "2" },
         },
       };
+      const stateWithMessage = {
+        ...state,
+        latestMessage: MessageEventBuilder.messageEvent({ topic: "/a", message: { value: 99 } }),
+      };
+      (simpleGetMessagePathDataItems as jest.Mock).mockClear().mockReturnValue([99]);
       (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
 
       // When
-      const afterConstPath = stateReducer(state, { type: "path", path: "1 + 2" });
+      const afterConstPath = stateReducer(stateWithMessage, { type: "path", path: "1 + 2" });
 
       // Then
+      expect(simpleGetMessagePathDataItems).not.toHaveBeenCalled();
+      expect(afterConstPath.parsedPath).toBe(constantExpr);
+      expect(afterConstPath.error).toBeUndefined();
       expect(afterConstPath.latestMatchingQueriedData).toBeUndefined();
     });
   });
