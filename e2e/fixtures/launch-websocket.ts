@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { FoxgloveServer } from "@foxglove/ws-protocol";
+import { EventEmitter, once } from "node:events";
 import { WebSocketServer } from "ws";
 
 export type WebsocketTest = {
   close: () => Promise<unknown>;
+  /** Resolves once the server has published `count` more messages. */
+  waitForPublications: (count: number) => Promise<void>;
 };
 
 /**
@@ -52,6 +55,7 @@ export function launchWebsocket(): WebsocketTest {
   });
 
   const textEncoder = new TextEncoder();
+  const publications = new EventEmitter();
 
   const channel = server.addChannel({
     topic: "/websocket_test",
@@ -80,7 +84,14 @@ export function launchWebsocket(): WebsocketTest {
       BigInt(Date.now()) * 1_000_000n,
       textEncoder.encode(JSON.stringify(testMessage)),
     );
+    publications.emit("publish");
   }, 500);
+
+  async function waitForPublications(count: number): Promise<void> {
+    for (let published = 0; published < count; published++) {
+      await once(publications, "publish");
+    }
+  }
 
   async function close() {
     clearInterval(intervalId);
@@ -104,5 +115,6 @@ export function launchWebsocket(): WebsocketTest {
 
   return {
     close,
+    waitForPublications,
   };
 }

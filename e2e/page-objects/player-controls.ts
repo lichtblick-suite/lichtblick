@@ -53,6 +53,10 @@ export class PlayerControls {
     return this.page.getByTestId("play-button");
   }
 
+  public getLivePlayButton(): Locator {
+    return this.page.getByTestId("live-play-button");
+  }
+
   public getTimestampInput(): Locator {
     return this.page.getByTestId("PlaybackTime-text").locator("input");
   }

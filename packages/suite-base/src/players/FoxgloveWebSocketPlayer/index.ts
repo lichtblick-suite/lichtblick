@@ -56,6 +56,7 @@ import {
   Topic,
   TopicStats,
 } from "@lichtblick/suite-base/players/types";
+import { LivePause } from "@lichtblick/suite-base/players/utils/LivePause";
 import { HIGH_FREQUENCY_ALERT } from "@lichtblick/suite-base/players/utils/constants";
 import { isTopicHighFrequency } from "@lichtblick/suite-base/players/utils/isTopicHighFrequency";
 import rosDatatypesToMessageDefinition from "@lichtblick/suite-base/util/rosDatatypesToMessageDefinition";
@@ -94,7 +95,9 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #client?: FoxgloveClient; // The client when we're connected.
   #id: string = uuidv4(); // Unique ID for this player session.
   #serverCapabilities: string[] = [];
-  #playerCapabilities: (typeof PLAYER_CAPABILITIES)[keyof typeof PLAYER_CAPABILITIES][] = [];
+  #playerCapabilities: (typeof PLAYER_CAPABILITIES)[keyof typeof PLAYER_CAPABILITIES][] = [
+    PLAYER_CAPABILITIES.pauseLive,
+  ];
   #supportedEncodings?: string[];
   #listener?: (arg0: PlayerState) => Promise<void>; // Listener for _emitState().
   #closed: boolean = false; // Whether the player has been completely closed using close().
@@ -118,8 +121,13 @@ export default class FoxgloveWebSocketPlayer implements Player {
   #endTime?: Time;
   /* The most recent published time, if available */
   #clockTime?: Time;
+  /* The last published time, kept across a reconnect to the same session until the next one */
+  #lastServerTime?: Time;
   /* Flag indicating if the server publishes time messages */
   #serverPublishesTime = false;
+  #livePause = new LivePause();
+  /* The server clock went backwards while paused; the time seek is applied on resume */
+  #hasPendingTimeSeek = false;
 
   #unresolvedSubscriptions = new Set<string>();
   #resolvedSubscriptionsByTopic = new Map<string, SubscriptionId>();
@@ -291,6 +299,11 @@ export default class FoxgloveWebSocketPlayer implements Player {
       const newSessionId = event.sessionId ?? uuidv4();
       if (this.#id !== newSessionId) {
         this.#resetSessionState();
+        // The new playerId remounts the panels and the new session has its own clock, so the
+        // paused frame, its frozen time and the last server time must not carry over.
+        this.#livePause.resume();
+        this.#hasPendingTimeSeek = false;
+        this.#lastServerTime = undefined;
       }
 
       this.#id = newSessionId;
@@ -544,8 +557,16 @@ export default class FoxgloveWebSocketPlayer implements Player {
         return;
       }
 
+      this.#receivedBytes += data.byteLength;
+      // Messages received while paused are discarded before deserialization, but still counted so
+      // the topic stats show that the stream is alive.
+      if (this.#livePause.isPaused()) {
+        this.#countTopicMessage(chanInfo.channel.topic);
+        this.#emitState();
+        return;
+      }
+
       try {
-        this.#receivedBytes += data.byteLength;
         const receiveTime = this.#getCurrentTime();
         const topic = chanInfo.channel.topic;
         const deserializedMessage = chanInfo.parsedChannel.deserialize(data);
@@ -566,41 +587,13 @@ export default class FoxgloveWebSocketPlayer implements Player {
           schemaName: chanInfo.channel.schemaName,
         });
         this.#parsedMessagesBytes += sizeInBytes;
-        if (this.#parsedMessagesBytes > CURRENT_FRAME_MAXIMUM_SIZE_BYTES) {
-          this.#alerts.addAlert(`webSocketPlayer:parsedMessageCacheFull`, {
-            severity: "error",
-            message: `WebSocketPlayer maximum frame size (${(
-              CURRENT_FRAME_MAXIMUM_SIZE_BYTES / 1_000_000
-            ).toFixed(
-              2,
-            )}MB) reached. Dropping old messages. This accumulation can occur if the browser tab has been inactive.`,
-          });
-          // Amortize cost of dropping messages by dropping parsedMessages size to
-          // 80% so that it doesn't happen for every message after reaching the limit
-          const evictUntilSize = 0.8 * CURRENT_FRAME_MAXIMUM_SIZE_BYTES;
-          let droppedBytes = 0;
-          let indexToCutBefore = 0;
-          while (this.#parsedMessagesBytes - droppedBytes > evictUntilSize) {
-            droppedBytes += this.#parsedMessages[indexToCutBefore]!.sizeInBytes;
-            indexToCutBefore++;
-          }
-          this.#parsedMessages.splice(0, indexToCutBefore);
-          this.#parsedMessagesBytes -= droppedBytes;
-        }
-
-        // Update the message count for this topic
-        const topicStats = new Map(this.#topicsStats);
-        let stats = topicStats.get(topic);
-        if (!stats) {
-          stats = { numMessages: 0 };
-          topicStats.set(topic, stats);
-        }
-        stats.numMessages++;
-        this.#topicsStats = topicStats;
+        this.#evictParsedMessagesIfFrameFull();
+        this.#countTopicMessage(topic);
 
         if (!this.#ishighFrequencyMessage) {
-          const duration =
-            this.#startTime && this.#endTime ? subtract(this.#endTime, this.#startTime) : undefined;
+          // The receive time keeps moving while paused, unlike the end time, and the topic stats
+          // also count the messages received while paused.
+          const duration = this.#startTime ? subtract(receiveTime, this.#startTime) : undefined;
           this.#ishighFrequencyMessage = isTopicHighFrequency({
             topicStats: this.#topicsStats,
             topic: { name: topic, schemaName: chanInfo.channel.schemaName },
@@ -630,20 +623,23 @@ export default class FoxgloveWebSocketPlayer implements Player {
       }
 
       const time = fromNanoSec(timestamp);
-      if (this.#clockTime != undefined && isLessThan(time, this.#clockTime)) {
-        this.#numTimeSeeks++;
-        this.#parsedMessages = [];
-        this.#parsedMessagesBytes = 0;
+      // The last server time is kept across a reconnect to the same session, so a clock that went
+      // backwards meanwhile is detected as well.
+      if (this.#lastServerTime != undefined && isLessThan(time, this.#lastServerTime)) {
+        this.#handleClockRewind(time);
       }
 
-      // Override any previous start/end time when we set a clockTime for the first time which means
-      // we've received the first "time" event and know the server controlled time.
-      if (!this.#clockTime) {
+      // Override the start/end time emitted before the first "time" event of the session, when the
+      // server controlled time was not known yet. After a reconnect to the same session, the start
+      // and end times are initialized from the emitted time instead, so they never pass the frozen
+      // time while paused.
+      if (!this.#lastServerTime) {
         this.#startTime = time;
         this.#endTime = time;
       }
 
       this.#clockTime = time;
+      this.#lastServerTime = time;
       this.#emitState();
     });
 
@@ -936,7 +932,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
       });
     }
 
-    const currentTime = this.#getCurrentTime();
+    const currentTime = this.#getEmittedTime();
     if (!this.#startTime || isLessThan(currentTime, this.#startTime)) {
       this.#startTime = currentTime;
     }
@@ -963,7 +959,7 @@ export default class FoxgloveWebSocketPlayer implements Player {
         startTime: this.#startTime,
         endTime: this.#endTime,
         currentTime,
-        isPlaying: true,
+        isPlaying: !this.#livePause.isPaused(),
         speed: 1,
         lastSeekTime: this.#numTimeSeeks,
         topics: this.#topics,
@@ -979,6 +975,25 @@ export default class FoxgloveWebSocketPlayer implements Player {
 
   public setListener(listener: (arg0: PlayerState) => Promise<void>): void {
     this.#listener = listener;
+    this.#emitState();
+  }
+
+  public pausePlayback(): void {
+    // Freeze the time now, so a clock received before the paused state is emitted (e.g. while the
+    // listener is busy) cannot change the time of the paused frame. An unknown time is not frozen.
+    if (this.#livePause.pause(this.#getKnownTime())) {
+      this.#emitState();
+    }
+  }
+
+  public startPlayback(): void {
+    if (!this.#livePause.resume()) {
+      return;
+    }
+    if (this.#hasPendingTimeSeek) {
+      this.#hasPendingTimeSeek = false;
+      this.#numTimeSeeks++;
+    }
     this.#emitState();
   }
 
@@ -1251,16 +1266,89 @@ export default class FoxgloveWebSocketPlayer implements Player {
   // Return the current time
   //
   // For servers which publish a clock, we return that time. If the server disconnects we continue
-  // to return the last known time. For servers which do not publish a clock, we use wall time.
-  #getCurrentTime(): Time {
+  // to return the last known time, also after reconnecting to the same session until the server
+  // publishes the next one. For servers which do not publish a clock, we use wall time.
+  #getKnownTime(): Time | undefined {
     // If the server does not publish the time, then we set the clock time to realtime as long as
     // the server is connected. When the server is not connected, time stops.
     if (!this.#serverPublishesTime) {
       this.#clockTime =
         this.#presence === PlayerPresence.PRESENT ? fromMillis(Date.now()) : this.#clockTime;
+      return this.#clockTime;
     }
 
-    return this.#clockTime ?? ZERO_TIME;
+    return this.#clockTime ?? this.#lastServerTime;
+  }
+
+  #getCurrentTime(): Time {
+    return this.#getKnownTime() ?? ZERO_TIME;
+  }
+
+  #handleClockRewind(time: Time): void {
+    // Signaling the seek while paused would make panels clear the paused frame.
+    if (this.#livePause.isPaused()) {
+      this.#hasPendingTimeSeek = true;
+    } else {
+      this.#numTimeSeeks++;
+    }
+    if (this.#clockTime == undefined) {
+      // The first clock after a reconnect: the messages received since then belong to the new
+      // timeline, so they are kept with its time instead of the last server time.
+      this.#parsedMessages = this.#parsedMessages.map((msgEvent) => ({
+        ...msgEvent,
+        receiveTime: time,
+      }));
+      return;
+    }
+    this.#parsedMessages = [];
+    this.#parsedMessagesBytes = 0;
+  }
+
+  #countTopicMessage(topic: string): void {
+    const topicStats = new Map(this.#topicsStats);
+    let stats = topicStats.get(topic);
+    if (!stats) {
+      stats = { numMessages: 0 };
+      topicStats.set(topic, stats);
+    }
+    stats.numMessages++;
+    this.#topicsStats = topicStats;
+  }
+
+  #evictParsedMessagesIfFrameFull(): void {
+    if (this.#parsedMessagesBytes <= CURRENT_FRAME_MAXIMUM_SIZE_BYTES) {
+      return;
+    }
+    this.#alerts.addAlert(`webSocketPlayer:parsedMessageCacheFull`, {
+      severity: "error",
+      message: `WebSocketPlayer maximum frame size (${(
+        CURRENT_FRAME_MAXIMUM_SIZE_BYTES / 1_000_000
+      ).toFixed(
+        2,
+      )}MB) reached. Dropping old messages. This accumulation can occur if the browser tab has been inactive.`,
+    });
+    // Amortize cost of dropping messages by dropping parsedMessages size to
+    // 80% so that it doesn't happen for every message after reaching the limit
+    const evictUntilSize = 0.8 * CURRENT_FRAME_MAXIMUM_SIZE_BYTES;
+    let droppedBytes = 0;
+    let indexToCutBefore = 0;
+    while (this.#parsedMessagesBytes - droppedBytes > evictUntilSize) {
+      droppedBytes += this.#parsedMessages[indexToCutBefore]!.sizeInBytes;
+      indexToCutBefore++;
+    }
+    this.#parsedMessages.splice(0, indexToCutBefore);
+    this.#parsedMessagesBytes -= droppedBytes;
+  }
+
+  // While paused, the time is frozen at the time known when pausing (or the first known time emitted
+  // after pausing), so it is never earlier than the receive time of the messages queued before the
+  // pause. An unknown time (before the first server time) is never frozen.
+  #getEmittedTime(): Time {
+    const knownTime = this.#getKnownTime();
+    if (knownTime == undefined) {
+      return this.#livePause.frozenTime() ?? ZERO_TIME;
+    }
+    return this.#livePause.currentTime(knownTime);
   }
 
   #setupPublishers(): void {
