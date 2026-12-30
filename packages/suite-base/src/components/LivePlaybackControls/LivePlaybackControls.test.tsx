@@ -31,6 +31,7 @@ describe("LivePlaybackControls", () => {
         noActiveData={noActiveData}
       >
         <LivePlaybackControls play={play} pause={pause} />
+        <button data-testid="control-outside-bar" />
       </MockMessagePipelineProvider>,
     );
 
@@ -71,12 +72,26 @@ describe("LivePlaybackControls", () => {
     expect(pause).toHaveBeenCalledTimes(1);
   });
 
-  it("should leave the space key to a focused control instead of toggling playback", () => {
+  it("should toggle playback once when pressing the space key on the focused live button", () => {
     // Given
     renderControls({ isPlaying: true });
 
     // When
     const keepsDefaultAction = fireEvent.keyDown(screen.getByTestId("live-play-button"), {
+      key: " ",
+    });
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(keepsDefaultAction).toBe(false);
+  });
+
+  it("should leave the space key to a focused control outside the live bar", () => {
+    // Given
+    renderControls({ isPlaying: true });
+
+    // When
+    const keepsDefaultAction = fireEvent.keyDown(screen.getByTestId("control-outside-bar"), {
       key: " ",
     });
 

@@ -3,7 +3,7 @@
 
 import { Pause20Filled, Pause20Regular, Play20Filled, Play20Regular } from "@fluentui/react-icons";
 import { Typography } from "@mui/material";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import HoverableIconButton from "@lichtblick/suite-base/components/HoverableIconButton";
@@ -59,6 +59,7 @@ export function LivePlaybackControls({
   const isPaused = useMessagePipeline(selectIsPaused);
   const disabled = !hasActiveData || presence === PlayerPresence.ERROR;
   const status = getLiveStatus({ isPaused, presence });
+  const rootRef = useRef<HTMLDivElement>(ReactNull);
 
   const togglePlayPause = useCallback(() => {
     if (disabled) {
@@ -74,8 +75,9 @@ export function LivePlaybackControls({
   const keyDownHandlers = useMemo(
     () => ({
       " ": (event: KeyboardEvent) => {
-        // Let Space activate the focused control instead of toggling the live data.
-        if (isFromInteractiveControl(event)) {
+        // Let Space activate a focused control outside the live bar instead of toggling the live
+        // data. Its own button keeps toggling it.
+        if (isFromInteractiveControl(event, { ignoreWithin: rootRef.current ?? undefined })) {
           return false;
         }
         togglePlayPause();
@@ -86,7 +88,7 @@ export function LivePlaybackControls({
   );
 
   return (
-    <div className={classes.root}>
+    <div className={classes.root} ref={rootRef}>
       <KeyListener global keyDownHandlers={keyDownHandlers} />
       <div className={classes.side}>
         <span

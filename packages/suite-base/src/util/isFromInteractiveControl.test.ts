@@ -44,4 +44,17 @@ describe("isFromInteractiveControl", () => {
     // Then
     expect(isFromInteractiveControl(event)).toBe(false);
   });
+
+  it("should return false for a key event on a control inside the element to ignore", () => {
+    // Given
+    document.body.innerHTML = "<div id='bar'><button><span id='target'></span></button></div>";
+
+    // When
+    const event = keyDownOn(document.getElementById("target")!);
+
+    // Then
+    expect(isFromInteractiveControl(event, { ignoreWithin: document.getElementById("bar")! })).toBe(
+      false,
+    );
+  });
 });

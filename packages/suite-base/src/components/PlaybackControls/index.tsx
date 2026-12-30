@@ -28,7 +28,7 @@ import {
   Previous20Regular,
 } from "@fluentui/react-icons";
 import { Tooltip } from "@mui/material";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Time, compare } from "@lichtblick/rostime";
 import { CreateEventDialog } from "@lichtblick/suite-base/components/CreateEventDialog";
@@ -89,6 +89,7 @@ export default function PlaybackControls({
   const [createEventDialogOpen, setCreateEventDialogOpen] = useState(false);
   const { currentUserType } = useCurrentUser();
   const eventsSupported = useEvents(selectEventsSupported);
+  const rootRef = useRef<HTMLDivElement>(ReactNull);
 
   const {
     playbackControlActions: { setRepeat },
@@ -131,8 +132,9 @@ export default function PlaybackControls({
   const keyDownHandlers = useMemo(
     () => ({
       " ": (event: KeyboardEvent) => {
-        // Let Space activate the focused control instead of toggling playback.
-        if (isFromInteractiveControl(event)) {
+        // Let Space activate a focused control outside the playback bar instead of toggling
+        // playback. Its own controls (play, seek, speed, …) keep toggling it.
+        if (isFromInteractiveControl(event, { ignoreWithin: rootRef.current ?? undefined })) {
           return false;
         }
         togglePlayPause();
@@ -159,7 +161,7 @@ export default function PlaybackControls({
     <>
       <RepeatAdapter play={play} seek={seek} repeatEnabled={repeat} />
       <KeyListener global keyDownHandlers={keyDownHandlers} />
-      <div className={classes.root}>
+      <div className={classes.root} ref={rootRef}>
         <div className={classes.scrubberWrapper}>
           <Scrubber onSeek={seek} />
         </div>
