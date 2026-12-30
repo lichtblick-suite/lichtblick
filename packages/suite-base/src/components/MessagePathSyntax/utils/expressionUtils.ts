@@ -110,8 +110,8 @@ export function fillInGlobalVariablesInPath(
 
         return {
           ...messagePathPart,
-          start: isNaN(start) ? 0 : start,
-          end: isNaN(end) ? Infinity : end,
+          start: Number.isNaN(start) ? 0 : start,
+          end: Number.isNaN(end) ? Infinity : end,
         };
       } else if (messagePathPart.type === "filter" && typeof messagePathPart.value === "object") {
         let value;

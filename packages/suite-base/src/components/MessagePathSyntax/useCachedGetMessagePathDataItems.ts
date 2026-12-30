@@ -45,24 +45,17 @@ import { filterMatches } from "./filterMatches";
 import { TypicalFilterNames } from "./isTypicalFilterName";
 import { messagePathStructures } from "./messagePathsForDatatype";
 import {
-  buildTopicPresenceMap,
-  expressionHasVariables,
   fillInGlobalVariablesInExpression,
-  fillInGlobalVariablesInPath,
   hasLegacyTopicCandidate,
-  normalizeLegacyTopicPath,
   parsePathWithLegacyFallback,
 } from "./utils/expressionUtils";
 
 export {
   buildTopicPresenceMap,
-  expressionHasVariables,
-  fillInGlobalVariablesInExpression,
   fillInGlobalVariablesInPath,
-  hasLegacyTopicCandidate,
   normalizeLegacyTopicPath,
-  parsePathWithLegacyFallback,
-};
+} from "./utils/expressionUtils";
+export { fillInGlobalVariablesInExpression, hasLegacyTopicCandidate, parsePathWithLegacyFallback };
 
 type ValueInMapRecord<T> = T extends Map<unknown, infer I> ? I : never;
 
