@@ -6,7 +6,13 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import ExpressionBuilder from "./builders/ExpressionBuilder";
-import { parseMessagePathExpression, tryParseMessagePathExpression } from "./parseExpression";
+import {
+  forEachPathLeaf,
+  mapPathLeaves,
+  parseMessagePathExpression,
+  tryParseMessagePathExpression,
+} from "./parseExpression";
+import { parseMessagePath, quoteTopicNameIfNeeded } from "./parseMessagePath";
 
 describe("parseMessagePathExpression", () => {
   describe("single paths and topic conventions", () => {
@@ -571,6 +577,81 @@ describe("parseMessagePathExpression", () => {
           { topicName: "3d_points", raw: "3d_points + 1" },
         ),
       );
+    });
+  });
+
+  describe("grammar parity and AST leaf helpers", () => {
+    it.each([
+      "/some0/nice_topic.with[99].stuff[0]",
+      "some0/nice_topic.with[99].stuff[0]",
+      "some_nice_topic",
+      String.raw`"/foo/bar".baz`,
+      String.raw`"\"/foo/bar\"".baz`,
+      String.raw`"\"".baz`,
+      String.raw`"\\".baz`,
+      String.raw`"\\a".baz`,
+      String.raw`/foo."/foo/bar".baz`,
+      String.raw`/foo."\"/foo/bar\"".baz`,
+      String.raw`/foo."\"".baz`,
+      String.raw`/foo."\\".baz`,
+      String.raw`/foo."\\a".baz`,
+      "/topic.foo[0].bar",
+      "/topic.foo[1:3].bar",
+      "/topic.foo[1:].bar",
+      "/topic.foo[:10].bar",
+      "/topic.foo[:].bar",
+      "/topic.foo[$a].bar",
+      "/topic.foo[$a:$b].bar",
+      "/topic.foo[$a:].bar",
+      "/topic.foo[$a:5].bar",
+      "/topic.foo[:$b].bar",
+      "/topic.foo[2:$b].bar",
+      `/topic{foo=='bar'}{baz!=2}.a[3].b{x>'y'}`,
+      `/topic.foo{bar==$}.a{bar!=$my_var_1}`,
+      "/",
+      "blah",
+      "blah.blah",
+      "100.field",
+      "3d_points",
+    ])("should match parseMessagePath output for well-formed path %s", (pathInput) => {
+      // Given / When
+      const legacy = parseMessagePath(pathInput);
+      const expr = parseMessagePathExpression(pathInput);
+
+      // Then
+      expect(legacy).toBeDefined();
+      expect(expr?.ast).toEqual({ type: "path", path: legacy });
+    });
+
+    it("should visit leaves left-to-right with early stop in forEachPathLeaf and preserve identity in mapPathLeaves", () => {
+      // Given
+      const expr = parseMessagePathExpression("abs(-/t.a + /t.b * 2)")!;
+      const visited: string[] = [];
+
+      // When
+      const completedAll = forEachPathLeaf(expr.ast, (leaf) => {
+        const first = leaf.messagePath[0];
+        visited.push(first?.type === "name" ? first.name : "");
+      });
+      const stoppedEarly = forEachPathLeaf(expr.ast, () => false);
+      const identityAst = mapPathLeaves(expr.ast, (leaf) => leaf);
+      const mappedAst = mapPathLeaves(expr.ast, (leaf) => ({
+        ...leaf,
+        topicName: "/renamed",
+      }));
+
+      // Then
+      expect(completedAll).toBe(true);
+      expect(visited).toEqual(["a", "b"]);
+      expect(stoppedEarly).toBe(false);
+      expect(identityAst).toBe(expr.ast);
+      expect(mappedAst).not.toBe(expr.ast);
+      const mappedTopics: string[] = [];
+      forEachPathLeaf(mappedAst, (leaf) => {
+        mappedTopics.push(leaf.topicName);
+      });
+      expect(mappedTopics).toEqual(["/renamed", "/renamed"]);
+      expect(quoteTopicNameIfNeeded("-camera")).toBe('"-camera"');
     });
   });
 });

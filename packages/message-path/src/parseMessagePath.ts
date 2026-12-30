@@ -23,8 +23,8 @@ const grammarObj = Grammar.fromCompiled(grammar);
 
 /** Wrap topic name in double quotes if it contains special characters */
 export function quoteTopicNameIfNeeded(name: string): string {
-  // Pattern should match `slashID` in grammar.ne
-  if (name.match(/^[a-zA-Z0-9_/-]+$/)) {
+  // Pattern should match `slashID` in grammar.ne without a leading '-' (which parses as unary minus in expressions)
+  if (name.match(/^[a-zA-Z0-9_/][a-zA-Z0-9_/-]*$/)) {
     return name;
   }
   return `"${name.replace(/[\\"]/g, (char) => `\\${char}`)}"`;

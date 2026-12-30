@@ -794,15 +794,23 @@ function recordTopic(currentTopic: string | undefined, nextTopic: string): strin
   return currentTopic;
 }
 
-function collectTopicName(ast: ExpressionNode): string | undefined {
-  let foundTopic: string | undefined;
+/**
+ * Iteratively visits every `"path"` leaf in an `ExpressionNode` in left-to-right order.
+ * Returning `false` from `visitor` stops traversal early and returns `false`; otherwise returns `true`.
+ */
+export function forEachPathLeaf(
+  ast: ExpressionNode,
+  visitor: (path: MessagePath) => boolean | void,
+): boolean {
   const stack: ExpressionNode[] = [ast];
 
   while (stack.length > 0) {
     const node = stack.pop()!;
     switch (node.type) {
       case "path":
-        foundTopic = recordTopic(foundTopic, node.path.topicName);
+        if (visitor(node.path) === false) {
+          return false;
+        }
         break;
       case "literal":
         break;
@@ -820,6 +828,53 @@ function collectTopicName(ast: ExpressionNode): string | undefined {
     }
   }
 
+  return true;
+}
+
+/**
+ * Transforms every `"path"` leaf in an `ExpressionNode`, preserving object identity (structural
+ * sharing) whenever `mapper` returns the same `MessagePath` reference.
+ */
+export function mapPathLeaves(
+  node: ExpressionNode,
+  mapper: (path: MessagePath) => MessagePath,
+): ExpressionNode {
+  switch (node.type) {
+    case "literal":
+      return node;
+    case "path": {
+      const nextPath = mapper(node.path);
+      return nextPath === node.path ? node : { type: "path", path: nextPath };
+    }
+    case "unary": {
+      const operand = mapPathLeaves(node.operand, mapper);
+      return operand === node.operand ? node : { ...node, operand };
+    }
+    case "binary": {
+      const left = mapPathLeaves(node.left, mapper);
+      const right = mapPathLeaves(node.right, mapper);
+      return left === node.left && right === node.right ? node : { ...node, left, right };
+    }
+    case "call": {
+      let changed = false;
+      const args: ExpressionNode[] = [];
+      for (const arg of node.args) {
+        const nextArg = mapPathLeaves(arg, mapper);
+        if (nextArg !== arg) {
+          changed = true;
+        }
+        args.push(nextArg);
+      }
+      return changed ? { ...node, args } : node;
+    }
+  }
+}
+
+function collectTopicName(ast: ExpressionNode): string | undefined {
+  let foundTopic: string | undefined;
+  forEachPathLeaf(ast, (path) => {
+    foundTopic = recordTopic(foundTopic, path.topicName);
+  });
   return foundTopic;
 }
 
