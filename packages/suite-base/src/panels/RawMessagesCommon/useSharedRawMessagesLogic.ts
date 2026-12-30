@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { MessagePath, MessagePathStructureItem } from "@lichtblick/message-path";
 import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
+import { extractLegacyScalarModifier } from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import {
   messagePathStructures,
   traverseStructure,
@@ -70,8 +71,15 @@ export function useSharedRawMessagesLogic<T extends SharedConfig>({
     [topicPath, topicsByName],
   );
 
-  const topicRosPath: MessagePath | undefined =
-    parsedExpression?.ast.type === "path" ? parsedExpression.ast.path : undefined;
+  const topicRosPath: MessagePath | undefined = useMemo(() => {
+    if (!parsedExpression) {
+      return undefined;
+    }
+    if (parsedExpression.ast.type === "path") {
+      return parsedExpression.ast.path;
+    }
+    return extractLegacyScalarModifier(parsedExpression)?.path;
+  }, [parsedExpression]);
 
   const topic: Topic | undefined =
     parsedExpression?.topicName != undefined ? topicsByName[parsedExpression.topicName] : undefined;

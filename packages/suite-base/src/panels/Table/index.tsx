@@ -38,6 +38,8 @@ import Table from "./Table";
 type Config = { topicPath: string };
 type Props = { config: Config; saveConfig: SaveConfig<Config> };
 
+const TABLE_VALID_TYPES = ["message", "array"] as const;
+
 const useStyles = makeStyles()(() => ({
   toolbar: {
     paddingBlock: 0,
@@ -93,7 +95,12 @@ function TablePanel({ config, saveConfig }: Props) {
   return (
     <Stack flex="auto" overflow="hidden" position="relative">
       <PanelToolbar className={classes.toolbar}>
-        <MessagePathInput index={0} path={topicPath} onChange={onTopicPathChange} />
+        <MessagePathInput
+          index={0}
+          path={topicPath}
+          onChange={onTopicPathChange}
+          validTypes={TABLE_VALID_TYPES}
+        />
       </PanelToolbar>
       {topicPath.length === 0 && <EmptyState>No topic selected</EmptyState>}
       {topicPath.length !== 0 && cachedMessages.length === 0 && (

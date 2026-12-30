@@ -18,8 +18,9 @@ export type HandleFrameProps = {
 export function normalizePieChartData(extractedData: unknown[]): Float32Array | undefined {
   try {
     const numericData = extractedData.flat().map((item) => Number(item));
-    if (numericData.length > 0 && !numericData.some(Number.isNaN)) {
-      return new Float32Array(numericData);
+    const typed = new Float32Array(numericData);
+    if (typed.length > 0 && typed.every((v) => Number.isFinite(v))) {
+      return typed;
     }
   } catch {
     // Keep data as undefined if conversion fails

@@ -45,5 +45,5 @@ Callable as suffix methods (`/x.abs()`, `/x.mul(3.6)`), prefix calls (`abs(/moto
 ### Edge Cases & Precision
 - **Missing or `null` fields**: Produce no output value for that message.
 - **`NaN` & `±Infinity`**: Displayed directly in Raw Messages; rendered as line gaps in Plot.
-- **`bigint` & 64-bit timestamps**: Integer `+`, `-`, `*`, `%`, and bounded non-negative `**` (`<= 64`) preserve exact `bigint` values. Scaling `bigint` nanosecond timestamps (e.g. `/imu.stamp_ns.mul(1e-9)` or `/imu.stamp_ns / 1e9`) uses quotient + remainder arithmetic to preserve sub-microsecond float64 precision.
+- **`bigint` & 64-bit timestamps**: Integer `+`, `-`, `*`, `%`, and bounded non-negative `**` (exponent `<= 64` and `abs(base) <= 2^64 - 1`) preserve exact `bigint` values. Scaling `bigint` nanosecond timestamps (e.g. `/imu.stamp_ns.mul(1e-9)` or `/imu.stamp_ns / 1e9`) uses quotient + remainder arithmetic to preserve sub-microsecond float64 precision.
 - **Scope boundary vs. User Scripts**: Message path expressions handle stateless, single-message inline transforms. Multi-topic joins, stateful filtering across messages, and synthetic custom schemas belong in **User Scripts**.

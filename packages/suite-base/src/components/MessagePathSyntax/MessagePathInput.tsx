@@ -190,6 +190,10 @@ function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
   return false;
 }
 
+function isNumericPrimitiveItem(item: MessagePathStructureItem | undefined): boolean {
+  return item?.structureType === "primitive" && NUMERIC_PRIMITIVE_TYPES.has(item.primitiveType);
+}
+
 function isNumericMathTarget(item: MessagePathStructureItem | undefined): boolean {
   if (!item) {
     return false;
@@ -198,7 +202,12 @@ function isNumericMathTarget(item: MessagePathStructureItem | undefined): boolea
     return NUMERIC_PRIMITIVE_TYPES.has(item.primitiveType);
   }
   if (item.structureType === "message") {
-    return "sec" in item.nextByName && "nsec" in item.nextByName;
+    const keys = Object.keys(item.nextByName);
+    return (
+      keys.length === 2 &&
+      isNumericPrimitiveItem(item.nextByName.sec) &&
+      isNumericPrimitiveItem(item.nextByName.nsec)
+    );
   }
   return false;
 }
