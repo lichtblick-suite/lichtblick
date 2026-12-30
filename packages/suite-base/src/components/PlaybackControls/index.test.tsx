@@ -33,7 +33,7 @@ describe("PlaybackControls", () => {
               <TimelineInteractionStateProvider>
                 <MockMessagePipelineProvider
                   isPlaying
-                  capabilities={[PLAYER_CAPABILITIES.playbackControl]}
+                  capabilities={[PLAYER_CAPABILITIES.playbackControl, PLAYER_CAPABILITIES.setSpeed]}
                   startPlayback={play}
                   pausePlayback={pause}
                   seekPlayback={seek}
@@ -45,6 +45,7 @@ describe("PlaybackControls", () => {
                     seek={seek}
                     getTimeInfo={() => ({})}
                   />
+                  <button data-testid="control-outside-bar" />
                 </MockMessagePipelineProvider>
               </TimelineInteractionStateProvider>
             </EventsProvider>
@@ -68,12 +69,29 @@ describe("PlaybackControls", () => {
     expect(pause).toHaveBeenCalledTimes(1);
   });
 
-  it("should leave the space key to a focused control instead of toggling playback", () => {
+  it("should toggle playback when pressing the space key on the focused speed dropdown", () => {
     // Given
     renderPlayingControls();
 
     // When
-    const keepsDefaultAction = fireEvent.keyDown(screen.getByTestId("play-button"), { key: " " });
+    const keepsDefaultAction = fireEvent.keyDown(
+      screen.getByTestId("PlaybackSpeedControls-Dropdown"),
+      { key: " " },
+    );
+
+    // Then
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(keepsDefaultAction).toBe(false);
+  });
+
+  it("should leave the space key to a focused control outside the playback bar", () => {
+    // Given
+    renderPlayingControls();
+
+    // When
+    const keepsDefaultAction = fireEvent.keyDown(screen.getByTestId("control-outside-bar"), {
+      key: " ",
+    });
 
     // Then
     expect(pause).not.toHaveBeenCalled();

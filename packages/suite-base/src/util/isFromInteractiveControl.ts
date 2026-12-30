@@ -7,8 +7,18 @@ const INTERACTIVE_CONTROL_SELECTOR =
 /**
  * Returns whether a keyboard event targets a focused control that the key activates itself, such
  * as Space on a button. Global shortcuts should let these events through.
+ *
+ * Controls inside `ignoreWithin`, such as the playback bar that owns the shortcut, are not counted,
+ * so the shortcut still applies to them (e.g. Space plays after picking a speed).
  */
-export function isFromInteractiveControl(event: KeyboardEvent): boolean {
+export function isFromInteractiveControl(
+  event: KeyboardEvent,
+  { ignoreWithin }: { ignoreWithin?: Element } = {},
+): boolean {
   const { target } = event;
-  return target instanceof Element && target.closest(INTERACTIVE_CONTROL_SELECTOR) != undefined;
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  const control = target.closest(INTERACTIVE_CONTROL_SELECTOR);
+  return control != undefined && ignoreWithin?.contains(control) !== true;
 }
