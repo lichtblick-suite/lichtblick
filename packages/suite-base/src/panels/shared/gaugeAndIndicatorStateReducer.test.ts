@@ -22,6 +22,7 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import { stateReducer, getSingleDataItem } from "./gaugeAndIndicatorStateReducer";
 
 jest.mock("@lichtblick/message-path", () => ({
+  ...jest.requireActual("@lichtblick/message-path"),
   parseMessagePathExpression: jest.fn(),
 }));
 
