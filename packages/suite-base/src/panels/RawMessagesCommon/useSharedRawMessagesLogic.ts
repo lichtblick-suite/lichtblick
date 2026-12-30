@@ -78,7 +78,7 @@ export function useSharedRawMessagesLogic<T extends SharedConfig>({
     if (parsedExpression.ast.type === "path") {
       return parsedExpression.ast.path;
     }
-    return extractLegacyScalarModifier(parsedExpression)?.path;
+    return extractLegacyScalarModifier(parsedExpression)?.path as MessagePath | undefined;
   }, [parsedExpression]);
 
   const topic: Topic | undefined =
