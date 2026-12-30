@@ -12,7 +12,7 @@ name: Dependabot
 on:
   - pull_request_target
 
-# All writes go through LICHTBLICK_GITHUB_TOKEN, scoped to the steps that need it.
+# All writes go through the non-bypass lichtblick-pr-helper GitHub App, minted only after yarn steps finish.
 permissions:
   contents: read
   pull-requests: read
@@ -54,6 +54,13 @@ jobs:
 
       - run: yarn dedupe
 
+      - name: Generate PR helper token
+        id: app_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.PR_HELPER_APP_ID }}
+          private-key: ${{ secrets.PR_HELPER_APP_PRIVATE_KEY }}
+
       - name: Commit yarn.lock
         run: |
           git config user.name "dependabot[bot]"
@@ -62,8 +69,8 @@ jobs:
           git commit -m '[dependabot skip] Fix yarn.lock' --allow-empty
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${HEAD_REF}"
         env:
-          # A PAT is required so the push triggers workflows; GITHUB_TOKEN pushes don't.
-          GH_TOKEN: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          # A GitHub App token is used so the push triggers workflows; GITHUB_TOKEN pushes don't.
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
           REPO: ${{ github.repository }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
 
@@ -81,4 +88,4 @@ jobs:
           gh pr merge --auto --merge "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}

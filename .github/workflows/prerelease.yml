@@ -40,12 +40,20 @@ permissions:
 jobs:
   prerelease:
     runs-on: macos-latest
+    environment: prerelease
 
     steps:
+      - name: Generate release bot token
+        id: app_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          token: ${{ steps.app_token.outputs.token }}
           ref: ${{ github.event.inputs.branch }}
           fetch-depth: 0
 
@@ -70,7 +78,6 @@ jobs:
       - name: Calculate next rc version
         id: next_version
         run: |
-          yarn add semver
           node <<'EOF'
           const fs = require("fs");
           const semver = require("semver");
@@ -97,6 +104,10 @@ jobs:
             nextVersion = semver.inc(stableBase, versionType, "rc");
           }
 
+          if (!nextVersion || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$/.test(nextVersion)) {
+            throw new Error(`Invalid prerelease version computed: ${nextVersion}`);
+          }
+
           console.log("Next prerelease version:", nextVersion);
           fs.appendFileSync(process.env.GITHUB_ENV, `version=${nextVersion}\n`);
           EOF
@@ -110,13 +121,13 @@ jobs:
           yarn run web:build:prod
 
       - name: Build Windows
-        run: yarn run package:win --config.extraMetadata.version=${{ env.version }}
+        run: yarn run package:win --config.extraMetadata.version="$version"
 
       - name: Build Linux
-        run: yarn run package:linux --config.extraMetadata.version=${{ env.version }}
+        run: yarn run package:linux --config.extraMetadata.version="$version"
 
       - name: Build macOS
-        run: yarn run package:darwin --config.extraMetadata.version=${{ env.version }}
+        run: yarn run package:darwin --config.extraMetadata.version="$version"
 
       - name: Create web static files tarball
         run: tar -czf dist/lichtblick-web.tar.gz -C web/.webpack .
@@ -131,7 +142,7 @@ jobs:
           body: ${{ github.event.inputs.release_notes }}
           generateReleaseNotes: ${{ github.event.inputs.release_notes == '' }}
           prerelease: true
-          token: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          token: ${{ steps.app_token.outputs.token }}
           artifacts: |
             dist/lichtblick-${{ env.version }}-linux-amd64.deb
             dist/lichtblick-${{ env.version }}-linux-x64.tar.gz

@@ -24,11 +24,19 @@ jobs:
       github.event.pull_request.merged == true &&
       (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
     runs-on: macos-latest
+    environment: release
     steps:
+      - name: Generate release bot token
+        id: app_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          token: ${{ steps.app_token.outputs.token }}
           ref: main
           # Full history is required for the ancestry-based duplicate-release detection below.
           fetch-depth: 0
@@ -84,11 +92,18 @@ jobs:
       - name: Get new version
         if: env.already_released != 'true'
         id: get_version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          SEMVER_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$VERSION" =~ $SEMVER_RE ]]; then
+            echo "Invalid release version in package.json: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_ENV"
 
       - name: Update Sonar version
         if: env.already_released != 'true'
-        run: sed -i "" "s/^sonar.projectVersion=.*/sonar.projectVersion=${{ env.version }}/" sonar-project.properties
+        run: sed -i "" "s/^sonar.projectVersion=.*/sonar.projectVersion=${version}/" sonar-project.properties
 
       - name: Commit and tag
         if: env.already_released != 'true'
@@ -96,8 +111,8 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git add package.json packages/suite/package.json yarn.lock sonar-project.properties
-          git commit -m "chore: release v${{ env.version }} [skip actions]"
-          git tag "v${{ env.version }}"
+          git commit -m "chore: release v${version} [skip actions]"
+          git tag "v${version}"
           git push origin main --tags
 
       # Retry path: the bump/commit/tag already landed on main in a previous attempt.
@@ -108,9 +123,9 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git reset --hard "${{ env.release_commit_sha }}"
-          git tag -f "v${{ env.version }}"
-          git push --force origin "v${{ env.version }}"
+          git reset --hard "$release_commit_sha"
+          git tag -f "v${version}"
+          git push --force origin "v${version}"
 
       - name: Build prod files
         run: |
@@ -136,7 +151,7 @@ jobs:
           name: "v${{ env.version }}"
           commit: main
           generateReleaseNotes: true
-          token: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          token: ${{ steps.app_token.outputs.token }}
           artifacts: |
             dist/lichtblick-${{ env.version }}-linux-amd64.deb
             dist/lichtblick-${{ env.version }}-linux-x64.tar.gz
@@ -152,4 +167,4 @@ jobs:
       - name: Trigger SonarCloud analysis
         run: gh workflow run sonarqube.yml --ref main
         env:
-          GH_TOKEN: ${{ secrets.LICHTBLICK_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
