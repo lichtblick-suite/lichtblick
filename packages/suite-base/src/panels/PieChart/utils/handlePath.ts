@@ -6,7 +6,7 @@
 
 import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { expressionHasVariables } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { expressionHasVariables } from "@lichtblick/suite-base/components/MessagePathSyntax/utils/expressionUtils";
 
 import { normalizePieChartData } from "./handleFrame";
 import type { PieChartState, PieChartAction } from "../types";

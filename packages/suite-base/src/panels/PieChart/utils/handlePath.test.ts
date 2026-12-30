@@ -12,6 +12,7 @@ import { handlePath } from "./handlePath";
 import type { PieChartAction } from "../types";
 
 jest.mock("@lichtblick/message-path", () => ({
+  ...jest.requireActual("@lichtblick/message-path"),
   parseMessagePathExpression: jest.fn(),
 }));
 

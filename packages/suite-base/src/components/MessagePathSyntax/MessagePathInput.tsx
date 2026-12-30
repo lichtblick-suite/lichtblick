@@ -19,15 +19,10 @@ import { useCallback, useMemo } from "react";
 
 import { filterMap } from "@lichtblick/den/collection";
 import {
-  ExpressionNode,
   quoteTopicNameIfNeeded,
   parseMessagePath,
   tryParseMessagePathExpression,
   MessagePath,
-  MessagePathExpression,
-  MessagePathPart,
-  MessagePathStructureItem,
-  MessagePathStructureItemMessage,
   PrimitiveType,
 } from "@lichtblick/message-path";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
@@ -42,7 +37,6 @@ import { useStructuredItemsByPath } from "@lichtblick/suite-base/components/Mess
 import useGlobalVariables, {
   GlobalVariables,
 } from "@lichtblick/suite-base/hooks/useGlobalVariables";
-import { Topic } from "@lichtblick/suite-base/players/types";
 
 import { extractLegacyScalarModifier } from "./evaluateMessagePathExpression";
 import {
@@ -51,6 +45,11 @@ import {
   messagePathsForStructure,
   validTerminatingStructureItem,
 } from "./messagePathsForDatatype";
+import {
+  hasUnquotedCompoundSyntax,
+  isFiniteNumericString,
+  validateCompoundExpression,
+} from "./utils/validateCompoundExpression";
 
 export function tryToSetDefaultGlobalVar(
   variableName: string,
@@ -113,179 +112,6 @@ function getExamplePrimitive(primitiveType: PrimitiveType) {
     case "int64":
       return "0";
   }
-}
-
-const NUMERIC_PRIMITIVE_TYPES: ReadonlySet<string> = new Set([
-  "float32",
-  "float64",
-  "int8",
-  "uint8",
-  "int16",
-  "uint16",
-  "int32",
-  "uint32",
-  "int64",
-  "uint64",
-]);
-
-const COMPOUND_SYNTAX_CHARS: ReadonlySet<string> = new Set([" ", "\t", "(", ")", "+", "*", "%"]);
-
-function isCompoundSyntaxAt(input: string, idx: number): boolean {
-  const ch = input[idx]!;
-  return COMPOUND_SYNTAX_CHARS.has(ch) || (ch === "." && input[idx + 1] === "@");
-}
-
-function skipInputQuote(input: string, start: number, quote: '"' | "'"): number {
-  let idx = start + 1;
-  while (idx < input.length) {
-    if (quote === '"' && input[idx] === "\\") {
-      idx += 2;
-      continue;
-    }
-    if (input[idx] === quote) {
-      return idx + 1;
-    }
-    idx += 1;
-  }
-  return idx;
-}
-
-function hasUnquotedCompoundSyntax(input: string): boolean {
-  let idx = 0;
-  while (idx < input.length) {
-    const ch = input[idx]!;
-    if (ch === '"' || ch === "'") {
-      idx = skipInputQuote(input, idx, ch);
-      continue;
-    }
-    if (isCompoundSyntaxAt(input, idx)) {
-      return true;
-    }
-    idx += 1;
-  }
-  return false;
-}
-
-type SlicePart = Extract<MessagePathPart, { type: "slice" }>;
-
-function sameSliceBound(a: SlicePart["start"], b: SlicePart["end"]): boolean {
-  if (typeof a === "object" && typeof b === "object") {
-    return a.variableName === b.variableName;
-  }
-  return a === b;
-}
-
-function hasUnfilteredMultiSlice(rosPath: MessagePath): boolean {
-  const parts = rosPath.messagePath;
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i]!;
-    if (
-      part.type === "slice" &&
-      !sameSliceBound(part.start, part.end) &&
-      parts[i + 1]?.type !== "filter"
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isNumericPrimitiveItem(item: MessagePathStructureItem | undefined): boolean {
-  return item?.structureType === "primitive" && NUMERIC_PRIMITIVE_TYPES.has(item.primitiveType);
-}
-
-function isNumericMathTarget(item: MessagePathStructureItem | undefined): boolean {
-  if (!item) {
-    return false;
-  }
-  if (item.structureType === "primitive") {
-    return NUMERIC_PRIMITIVE_TYPES.has(item.primitiveType);
-  }
-  if (item.structureType === "message") {
-    const keys = Object.keys(item.nextByName);
-    return (
-      keys.length === 2 &&
-      isNumericPrimitiveItem(item.nextByName.sec) &&
-      isNumericPrimitiveItem(item.nextByName.nsec)
-    );
-  }
-  return false;
-}
-
-function isValidMathLeaf(
-  rosPath: MessagePath,
-  topicsByName: ReadonlyMap<string, Topic>,
-  structures: Record<string, MessagePathStructureItemMessage>,
-  globalVariables: GlobalVariables,
-  setGlobalVariables: (arg0: GlobalVariables) => void,
-): boolean {
-  if (hasUnfilteredMultiSlice(rosPath)) {
-    return false;
-  }
-  if (getFirstInvalidVariableFromRosPath(rosPath, globalVariables, setGlobalVariables)) {
-    return false;
-  }
-  const leafTopic = topicsByName.get(rosPath.topicName);
-  if (!leafTopic) {
-    return false;
-  }
-  if (leafTopic.schemaName == undefined) {
-    return true;
-  }
-  const rootStructure = structures[leafTopic.schemaName];
-  if (!rootStructure) {
-    return false;
-  }
-  const traversal = traverseStructure(rootStructure, rosPath.messagePath);
-  return traversal.valid && isNumericMathTarget(traversal.structureItem);
-}
-
-function validateCompoundExpression(
-  expression: MessagePathExpression,
-  topicsByName: ReadonlyMap<string, Topic>,
-  structures: Record<string, MessagePathStructureItemMessage>,
-  globalVariables: GlobalVariables,
-  setGlobalVariables: (arg0: GlobalVariables) => void,
-  validTypes: readonly string[] | undefined,
-): boolean {
-  if (expression.topicName == undefined) {
-    return false;
-  }
-  if (
-    validTypes != undefined &&
-    !validTypes.includes("primitive") &&
-    !validTypes.some((t) => NUMERIC_PRIMITIVE_TYPES.has(t))
-  ) {
-    return false;
-  }
-
-  const stack: ExpressionNode[] = [expression.ast];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    switch (node.type) {
-      case "path":
-        if (
-          !isValidMathLeaf(node.path, topicsByName, structures, globalVariables, setGlobalVariables)
-        ) {
-          return false;
-        }
-        break;
-      case "literal":
-        break;
-      case "unary":
-        stack.push(node.operand);
-        break;
-      case "binary":
-        stack.push(node.right, node.left);
-        break;
-      case "call":
-        for (const arg of node.args) {
-          stack.push(arg);
-        }
-        break;
-    }
-  }
-  return true;
 }
 
 /**
@@ -673,8 +499,8 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
       expressionResult.value,
       topicsByName,
       structures,
-      globalVariables,
-      setGlobalVariables,
+      (leaf) =>
+        getFirstInvalidVariableFromRosPath(leaf, globalVariables, setGlobalVariables) != undefined,
       validTypes,
     );
   }, [
@@ -688,13 +514,7 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     validTypes,
   ]);
 
-  const isNumericReferenceLine = useMemo(() => {
-    if (supportsMathModifiers !== true) {
-      return false;
-    }
-    const trimmed = path.trim();
-    return trimmed.length > 0 && Number.isFinite(Number(trimmed));
-  }, [path, supportsMathModifiers]);
+  const isNumericReferenceLine = supportsMathModifiers === true && isFiniteNumericString(path);
 
   const hasPathError = isCompoundInput
     ? !isValidCompound

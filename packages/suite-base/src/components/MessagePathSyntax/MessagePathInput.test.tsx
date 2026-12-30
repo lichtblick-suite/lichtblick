@@ -281,88 +281,71 @@ describe("MessagePathInput Component", () => {
       plotDerivative.unmount();
     });
 
-    it("should validate slices, time structs, unary ops, variables, validTypes, untyped topics, and quoted invalid compound syntax", () => {
-      // Given
-      mockTopics = [
-        { name: "/motor", schemaName: "custom/Motor" },
-        { name: "/untyped" },
-        { name: "/missing_schema", schemaName: "UnknownSchema" },
-      ];
-      mockDatatypes = new Map([
-        [
-          "custom/Motor",
-          {
-            definitions: [
-              { name: "cmd", type: "float64", isArray: false, isComplex: false },
-              { name: "arr", type: "float64", isArray: true, isComplex: false },
-              { name: "stamp", type: "builtin_interfaces/Time", isArray: false, isComplex: true },
-            ],
-          },
-        ],
-        [
-          "builtin_interfaces/Time",
-          {
-            definitions: [
-              { name: "sec", type: "int32", isArray: false, isComplex: false },
-              { name: "nsec", type: "uint32", isArray: false, isComplex: false },
-            ],
-          },
-        ],
-      ]);
+    describe("compound expression validation", () => {
+      beforeEach(() => {
+        mockTopics = [
+          { name: "/motor", schemaName: "custom/Motor" },
+          { name: "/untyped" },
+          { name: "/missing_schema", schemaName: "UnknownSchema" },
+        ];
+        mockDatatypes = new Map([
+          [
+            "custom/Motor",
+            {
+              definitions: [
+                { name: "cmd", type: "float64", isArray: false, isComplex: false },
+                { name: "arr", type: "float64", isArray: true, isComplex: false },
+                { name: "stamp", type: "builtin_interfaces/Time", isArray: false, isComplex: true },
+              ],
+            },
+          ],
+          [
+            "builtin_interfaces/Time",
+            {
+              definitions: [
+                { name: "sec", type: "int32", isArray: false, isComplex: false },
+                { name: "nsec", type: "uint32", isArray: false, isComplex: false },
+              ],
+            },
+          ],
+        ]);
+        (useGlobalVariables as jest.Mock).mockReturnValue({
+          globalVariables: { i: 0 },
+          setGlobalVariables: jest.fn(),
+        });
+      });
 
-      // When / Then: unary negation and Time struct arithmetic are valid
-      for (const validPath of ["-/motor.cmd", "/motor.stamp + 1", "/untyped.x + 1"]) {
-        const view = renderComponent({ path: validPath });
+      it.each([
+        ["unary negation", "-/motor.cmd", undefined],
+        ["Time struct arithmetic", "/motor.stamp + 1", undefined],
+        ["untyped topic expression", "/untyped.x + 1", undefined],
+        ["equal variable slice bounds", "/motor.arr[$i:$i] * 2", undefined],
+        ["legacy .@abs on array slices", "/motor.arr[:].@abs", undefined],
+        ["positive numeric reference line", "5", true],
+        ["negative numeric reference line", "-3.5", true],
+      ])("should accept valid %s (%s)", (_label, validPath, supportsMathModifiers) => {
+        // When
+        renderComponent({ path: validPath, supportsMathModifiers });
+
+        // Then
         expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
-        view.unmount();
-      }
+      });
 
-      // When / Then: unfiltered multi-slice, missing topic/schema, unset variable, and invalid quoted compound syntax error
-      for (const invalidPath of [
-        "/motor.arr[:] * 2",
-        "/unknown.cmd + 1",
-        "/missing_schema.cmd + 1",
-        "/motor.arr[$unset] * 2",
-        '"/motor \\"x\\"" +',
-      ]) {
-        const view = renderComponent({ path: invalidPath });
+      it.each([
+        ["unfiltered multi-slice", "/motor.arr[:] * 2", undefined],
+        ["unknown topic", "/unknown.cmd + 1", undefined],
+        ["missing schema", "/missing_schema.cmd + 1", undefined],
+        ["unset slice variable", "/motor.arr[$unset] * 2", undefined],
+        ["malformed quoted compound syntax", '"/motor \\"x\\"" +', undefined],
+        ["topic-free constant expression", "2 * 4", undefined],
+        ["non-numeric validTypes", "/motor.cmd + 1", ["string"] as const],
+      ])("should reject invalid %s (%s)", (_label, invalidPath, validTypes) => {
+        // When
+        renderComponent({ path: invalidPath, validTypes });
+
+        // Then
         expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
-        view.unmount();
-      }
-
-      // When / Then: non-numeric validTypes rejects compound arithmetic
-      const nonNumericTarget = renderComponent({
-        path: "/motor.cmd + 1",
-        validTypes: ["string"],
       });
-      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
-      nonNumericTarget.unmount();
-
-      // When / Then: topic-free compound expression is rejected for message-driven panels
-      const topicFree = renderComponent({ path: "2 * 4" });
-      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
-      topicFree.unmount();
-
-      // When / Then: equal variable slice bounds [$i:$i] are accepted when $i is defined
-      (useGlobalVariables as jest.Mock).mockReturnValue({
-        globalVariables: { i: 0 },
-        setGlobalVariables: jest.fn(),
-      });
-      const equalVarSlice = renderComponent({ path: "/motor.arr[$i:$i] * 2" });
-      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
-      equalVarSlice.unmount();
-
-      // When / Then: legacy .@abs on array slices is accepted when multi-slices are allowed
-      const legacySlice = renderComponent({ path: "/motor.arr[:].@abs" });
-      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
-      legacySlice.unmount();
-
-      // When / Then: numeric reference lines (-3.5, 5) are accepted when supportsMathModifiers is true
-      for (const refLine of ["5", "-3.5"]) {
-        const refView = renderComponent({ path: refLine, supportsMathModifiers: true });
-        expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
-        refView.unmount();
-      }
     });
 
     it("should keep topic autocomplete active when typing digits", async () => {
