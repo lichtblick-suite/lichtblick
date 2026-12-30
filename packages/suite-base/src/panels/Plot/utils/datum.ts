@@ -71,8 +71,9 @@ export type ChartDatum = { y: number; value: OriginalValue };
  * Resolves a raw message-path item into a chart-safe {y, value} pair.
  * Returns undefined when the item cannot be plotted at all.
  *
- * A `null` or non-finite (`NaN`, `±Infinity`) item represents a gap: `y` is NaN (breaks the
- * line/segment) and `value` stays `null` so CSV export and tooltips render blank.
+ * A `null` or non-finite (`NaN`, `±Infinity`) item represents a gap (`y` is NaN to break the
+ * line/segment). `null` and `NaN` keep `value: null` so CSV export and tooltips render blank,
+ * while `±Infinity` preserves its original value for CSV export and tooltips.
  */
 export function resolveChartDatum(item: unknown): ChartDatum | undefined {
   if (!isChartValue(item)) {
@@ -87,7 +88,7 @@ export function resolveChartDatum(item: unknown): ChartDatum | undefined {
     return undefined;
   }
   if (!Number.isFinite(chartValue)) {
-    return { y: Number.NaN, value: null };
+    return { y: Number.NaN, value: Number.isNaN(chartValue) ? null : item };
   }
   return { y: chartValue, value: item };
 }

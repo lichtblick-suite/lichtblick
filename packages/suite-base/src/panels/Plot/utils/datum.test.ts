@@ -113,11 +113,17 @@ describe("Chart Value Utilities", () => {
       expect(resolveChartDatum(value)).toEqual({ y: value, value });
     });
 
-    it("should map NaN and signed Infinity values to a gap with null value", () => {
+    it("should map NaN to a gap with null value and signed Infinity to a gap preserving original value", () => {
       // Given / When / Then
       expect(resolveChartDatum("not-a-number")).toEqual({ y: NaN, value: null });
-      expect(resolveChartDatum(Number.POSITIVE_INFINITY)).toEqual({ y: NaN, value: null });
-      expect(resolveChartDatum(Number.NEGATIVE_INFINITY)).toEqual({ y: NaN, value: null });
+      expect(resolveChartDatum(Number.POSITIVE_INFINITY)).toEqual({
+        y: NaN,
+        value: Number.POSITIVE_INFINITY,
+      });
+      expect(resolveChartDatum(Number.NEGATIVE_INFINITY)).toEqual({
+        y: NaN,
+        value: Number.NEGATIVE_INFINITY,
+      });
     });
 
     it("should resolve Time objects using toSec", () => {

@@ -877,7 +877,7 @@ describe("TimestampDatasetsBuilder", () => {
     ]);
     expect(result.datasetsByConfigIndex[2]?.data).toEqual([
       { x: 0, y: -5, value: -5 },
-      { x: 1, y: NaN, value: null },
+      { x: 1, y: NaN, value: Number.NEGATIVE_INFINITY },
       { x: 2, y: -5, value: -5 },
     ]);
   });
@@ -906,6 +906,7 @@ describe("TimestampDatasetsBuilder", () => {
     // Then
     expect(data.length).toBeLessThanOrEqual(200);
     expect(nanCount).toBe(1);
+    expect(result.datasetsByConfigIndex[0]?.pointRadius).toBeGreaterThan(0);
   });
 
   it("should keep combined finite and gap points within MAX_POINTS for alternating finite/gap runs", async () => {

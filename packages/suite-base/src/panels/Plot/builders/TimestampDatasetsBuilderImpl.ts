@@ -258,6 +258,27 @@ function coalesceGapIndices(
   return interleaveGaps(items, firstIndex, finiteIndices);
 }
 
+function countFiniteItems(items: readonly IndexedDatum[]): number {
+  let count = 0;
+  for (const item of items) {
+    if (!Number.isNaN(item.y)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function countRetainedFinite(allData: readonly IndexedDatum[], indices: readonly number[]): number {
+  let count = 0;
+  for (const index of indices) {
+    const item = allData[index];
+    if (item != undefined && !Number.isNaN(item.y)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export class TimestampDatasetsBuilderImpl {
   #seriesByKey = new Map<SeriesConfigKey, Series>();
 
@@ -348,6 +369,12 @@ export class TimestampDatasetsBuilderImpl {
       // dissapear when zooming in.
       const min = Math.min(downsampleViewport.width, maxPoints);
 
+      // We only need to add the NaN entry if using lines and there is both full and current data
+      // to create a discontinuity after the full data.
+      let shouldAddNan =
+        dataset.showLine === true && series.full.length > 0 && series.current.length > 0;
+      const coalesceBudget = shouldAddNan ? Math.max(1, maxPoints - 1) : maxPoints;
+
       let downsampledIndices =
         items.length < min
           ? items.map((item) => item.index)
@@ -356,20 +383,21 @@ export class TimestampDatasetsBuilderImpl {
             : downsampleScatter(items, downsampleViewport);
 
       if (items.length >= min && dataset.showLine === true) {
-        downsampledIndices = coalesceGapIndices(items, downsampledIndices, maxPoints);
+        downsampledIndices = coalesceGapIndices(items, downsampledIndices, coalesceBudget);
       }
 
       // When a series is downsampled the points are disabled as a visual indicator that
-      // data is downsampled.
+      // data is downsampled. Only disable markers when finite samples were actually dropped,
+      // so isolated finite points between coalesced gaps stay visible.
       //
       // If show line is false then we must show points otherwise nothing will be displayed
-      if (downsampledIndices.length < items.length && dataset.showLine === true) {
+      if (
+        dataset.showLine === true &&
+        downsampledIndices.length < items.length &&
+        countRetainedFinite(allData, downsampledIndices) < countFiniteItems(items)
+      ) {
         dataset.pointRadius = 0;
       }
-
-      // We only need to add the NaN entry if using lines and there is both full and current data
-      // to create a discontinuity after the full data.
-      let shouldAddNan = dataset.showLine === true && series.full.length > 0;
 
       for (const index of downsampledIndices) {
         const item = allData[index];
@@ -382,11 +410,14 @@ export class TimestampDatasetsBuilderImpl {
         // later in the data
         if (shouldAddNan && index >= series.full.length) {
           shouldAddNan = false;
-          dataset.data.push({
-            x: NaN,
-            y: NaN,
-            value: NaN,
-          });
+          const prevY = dataset.data.at(-1)?.y;
+          if (!Number.isNaN(item.y) && (prevY == undefined || !Number.isNaN(prevY))) {
+            dataset.data.push({
+              x: NaN,
+              y: NaN,
+              value: NaN,
+            });
+          }
         }
 
         dataset.data.push({
