@@ -3800,7 +3800,7 @@ __metadata:
     typescript: "npm:6.0.3"
     use-debounce: "npm:10.1.1"
     use-immer: "npm:0.11.0"
-    uuid: "npm:14.0.0"
+    uuid: "npm:14.0.3"
     vm-browserify: "npm:1.1.2"
     webpack: "npm:5.108.3"
     zustand: "npm:4.5.7"
