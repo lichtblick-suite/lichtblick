@@ -3,6 +3,11 @@ name: Post Release
 # run after releases are published
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.32.1)"
+        required: true
+        type: string
   release:
     types: [released]
 
@@ -17,12 +22,27 @@ jobs:
   npm:
     name: Publish to NPM
     runs-on: ubuntu-latest
+    environment: production-release
 
     steps:
-      - name: Checkout ${{ github.event.release.tag_name }}
+      - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release tag is on main
+        env:
+          TAG_NAME: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          SEMVER_TAG_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$TAG_NAME" =~ $SEMVER_TAG_RE ]]; then
+            echo "Invalid release tag: $TAG_NAME" >&2
+            exit 1
+          fi
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
 
       - uses: actions/setup-node@v7
         with:
@@ -38,16 +58,33 @@ jobs:
   docker:
     name: Publish to GHCR
     runs-on: ubuntu-latest
+    environment: production-release
 
     permissions:
       contents: read
       packages: write
 
     steps:
-      - name: Checkout ${{ github.event.release.tag_name }}
+      - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release tag is on main and format version
+        id: format_version
+        env:
+          TAG_NAME: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          SEMVER_TAG_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$TAG_NAME" =~ $SEMVER_TAG_RE ]]; then
+            echo "Invalid release tag: $TAG_NAME" >&2
+            exit 1
+          fi
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          echo "formatted_version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -61,13 +98,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Format version
-        id: format_version
-        run: |
-          VERSION=${{ github.event.release.tag_name }}
-          FORMATTED_VERSION=$(echo "$VERSION" | sed 's/^v//')
-          echo "::set-output name=formatted_version::$FORMATTED_VERSION"
 
       - name: Build and Push Docker image
         uses: docker/build-push-action@v7
