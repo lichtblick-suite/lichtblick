@@ -10,11 +10,12 @@ import { RawImage } from "@foxglove/schemas";
 import * as Comlink from "@lichtblick/comlink";
 import { ComlinkWrap } from "@lichtblick/den/worker";
 
+import type { CompressedImageTypes } from "./ImageTypes";
 import type { RawImageOptions } from "./decodeImage";
 import { Image as RosImage } from "../../ros";
 
 /**
- * Provides a worker that can process RawImages on a background thread.
+ * Provides a worker that can decode RawImages and compressed images on a background thread.
  *
  * The input image data must be **copied** to the worker, because image messages may be used
  * concurrently by other panels and features of the app. However, the resulting decoded data is
@@ -46,6 +47,29 @@ export class WorkerImageDecoder {
     options: Partial<RawImageOptions>,
   ): Promise<ImageData> {
     return await this.#remote.decode(image, options);
+  }
+
+  /**
+   * Copies the compressed bytes of `image` to the worker, decodes them there, and transfers the
+   * decoded pixels back to the main thread. Images larger than `maxTextureSize` are returned as an
+   * `ImageBitmap`, which three.js can resize when it uploads the texture.
+   */
+  public async decodeCompressed(
+    image: CompressedImageTypes,
+    resizeWidth: number | undefined,
+    maxTextureSize: number,
+  ): Promise<ImageData | ImageBitmap> {
+    const data = new Uint8Array(image.data);
+    const result = await this.#remote.decodeCompressed(
+      Comlink.transfer(data, [data.buffer]),
+      image.format,
+      resizeWidth,
+      maxTextureSize,
+    );
+    if (result instanceof ImageBitmap) {
+      return result;
+    }
+    return new ImageData(result.pixels, result.width, result.height);
   }
 
   public terminate(): void {

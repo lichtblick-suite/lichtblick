@@ -32,3 +32,10 @@ export type PreparedVideoFrame = {
 export type PrepareVideoFrameContext = {
   h265?: H265ParserContext;
 };
+
+/** RGBA pixels decoded in a worker, sent back as a transferable buffer. */
+export type DecodedPixels = {
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray<ArrayBuffer>;
+};

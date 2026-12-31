@@ -666,7 +666,15 @@ export class ImageRenderable extends Renderable<ImageUserData> {
   ): Promise<ImageBitmap | ImageData> {
     if ("format" in image) {
       if (this.#codec == undefined) {
-        return await decodeCompressedImageToBitmap(image, resizeWidth);
+        if (typeof OffscreenCanvas === "undefined") {
+          return await decodeCompressedImageToBitmap(image, resizeWidth);
+        }
+        this.decoder ??= new WorkerImageDecoder();
+        return await this.decoder.decodeCompressed(
+          image,
+          resizeWidth,
+          this.renderer.gl.capabilities.maxTextureSize,
+        );
       } else {
         const frameMsg = image as CompressedVideo;
 
@@ -938,6 +946,9 @@ function createCanvasTexture(bitmap: ImageBitmap): THREE.CanvasTexture {
     THREE.UnsignedByteType,
   );
   texture.generateMipmaps = false;
+  // WebGL ignores flipY for an ImageBitmap, but applies it to the canvas that three.js draws when it
+  // resizes a bitmap larger than the max texture size
+  texture.flipY = false;
   // Color space needs to be set to LinearSRGBColorSpace for correct color rendering on custom Shader
   texture.colorSpace = THREE.LinearSRGBColorSpace;
   return texture;
