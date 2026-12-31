@@ -392,6 +392,62 @@ describe("decodeRawImage", () => {
     }).not.toThrow();
   });
 
+  describe.each(["mono8", "8UC1"])("color settings for %s", (encoding) => {
+    const decode = (options: Parameters<typeof decodeRawImage>[1]): number[] => {
+      const data = new Uint8Array([0, 6, 25, 255]);
+      const image = createMockROSImage({ encoding, width: 4, height: 1, step: 4, data });
+      const output = new Uint8ClampedArray(16);
+      decodeRawImage(image, options, output);
+      return Array.from(output);
+    };
+    const gray = [0, 0, 0, 255, 6, 6, 6, 255, 25, 25, 25, 255, 255, 255, 255, 255];
+
+    it("should scale a gradient to the configured range and saturate above it", () => {
+      // GIVEN a black-to-white gradient over 0-25
+      // WHEN the image is decoded
+      const pixels = decode({ colorMode: "gradient", minValue: 0, maxValue: 25 });
+
+      // THEN 25 and everything above it is white
+      expect(pixels).toEqual([0, 0, 0, 255, 61, 61, 61, 255, ...new Array<number>(8).fill(255)]);
+    });
+
+    it("should use the configured gradient colors over 0-255 by default", () => {
+      // GIVEN a black-to-red gradient without a range
+      // WHEN the image is decoded
+      const pixels = decode({ colorMode: "gradient", gradient: ["#000000", "#ff0000"] });
+
+      // THEN only the red channel follows the pixel value
+      expect(pixels).toEqual([0, 0, 0, 255, 6, 0, 0, 255, 25, 0, 0, 255, 255, 0, 0, 255]);
+    });
+
+    it("should apply a color map", () => {
+      // GIVEN a turbo color map
+      // WHEN the image is decoded
+      const pixels = decode({ colorMode: "colormap", colorMap: "turbo", maxValue: 25 });
+
+      // THEN the result is colored, opaque and saturates at the maximum
+      expect(new Set(pixels.slice(4, 7)).size).toBeGreaterThan(1);
+      expect(pixels[7]).toBe(255);
+      expect(pixels.slice(8, 12)).toEqual(pixels.slice(12, 16));
+    });
+
+    it.each([
+      ["no settings", {}],
+      ["the panel defaults", { colorMode: "gradient", gradient: ["#000000", "#ffffff"] }],
+      ["unset range values", { minValue: undefined, maxValue: undefined }],
+      ["flat", { colorMode: "flat" }],
+      ["rgba-fields", { colorMode: "rgba-fields" }],
+    ] as [string, Parameters<typeof decodeRawImage>[1]][])(
+      "should keep the plain grayscale output for %s",
+      (_name, options) => {
+        // GIVEN settings that don't change the colors of an 8-bit image
+        // WHEN the image is decoded
+        // THEN each pixel keeps its value
+        expect(decode(options)).toEqual(gray);
+      },
+    );
+  });
+
   it("should throw an error for unsupported encoding", () => {
     // GIVEN a raw ROS image with an unsupported encoding
     const mockImage = createMockROSImage({

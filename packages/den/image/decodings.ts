@@ -240,6 +240,7 @@ export function decodeMono8(
   height: number,
   step: number,
   output: Uint8ClampedArray,
+  colorConverter?: (value: number) => { r: number; g: number; b: number; a: number },
 ): void {
   if (step < width) {
     throw new Error(`Uint8 image row step (${step}) must be at least width (${width})`);
@@ -250,9 +251,16 @@ export function decodeMono8(
     const rowStart = row * step;
     for (let col = 0; col < width; col++) {
       const ch = mono8[rowStart + col]!;
-      output[outIdx++] = ch;
-      output[outIdx++] = ch;
-      output[outIdx++] = ch;
+      if (colorConverter) {
+        const { r, g, b } = colorConverter(ch);
+        output[outIdx++] = r * 255;
+        output[outIdx++] = g * 255;
+        output[outIdx++] = b * 255;
+      } else {
+        output[outIdx++] = ch;
+        output[outIdx++] = ch;
+        output[outIdx++] = ch;
+      }
       output[outIdx++] = 255;
     }
   }

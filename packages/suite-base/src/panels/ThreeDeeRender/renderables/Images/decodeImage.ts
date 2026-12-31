@@ -167,7 +167,34 @@ export const IMAGE_DEFAULT_COLOR_MODE_SETTINGS: Required<
 };
 const MIN_MAX_16_BIT = { minValue: 0, maxValue: 65535 };
 
+const MIN_MAX_8_BIT = { minValue: 0, maxValue: 255 };
+
 export type RawImageOptions = ColorModeSettings;
+
+function mono8ColorConverter(options: Partial<RawImageOptions>) {
+  // lodash merge replaces undefined option values with the defaults
+  const settings = _.merge({}, IMAGE_DEFAULT_COLOR_MODE_SETTINGS, MIN_MAX_8_BIT, options);
+  const { colorMode, gradient, minValue, maxValue } = settings;
+  if (colorMode !== "gradient" && colorMode !== "colormap") {
+    return undefined;
+  }
+  // The default black-to-white gradient over 0-255 is what decodeMono8 writes without a converter
+  if (
+    colorMode === "gradient" &&
+    minValue === MIN_MAX_8_BIT.minValue &&
+    maxValue === MIN_MAX_8_BIT.maxValue &&
+    _.isEqual(gradient, IMAGE_DEFAULT_COLOR_MODE_SETTINGS.gradient)
+  ) {
+    return undefined;
+  }
+
+  const converter = getColorConverter({ ...settings, colorMode }, minValue, maxValue);
+  const tempColor = { r: 0, g: 0, b: 0, a: 0 };
+  return (value: number) => {
+    converter(tempColor, value);
+    return tempColor;
+  };
+}
 
 /**
  * See also:
@@ -220,7 +247,7 @@ export function decodeRawImage(
       break;
     case "mono8":
     case "8UC1":
-      decodeMono8(rawData, width, height, step, output);
+      decodeMono8(rawData, width, height, step, output, mono8ColorConverter(options));
       break;
     case "mono16":
     case "16UC1": {
