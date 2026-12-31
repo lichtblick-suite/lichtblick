@@ -3774,7 +3774,7 @@ __metadata:
     react-mosaic-component: "npm:6.2.0"
     react-refresh-typescript: "npm:2.0.12"
     react-resizable-panels: "npm:2.1.6"
-    react-resize-detector: "npm:12.3.0"
+    react-resize-detector: "npm:12.3.1"
     react-transition-group: "npm:4.4.5"
     react-use: "npm:17.6.1"
     react-virtualized-auto-sizer: "npm:1.0.26"
@@ -11350,7 +11350,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"es-toolkit@npm:^1.39.3, es-toolkit@npm:^1.39.6":
+"es-toolkit@npm:^1.39.3, es-toolkit@npm:^1.45.1":
   version: 1.54.0
   resolution: "es-toolkit@npm:1.54.0"
   dependenciesMeta:
@@ -18524,14 +18524,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-resize-detector@npm:12.3.0":
-  version: 12.3.0
-  resolution: "react-resize-detector@npm:12.3.0"
+"react-resize-detector@npm:12.3.1":
+  version: 12.3.1
+  resolution: "react-resize-detector@npm:12.3.1"
   dependencies:
-    es-toolkit: "npm:^1.39.6"
+    es-toolkit: "npm:^1.45.1"
   peerDependencies:
     react: ^18.0.0 || ^19.0.0
-  checksum: 10/cb00a22d56fba3814d7222ce3cc95b8a9c6f4e7b81f1f95b3c27c236702ac9b4680d3bb7fcc3515a5ee340a30447b649068e426116dde1d5dbacc9ce69dda1a4
+  checksum: 10/ebd50c1470f917dd2e193cbac1b104ddb028d0f27a2e969d99a37917572b79a6d6d5cbce15cbff2b533eafdeebd0f898b1fe2b228713459f9a79c62561ed01bb
   languageName: node
   linkType: hard
 
