@@ -3291,10 +3291,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@kurkle/color@npm:^0.3.0":
-  version: 0.3.4
-  resolution: "@kurkle/color@npm:0.3.4"
-  checksum: 10/a15bfb55eec4ff92ee27cdacff54e85c7497ec1f9e8e0e8eaec3d39320cc90b82eb7f716d92792a8235fad1617003c6e0c0d2cd07f6a79b7b138ca17ec5eb6e7
+"@kurkle/color@npm:^0.6.6":
+  version: 0.6.6
+  resolution: "@kurkle/color@npm:0.6.6"
+  checksum: 10/083c93c429dca432265d59bafac2ca7f47b47e7ff071eaafab28e087d37bc03773b3af32bcb82d2b0d16ac05f822daa624dc14775197ff1201cbbceba31d36f1
   languageName: node
   linkType: hard
 
@@ -3713,7 +3713,7 @@ __metadata:
     babel-jest: "npm:30.5.2"
     babel-plugin-transform-import-meta: "npm:3.1.0"
     browserify-zlib: "npm:0.2.0"
-    chart.js: "npm:4.4.8"
+    chart.js: "npm:4.6.4"
     chartjs-plugin-annotation: "npm:3.1.0"
     chartjs-plugin-datalabels: "npm:2.2.0"
     chromatic: "npm:18.14.5"
@@ -8728,7 +8728,7 @@ __metadata:
     "@testing-library/react": "npm:16.3.3"
     "@types/react": "npm:18.3.12"
     "@types/react-dom": "npm:18.3.0"
-    chart.js: "npm:4.4.8"
+    chart.js: "npm:4.6.4"
     clean-webpack-plugin: "npm:4.0.0"
     electron: "npm:45.8.2"
     html-webpack-plugin: "npm:5.6.8"
@@ -9292,12 +9292,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"chart.js@npm:4.4.8":
-  version: 4.4.8
-  resolution: "chart.js@npm:4.4.8"
+"chart.js@npm:4.6.4":
+  version: 4.6.4
+  resolution: "chart.js@npm:4.6.4"
   dependencies:
-    "@kurkle/color": "npm:^0.3.0"
-  checksum: 10/48d06f4f78931e2981d80d2316df8bc5a9f1e3e586de81b7083bf34a1d6aca74529212c69283c80151b3fd83a0e55982121fd0ac2ade7ede70d80c5626a9371f
+    "@kurkle/color": "npm:^0.6.6"
+  checksum: 10/26907611313740a6541fef863bead4fba2b6fbf8ee42b7d6e6b6b852ecb16222551ecf534698c8069ec986421b4caa7030a02b9d92e9ad4e907060530b61c61a
   languageName: node
   linkType: hard
 
