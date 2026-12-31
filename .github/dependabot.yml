@@ -63,7 +63,6 @@ updates:
           - "playwright"
           - "@playwright/test"
       opentelemetry:
-        # Must be updated together: exporter/transformer releases require matching @opentelemetry/api versions.
         patterns:
           - "@opentelemetry/*"
 
