@@ -8,7 +8,7 @@
 import { t } from "i18next";
 import * as _ from "lodash-es";
 
-import { SettingsTreeAction, SettingsTreeFields } from "@lichtblick/suite";
+import { SettingsTreeAction, SettingsTreeField, SettingsTreeFields } from "@lichtblick/suite";
 
 import type { IRenderer } from "../IRenderer";
 import { DEFAULT_MESH_UP_AXIS } from "../ModelCache";
@@ -33,6 +33,24 @@ export class SceneSettings extends SceneExtension {
   public override settingsNodes(): SettingsTreeEntry[] {
     const config = this.renderer.config;
     const handler = this.handleSettingsAction;
+
+    const upAxisField = (key: "meshUpAxis" | "gltfUpAxis"): SettingsTreeField => {
+      const value = config.scene[key] ?? DEFAULT_MESH_UP_AXIS;
+      return {
+        label: t(`threeDee:${key}`),
+        help: t(`threeDee:${key}Help`),
+        input: "select",
+        value,
+        options: [
+          { label: t("threeDee:YUp"), value: "y_up" },
+          { label: t("threeDee:ZUp"), value: "z_up" },
+        ],
+        error:
+          value !== this.renderer.modelCache.options[key]
+            ? t("threeDee:takeEffectAfterReboot")
+            : undefined,
+      };
+    };
 
     const fields: SettingsTreeFields = {
       enableStats: {
@@ -71,21 +89,8 @@ export class SceneSettings extends SceneExtension {
             ? t("threeDee:takeEffectAfterReboot")
             : undefined,
       },
-      meshUpAxis: {
-        label: t("threeDee:meshUpAxis"),
-        help: t("threeDee:meshUpAxisHelp"),
-        input: "select",
-        value: config.scene.meshUpAxis ?? DEFAULT_MESH_UP_AXIS,
-        options: [
-          { label: t("threeDee:YUp"), value: "y_up" },
-          { label: t("threeDee:ZUp"), value: "z_up" },
-        ],
-        error:
-          (config.scene.meshUpAxis ?? DEFAULT_MESH_UP_AXIS) !==
-          this.renderer.modelCache.options.meshUpAxis
-            ? t("threeDee:takeEffectAfterReboot")
-            : undefined,
-      },
+      meshUpAxis: upAxisField("meshUpAxis"),
+      gltfUpAxis: upAxisField("gltfUpAxis"),
       mainLightMode: {
         label: t("threeDee:mainLightMode"),
         help: t("threeDee:mainLightModeHelp"),
