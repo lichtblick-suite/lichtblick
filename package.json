@@ -183,7 +183,7 @@
     "eslint-plugin-prettier": "5.5.7",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-storybook": "10.6.5",
+    "eslint-plugin-storybook": "10.6.11",
     "eslint-plugin-tss-unused-classes": "1.0.3",
     "globals": "17.15.1",
     "husky": "9.1.7",
