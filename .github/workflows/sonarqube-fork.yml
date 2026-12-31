@@ -17,61 +17,141 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  external-fork-scan:
-    name: SonarCloud Analysis
+  resolve-prs:
+    name: Resolve Fork PR Metadata
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' }}
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.metadata.outputs.prs }}
+    steps:
+      - name: Fetch trusted PR metadata from GitHub API
+        id: metadata
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const wr = context.payload.workflow_run;
+            const owner = wr.head_repository?.owner?.login;
+            const headRepoId = wr.head_repository?.id;
+            const branch = wr.head_branch;
+            const headSha = wr.head_sha;
+
+            if (!owner || !headRepoId || !branch || !headSha) {
+              core.setFailed("Missing workflow_run repository metadata.");
+              return;
+            }
+            if (!/^[0-9a-f]{40}$/.test(headSha)) {
+              core.setFailed(`Invalid head SHA: ${headSha}`);
+              return;
+            }
+
+            const { data: prs } = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              head: `${owner}:${branch}`,
+            });
+
+            const eligible = prs.filter(
+              (p) =>
+                p.head.sha === headSha &&
+                p.head.repo?.id === headRepoId &&
+                ["develop", "main"].includes(p.base.ref),
+            );
+
+            const runPrNumbers = new Set(
+              (wr.pull_requests || []).map((p) => p.number).filter(Number.isInteger),
+            );
+            const matched =
+              runPrNumbers.size > 0
+                ? eligible.filter((p) => runPrNumbers.has(p.number))
+                : eligible;
+
+            if (matched.length === 0) {
+              core.setFailed(
+                `No open PR targeting develop/main found matching ${owner}:${branch} @ ${headSha}`,
+              );
+              return;
+            }
+
+            const payload = matched.map((pr) => ({
+              number: String(pr.number),
+              head_sha: pr.head.sha,
+              head_ref: pr.head.ref,
+              base_ref: pr.base.ref,
+            }));
+            core.setOutput("prs", JSON.stringify(payload));
+
+  external-fork-scan:
+    name: SonarCloud Analysis
+    needs: resolve-prs
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJson(needs.resolve-prs.outputs.prs) }}
     permissions:
       actions: read
       checks: write
       contents: read
       pull-requests: read
     steps:
-      - name: Download PR metadata artifact
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
-          name: sonar-pr-metadata
-          path: ./.sonar-pr
-
-      - name: Read PR metadata
-        id: metadata
-        run: |
-          echo "number=$(jq -r '.number' ./.sonar-pr/pr-metadata.json)" >> "$GITHUB_OUTPUT"
-          echo "head_ref=$(jq -r '.head_ref' ./.sonar-pr/pr-metadata.json)" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$(jq -r '.head_sha' ./.sonar-pr/pr-metadata.json)" >> "$GITHUB_OUTPUT"
-          echo "base_ref=$(jq -r '.base_ref' ./.sonar-pr/pr-metadata.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout default branch (for workflow scripts only)
+      - name: Checkout default branch configs
         uses: actions/checkout@v7
         with:
           ref: develop
-          sparse-checkout: .github/workflows/scripts
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/workflows/scripts/
+            /sonar-project.properties
+          sparse-checkout-cone-mode: false
           path: ./.default-branch
 
-      - name: Copy workflow scripts to safe location
-        run: cp -r ./.default-branch/.github/workflows/scripts /tmp/workflow-scripts
+      - name: Stage trusted files outside workspace
+        run: |
+          cp -r ./.default-branch/.github/workflows/scripts /tmp/workflow-scripts
+          cp ./.default-branch/sonar-project.properties /tmp/sonar-project.properties
 
       - name: Create in-progress PR check run
         id: check
         uses: actions/github-script@v9
         env:
-          HEAD_SHA: ${{ steps.metadata.outputs.head_sha }}
+          HEAD_SHA: ${{ matrix.pr.head_sha }}
         with:
           result-encoding: string
           script: |
             const script = require('/tmp/workflow-scripts/create-check-run.js');
             return await script({ github, context });
 
-      - uses: actions/checkout@v7
+      - name: Checkout fork PR head
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: refs/pull/${{ steps.metadata.outputs.number }}/head
-          # Allows this workflow to checkout the PR head ref even though it is from a fork.
-          # This is safe because this workflow does not execute any code from the fork, only downloads artifacts and runs the scanner.
-          # https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#opting-out-of-built-in-protections
+          ref: refs/pull/${{ matrix.pr.number }}/head
+          persist-credentials: false
+          # Safe because this workflow never executes code from the fork, removes any committed
+          # node_modules and symlinks, overwrites sonar-project.properties safely, and downloads reports to /tmp.
           allow-unsafe-pr-checkout: true
+
+      - name: Sanitize fork workspace and fetch base branch
+        env:
+          HEAD_SHA: ${{ matrix.pr.head_sha }}
+          BASE_REF: ${{ matrix.pr.base_ref }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]]; then
+            echo "PR head moved since workflow_run (expected $HEAD_SHA, got $(git rev-parse HEAD)); aborting." >&2
+            exit 1
+          fi
+          if [[ "$BASE_REF" != "develop" && "$BASE_REF" != "main" ]]; then
+            echo "Unsupported base branch: $BASE_REF" >&2
+            exit 1
+          fi
+          find . -name node_modules -type d -prune -exec rm -rf {} +
+          find . -path ./.git -prune -o -type l -exec rm -f {} +
+          rm -f .sonarcloud.properties ./sonar-project.properties
+          cp --remove-destination -T /tmp/sonar-project.properties ./sonar-project.properties
+          git fetch origin -- "$BASE_REF:$BASE_REF"
 
       - name: Download ESLint report artifact
         uses: actions/download-artifact@v8
@@ -79,7 +159,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
           name: sonar-eslint-report
-          path: .
+          path: /tmp/sonar-artifacts/eslint
 
       - name: Download coverage artifact
         uses: actions/download-artifact@v8
@@ -87,24 +167,46 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
           name: sonar-coverage-lcov
-          path: ./coverage
+          path: /tmp/sonar-artifacts/coverage
 
-      - name: Fetch PR base branch
-        run: git fetch origin ${{ steps.metadata.outputs.base_ref }}:${{ steps.metadata.outputs.base_ref }}
+      - name: Validate artifacts and build safe Sonar parameters
+        id: sonar_params
+        env:
+          PR_KEY: ${{ matrix.pr.number }}
+          PR_BRANCH: ${{ matrix.pr.head_ref }}
+          PR_BASE: ${{ matrix.pr.base_ref }}
+        run: |
+          if [[ -L /tmp/sonar-artifacts/eslint/eslint-report.json || ! -f /tmp/sonar-artifacts/eslint/eslint-report.json ]]; then
+            echo "Invalid or missing eslint-report.json artifact" >&2
+            exit 1
+          fi
+          if [[ -L /tmp/sonar-artifacts/coverage/lcov.info || ! -f /tmp/sonar-artifacts/coverage/lcov.info ]]; then
+            echo "Invalid or missing lcov.info artifact" >&2
+            exit 1
+          fi
+          PARAMS=$(jq -cn \
+            --arg key "$PR_KEY" \
+            --arg branch "$PR_BRANCH" \
+            --arg base "$PR_BASE" \
+            '{
+              "sonar.pullrequest.key": $key,
+              "sonar.pullrequest.branch": $branch,
+              "sonar.pullrequest.base": $base,
+              "sonar.eslint.reportPaths": "/tmp/sonar-artifacts/eslint/eslint-report.json",
+              "sonar.javascript.lcov.reportPaths": "/tmp/sonar-artifacts/coverage/lcov.info",
+              "sonar.typescript.lcov.reportPaths": "/tmp/sonar-artifacts/coverage/lcov.info"
+            }')
+          echo "json=$PARAMS" >> "$GITHUB_OUTPUT"
 
       - name: ScanCloud PR Scan
         uses: sonarsource/sonarqube-scan-action@v8.5.1
-        with:
-          args: >
-            -Dsonar.pullrequest.key=${{ steps.metadata.outputs.number }}
-            -Dsonar.pullrequest.branch=${{ steps.metadata.outputs.head_ref }}
-            -Dsonar.pullrequest.base=${{ steps.metadata.outputs.base_ref }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_SCANNER_JSON_PARAMS: ${{ steps.sonar_params.outputs.json }}
 
       - name: Complete PR check run
-        if: always()
+        if: always() && steps.check.outputs.result != ''
         uses: actions/github-script@v9
         env:
           JOB_STATUS: ${{ job.status }}
