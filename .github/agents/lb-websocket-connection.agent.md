@@ -73,6 +73,15 @@ MessagePipeline → Panels
 - Coalesces all messages received between frames into one state update
 - Prevents UI thrashing during high-frequency message bursts
 
+### Pause / Resume
+- Exposes `pausePlayback()` / `startPlayback()` through the `pauseLive` capability (no seek), using the `players/utils/LivePause` helper shared with the other live players; the Workspace renders `LivePlaybackControls` instead of `PlaybackControls`
+- While paused: incoming messages are discarded before deserialization (but still counted in the topic stats), `currentTime` is frozen and `isPlaying` is `false`; the connection, subscriptions, publishing, services and parameters stay active
+- On resume: time jumps to the live clock; a server clock that went backwards while paused is signaled as a seek (`lastSeekTime`) only on resume
+- A new server session (new `sessionId`, which remounts the panels) ends the pause; reconnecting to the same session keeps it
+- The time is frozen when pausing (or at the first known clock)
+- The last server time is kept across a reconnect to the same session until the next one (as current time and as reference), so a clock that went backwards across the reconnect is signaled as a seek, deferred to resume while paused; a new session clears it
+- Only the first server clock of a session sets the start and end times; after a reconnect to the same session they restart from the emitted time, so they never pass the frozen time while paused
+
 ## WorkerSocketAdapter
 
 - WebSocket connection lives in a dedicated Worker

@@ -812,6 +812,28 @@ describe("MessagePipelineProvider/useMessagePipeline", () => {
     expect(player.setPlaybackSpeed).toHaveBeenCalledWith(0.5);
   });
 
+  it("should expose only play and pause when the player has the pauseLive capability", async () => {
+    // Given
+    const player = new FakePlayer();
+    const { Hook, Wrapper } = makeTestHook({ player });
+    const { result } = renderHook(Hook, {
+      wrapper: Wrapper,
+    });
+
+    // When
+    player.setCapabilities([PLAYER_CAPABILITIES.pauseLive]);
+    await doubleAct(async () => {
+      await player.emit();
+    });
+
+    // Then
+    expect({
+      startPlayback: result.current.startPlayback != undefined,
+      pausePlayback: result.current.pausePlayback != undefined,
+      seekPlayback: result.current.seekPlayback != undefined,
+    }).toEqual({ startPlayback: true, pausePlayback: true, seekPlayback: false });
+  });
+
   it("closes player on unmount", () => {
     const player = new FakePlayer();
     jest.spyOn(player, "close");

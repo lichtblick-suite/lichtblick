@@ -28,7 +28,7 @@ import {
   Previous20Regular,
 } from "@fluentui/react-icons";
 import { Tooltip } from "@mui/material";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Time, compare } from "@lichtblick/rostime";
 import { CreateEventDialog } from "@lichtblick/suite-base/components/CreateEventDialog";
@@ -55,6 +55,7 @@ import {
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 import { Player, PlayerPresence } from "@lichtblick/suite-base/players/types";
 import BroadcastManager from "@lichtblick/suite-base/util/broadcast/BroadcastManager";
+import { isFromInteractiveControl } from "@lichtblick/suite-base/util/isFromInteractiveControl";
 
 import PlaybackTimeDisplay from "./PlaybackTimeDisplay";
 import { RepeatAdapter } from "./RepeatAdapter";
@@ -88,6 +89,7 @@ export default function PlaybackControls({
   const [createEventDialogOpen, setCreateEventDialogOpen] = useState(false);
   const { currentUserType } = useCurrentUser();
   const eventsSupported = useEvents(selectEventsSupported);
+  const rootRef = useRef<HTMLDivElement>(ReactNull);
 
   const {
     playbackControlActions: { setRepeat },
@@ -129,7 +131,15 @@ export default function PlaybackControls({
 
   const keyDownHandlers = useMemo(
     () => ({
-      " ": togglePlayPause,
+      " ": (event: KeyboardEvent) => {
+        // Let Space activate a focused control outside the playback bar instead of toggling
+        // playback. Its own controls (play, seek, speed, …) keep toggling it.
+        if (isFromInteractiveControl(event, { ignoreWithin: rootRef.current ?? undefined })) {
+          return false;
+        }
+        togglePlayPause();
+        return true;
+      },
       ArrowLeft: (ev: KeyboardEvent) => {
         seekBackwardAction(ev);
       },
@@ -151,7 +161,7 @@ export default function PlaybackControls({
     <>
       <RepeatAdapter play={play} seek={seek} repeatEnabled={repeat} />
       <KeyListener global keyDownHandlers={keyDownHandlers} />
-      <div className={classes.root}>
+      <div className={classes.root} ref={rootRef}>
         <div className={classes.scrubberWrapper}>
           <Scrubber onSeek={seek} />
         </div>

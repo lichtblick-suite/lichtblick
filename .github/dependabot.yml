@@ -62,6 +62,9 @@ updates:
         patterns:
           - "playwright"
           - "@playwright/test"
+      opentelemetry:
+        patterns:
+          - "@opentelemetry/*"
 
   - package-ecosystem: "github-actions"
     directory: "/"

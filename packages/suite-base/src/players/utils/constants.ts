@@ -3,6 +3,9 @@
 
 export const FREQUENCY_LIMIT = 60;
 
+// Delay after which live players emit their state again so their current time keeps moving.
+export const LIVE_EMIT_INTERVAL_MS = 100;
+
 export const HIGH_FREQUENCY_ALERT = {
   id: "high-frequency",
   severity: "warn" as const,

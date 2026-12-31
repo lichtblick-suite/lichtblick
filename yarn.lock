@@ -3659,7 +3659,7 @@ __metadata:
     "@lichtblick/wasm-lz4": "npm:1.0.0"
     "@lichtblick/xmlrpc": "npm:1.0.0"
     "@mcap/core": "npm:2.4.0"
-    "@mui/icons-material": "npm:9.5.0"
+    "@mui/icons-material": "npm:9.6.0"
     "@mui/material": "npm:9.5.0"
     "@mui/system": "npm:9.5.0"
     "@mui/x-data-grid": "npm:9.5.0"
@@ -3674,7 +3674,7 @@ __metadata:
     "@popperjs/core": "npm:^2.11.8"
     "@protobufjs/base64": "npm:1.1.2"
     "@storybook/jest": "npm:0.2.3"
-    "@storybook/react-webpack5": "npm:10.6.10"
+    "@storybook/react-webpack5": "npm:10.6.11"
     "@storybook/testing-library": "npm:0.2.2"
     "@svgr/webpack": "npm:8.1.0"
     "@tanstack/react-table": "npm:9.3.1"
@@ -3739,7 +3739,7 @@ __metadata:
     immer: "npm:11.2.10"
     intervals-fn: "npm:3.0.3"
     jest-canvas-mock: "npm:2.5.8"
-    jszip: "npm:3.10.1"
+    jszip: "npm:3.10.2"
     leaflet: "npm:1.9.4"
     leaflet-ellipse: "npm:0.9.1"
     lodash-es: "npm:4.18.1"
@@ -3777,15 +3777,15 @@ __metadata:
     react-transition-group: "npm:4.4.5"
     react-use: "npm:17.6.1"
     react-virtualized-auto-sizer: "npm:1.0.26"
-    react-window: "npm:2.5.6"
+    react-window: "npm:2.5.7"
     readable-stream: "npm:4.8.0"
     recharts: "npm:3.11.0"
     rehype-raw: "npm:7.0.0"
     reselect: "npm:5.1.1"
-    sanitize-html: "npm:2.18.2"
+    sanitize-html: "npm:2.19.0"
     seedrandom: "npm:3.0.5"
     shallowequal: "npm:1.1.0"
-    storybook: "npm:10.6.10"
+    storybook: "npm:10.6.11"
     string-hash: "npm:1.1.3"
     string-replace-loader: "npm:3.1.0"
     style-loader: "npm:4.0.0"
@@ -3823,7 +3823,7 @@ __metadata:
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@mcap/core": "npm:2.4.0"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
-    "@storybook/react-webpack5": "npm:10.6.10"
+    "@storybook/react-webpack5": "npm:10.6.11"
     "@types/mock-fs": "npm:4.13.4"
     "@types/pngjs": "npm:^6.0.2"
     "@types/randomstring": "npm:1.3.0"
@@ -3834,7 +3834,7 @@ __metadata:
     builder-util: "npm:*"
     clean-webpack-plugin: "npm:4.0.0"
     dotenv: "npm:18.0.10"
-    electron: "npm:45.7.0"
+    electron: "npm:45.8.2"
     electron-builder: "npm:26.18.0"
     electron-devtools-installer: "npm:4.0.0"
     electron-squirrel-startup: "npm:1.0.1"
@@ -3843,7 +3843,7 @@ __metadata:
     eventemitter3: "npm:5.0.4"
     fork-ts-checker-webpack-plugin: "npm:9.0.2"
     html-webpack-plugin: "npm:5.6.8"
-    jszip: "npm:3.10.1"
+    jszip: "npm:3.10.2"
     mock-fs: "npm:5.5.0"
     path-browserify: "npm:1.0.1"
     plist: "npm:5.2.2"
@@ -3874,7 +3874,7 @@ __metadata:
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@mui/material": "npm:9.5.0"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
-    "@storybook/react-webpack5": "npm:10.6.10"
+    "@storybook/react-webpack5": "npm:10.6.11"
     "@testing-library/react": "npm:16.3.3"
     clean-webpack-plugin: "npm:4.0.0"
     copy-webpack-plugin: "npm:14.0.0"
@@ -3916,11 +3916,11 @@ __metadata:
     "@emotion/styled": "npm:11.14.1"
     "@fluentui/react-icons": "npm:2.0.347"
     "@lichtblick/tsconfig": "npm:1.1.2"
-    "@mui/icons-material": "npm:9.5.0"
+    "@mui/icons-material": "npm:9.6.0"
     "@mui/material": "npm:9.5.0"
     "@mui/system": "npm:9.5.0"
     "@mui/x-data-grid": "npm:9.5.0"
-    "@storybook/react-webpack5": "npm:10.6.10"
+    "@storybook/react-webpack5": "npm:10.6.11"
     "@types/react": "npm:18.3.12"
     react: "npm:18.3.1"
     react-dom: "npm:18.3.1"
@@ -4049,19 +4049,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mui/icons-material@npm:9.5.0":
-  version: 9.5.0
-  resolution: "@mui/icons-material@npm:9.5.0"
+"@mui/icons-material@npm:9.6.0":
+  version: 9.6.0
+  resolution: "@mui/icons-material@npm:9.6.0"
   dependencies:
     "@babel/runtime": "npm:^7.29.7 || ^8.0.5"
   peerDependencies:
-    "@mui/material": ^9.5.0
+    "@mui/material": ^9.6.0
     "@types/react": ^17.0.0 || ^18.0.0 || ^19.0.0
     react: ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/d58a410f5628da5e55b99f995e5f680edb3fffbc42ec4c1fd4fa7cde13821cfaaf4c160c787842502948cf1027325f97dc2e05e97a9a1b9fb72077a933700514
+  checksum: 10/04e364c6f2341afa480b6a12bbb3982c93ff7d4fc85d7b9a82b87f8341b23e6cbbd50f42780df411aa093fa14dea13bd3291bd69e7ff6aefbf89957c9483507c
   languageName: node
   linkType: hard
 
@@ -5314,14 +5314,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@playwright/test@npm:1.66.0":
-  version: 1.66.0
-  resolution: "@playwright/test@npm:1.66.0"
+"@playwright/test@npm:1.66.1":
+  version: 1.66.1
+  resolution: "@playwright/test@npm:1.66.1"
   dependencies:
-    playwright: "npm:1.66.0"
+    playwright: "npm:1.66.1"
   bin:
     playwright: cli.js
-  checksum: 10/5865fffc8eb10b52fe1df15678f9c5883800dbb1bf5397bea17f1f3fe18d9ad8c1efde21140f10781273d7580c44ddaa6c778d2209ae1e2198738200c9dcce4e
+  checksum: 10/bf28868422d0af59e5ce08abc157026846b29a40f7a5a0478a1d30a1fd3d245e3c71f392c9006ad40e7d681a3640a03b6ccca75dd562375ddae92ff4e4566a5b
   languageName: node
   linkType: hard
 
@@ -5481,11 +5481,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@storybook/builder-webpack5@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/builder-webpack5@npm:10.6.10"
+"@storybook/builder-webpack5@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/builder-webpack5@npm:10.6.11"
   dependencies:
-    "@storybook/core-webpack": "npm:10.6.10"
+    "@storybook/core-webpack": "npm:10.6.11"
     case-sensitive-paths-webpack-plugin: "npm:^2.4.0"
     cjs-module-lexer: "npm:^1.2.3"
     css-loader: "npm:^7.1.2"
@@ -5502,22 +5502,22 @@ __metadata:
     webpack-hot-middleware: "npm:^2.25.1"
     webpack-virtual-modules: "npm:^0.6.0"
   peerDependencies:
-    storybook: ^10.6.10
+    storybook: ^10.6.11
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10/d27fd32b857952bc7709621055fb783f703d04aa7b516f9f4f84efc33fa5a64ba3e6481cd52f1c473ddd5014b33be45f1282f425cfe13041078b0d4ff63a3f34
+  checksum: 10/08c6907f676ad06874475a30ac9bae3b011a7c50e44e9cac08a33a71265bf4beddc5a7ff7d640125c67a943e5ebf33ec571d38ca74e87081d890b3dc2bc6f0c7
   languageName: node
   linkType: hard
 
-"@storybook/core-webpack@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/core-webpack@npm:10.6.10"
+"@storybook/core-webpack@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/core-webpack@npm:10.6.11"
   dependencies:
     ts-dedent: "npm:^2.0.0"
   peerDependencies:
-    storybook: ^10.6.10
-  checksum: 10/ee26c66183bf06354b46ad3fa4c355df20c2743fd70b0a55b30cea9a53ec0db5333e15654daef9a6d852c82ac91512741a0d33901120ea53cb5593e851193356
+    storybook: ^10.6.11
+  checksum: 10/7a13c831a2ebb6849612bd96302793861632abb010ded459dd4f83c83b90ec07707dc35944042ba7d4025ad8240708260f75405c72764ed418e357aa2083725b
   languageName: node
   linkType: hard
 
@@ -5558,11 +5558,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@storybook/preset-react-webpack@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/preset-react-webpack@npm:10.6.10"
+"@storybook/preset-react-webpack@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/preset-react-webpack@npm:10.6.11"
   dependencies:
-    "@storybook/core-webpack": "npm:10.6.10"
+    "@storybook/core-webpack": "npm:10.6.11"
     "@storybook/react-docgen-typescript-plugin": "npm:1.0.6--canary.9.0c3f3b7.0"
     "@types/semver": "npm:^7.7.1"
     magic-string: "npm:^1.1.0"
@@ -5574,11 +5574,11 @@ __metadata:
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    storybook: ^10.6.10
+    storybook: ^10.6.11
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10/c021e89016d54b77740e83b176f921783b06cd30542e27c4cbc283c7c65d3412f0d2a67c2f482be524366c907379cf5c36c3ebf9a885c690e8875a5312fdd0f5
+  checksum: 10/91d2cb2b481dd8dfe822c1cafb73619c9fdc518c835a5c25dffd27edaa9b0f500e2e08b5035aaae141d63e54f3950c92fa6f56f8dd430915217e97753520ee6b
   languageName: node
   linkType: hard
 
@@ -5600,49 +5600,49 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@storybook/react-dom-shim@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/react-dom-shim@npm:10.6.10"
+"@storybook/react-dom-shim@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/react-dom-shim@npm:10.6.11"
   peerDependencies:
     "@types/react": ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     "@types/react-dom": ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    storybook: ^10.6.10
+    storybook: ^10.6.11
   peerDependenciesMeta:
     "@types/react":
       optional: true
     "@types/react-dom":
       optional: true
-  checksum: 10/dfbc8632e87fe5bb236fcd4b99f928fc93a945156fcf7a49dc6d5a86b0a4af94754f312c027ac2e1821ee44ac7edeb7e242c92000fe013afcaa047cfc011a9cd
+  checksum: 10/8729b756b91d7eef52734f241b2ae65d7c29c71e53c676553aa490086b35e24a6a431fcc9663b5e7e88c30382cc527e415847ec181f4df88371ea53ef3a7407d
   languageName: node
   linkType: hard
 
-"@storybook/react-webpack5@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/react-webpack5@npm:10.6.10"
+"@storybook/react-webpack5@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/react-webpack5@npm:10.6.11"
   dependencies:
-    "@storybook/builder-webpack5": "npm:10.6.10"
-    "@storybook/preset-react-webpack": "npm:10.6.10"
-    "@storybook/react": "npm:10.6.10"
+    "@storybook/builder-webpack5": "npm:10.6.11"
+    "@storybook/preset-react-webpack": "npm:10.6.11"
+    "@storybook/react": "npm:10.6.11"
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    storybook: ^10.6.10
+    storybook: ^10.6.11
     typescript: ">= 4.9.x"
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10/4c625113dedaa6a7645330daef5a77eb77ed93109f68b910c9a58c94f3eafa0bc9011a2d5aeddaa6e347a32313f0fc757ff8d075cdc5a391a74713acac1301e0
+  checksum: 10/64d5ecef170776424f37292ed4c8bd99bcefc176d75003156319271099622f6f0a7a0e7db2d2b54de061ac9785e3484e5b8240ee2b48b3dec683cf4e12b9973a
   languageName: node
   linkType: hard
 
-"@storybook/react@npm:10.6.10":
-  version: 10.6.10
-  resolution: "@storybook/react@npm:10.6.10"
+"@storybook/react@npm:10.6.11":
+  version: 10.6.11
+  resolution: "@storybook/react@npm:10.6.11"
   dependencies:
     "@storybook/global": "npm:^5.0.0"
-    "@storybook/react-dom-shim": "npm:10.6.10"
+    "@storybook/react-dom-shim": "npm:10.6.11"
     react-docgen: "npm:^8.0.2"
     react-docgen-typescript: "npm:^2.2.2"
   peerDependencies:
@@ -5650,7 +5650,7 @@ __metadata:
     "@types/react-dom": ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    storybook: ^10.6.10
+    storybook: ^10.6.11
     typescript: ">= 4.9.x"
   peerDependenciesMeta:
     "@types/react":
@@ -5659,7 +5659,7 @@ __metadata:
       optional: true
     typescript:
       optional: true
-  checksum: 10/fe377bc3318287ddddb145af1419ad1da8513f3ba50479b39a3c0981b3ae51ddd458559ddd001d2fab75fb141988f445018df17ed11db473da76455ab650a082
+  checksum: 10/e818e6413771c7a15979ac7757188ccdd0c327259a9cff425c83e142c04b6c57f52be18a70dd861a53e26765b59c7502d6dba63c8336d5542fe072eb76710c32
   languageName: node
   linkType: hard
 
@@ -8713,14 +8713,14 @@ __metadata:
     "@lichtblick/suite-base": "workspace:*"
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@mcap/core": "npm:2.4.0"
-    "@playwright/test": "npm:1.66.0"
+    "@playwright/test": "npm:1.66.1"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:0.6.3"
     "@testing-library/react": "npm:16.3.3"
     "@types/react": "npm:18.3.12"
     "@types/react-dom": "npm:18.3.0"
     chart.js: "npm:4.4.8"
     clean-webpack-plugin: "npm:4.0.0"
-    electron: "npm:45.7.0"
+    electron: "npm:45.8.2"
     html-webpack-plugin: "npm:5.6.8"
     mathjs: "npm:15.3.0"
     react: "npm:18.3.1"
@@ -10965,9 +10965,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"electron@npm:45.7.0":
-  version: 45.7.0
-  resolution: "electron@npm:45.7.0"
+"electron@npm:45.8.2":
+  version: 45.8.2
+  resolution: "electron@npm:45.8.2"
   dependencies:
     "@electron-internal/extract-zip": "npm:^1.0.1"
     "@electron/get": "npm:^5.0.0"
@@ -10975,7 +10975,7 @@ __metadata:
   bin:
     electron: cli.js
     install-electron: install.js
-  checksum: 10/40dcfd4c8ca38a40c7acc1aa42df318d1607830296e57d84f6cc5f7bab85488b61be8136cc49c3109867bf806b52fcf37c79dbd49254e42b9b28d0d64d2482a3
+  checksum: 10/fadd4dc924366bd8ced97f5ae69b62ea6af029502f3a8be4884b0d857e8d8eb05b25f89fab003df49a6935ebdcff9a9bb2f7a4bdadee7be7cbe52a249df1fa20
   languageName: node
   linkType: hard
 
@@ -12912,10 +12912,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"globals@npm:17.14.0":
-  version: 17.14.0
-  resolution: "globals@npm:17.14.0"
-  checksum: 10/3d889e226ee8f4401abc568cd853d017b6407b24744c28b3d8260c65200174082bb77eeefecf4d2b40ab48e9484a2b163b1372c8addf782f49ecd546faf27ceb
+"globals@npm:17.15.1":
+  version: 17.15.1
+  resolution: "globals@npm:17.15.1"
+  checksum: 10/b87261500f1c4719ad256a55322570323fb260458941f9fed2fdf5252b684610b8c1f20c30d03aa10588e96b20a75be3a2aed7d131fc61e95bf4778d1b55dd07
   languageName: node
   linkType: hard
 
@@ -15166,15 +15166,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jszip@npm:3.10.1, jszip@npm:^3.1.0":
-  version: 3.10.1
-  resolution: "jszip@npm:3.10.1"
+"jszip@npm:3.10.2, jszip@npm:^3.1.0":
+  version: 3.10.2
+  resolution: "jszip@npm:3.10.2"
   dependencies:
     lie: "npm:~3.3.0"
     pako: "npm:~1.0.2"
     readable-stream: "npm:~2.3.6"
     setimmediate: "npm:^1.0.5"
-  checksum: 10/bfbfbb9b0a27121330ac46ab9cdb3b4812433faa9ba4a54742c87ca441e31a6194ff70ae12acefa5fe25406c432290e68003900541d948a169b23d30c34dd984
+  checksum: 10/86666f57397df56a29968e5cbf25a6b50a4812ab7258e1165ae907e6d3b442e84290cd5eefa9cdd4298653009ebe4599dae17f3de30050e4bf4a5e54462fdfd6
   languageName: node
   linkType: hard
 
@@ -15204,12 +15204,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"launder@npm:^1.7.2":
-  version: 1.7.2
-  resolution: "launder@npm:1.7.2"
+"launder@npm:^1.7.3":
+  version: 1.7.3
+  resolution: "launder@npm:1.7.3"
   dependencies:
     dayjs: "npm:^1.11.23"
-  checksum: 10/25dd40e75debcc19898fed8545dc12e49dda1da75eca12cdcaaab7e02de824205ecea2e73957232bef45b92f720b0fbf756d1ccd552f3dc9d1d2cf789d79ee46
+  checksum: 10/178e0af19cbbfa74d5e2a8ff7a794500c8409943d9985e0566e909745a3ce9df9c886d354f3ae2aa8549181fe03029c9011dd6762e1d91cf6db7bab755bdf4ce
   languageName: node
   linkType: hard
 
@@ -15298,8 +15298,8 @@ __metadata:
     "@mui/material": "npm:9.5.0"
     "@octokit/rest": "npm:22.0.1"
     "@playwright/mcp": "npm:0.0.85"
-    "@playwright/test": "npm:1.66.0"
-    "@storybook/react-webpack5": "npm:10.6.10"
+    "@playwright/test": "npm:1.66.1"
+    "@storybook/react-webpack5": "npm:10.6.11"
     "@types/babel__core": "npm:^7.20.3"
     "@types/babel__preset-env": "npm:^7.10.0"
     "@types/case-sensitive-paths-webpack-plugin": "npm:2.1.9"
@@ -15316,7 +15316,7 @@ __metadata:
     babel-plugin-transform-import-meta: "npm:3.1.0"
     cross-env: "npm:10.1.0"
     depcheck: "npm:1.4.7"
-    electron: "npm:45.7.0"
+    electron: "npm:45.8.2"
     electron-builder: "npm:26.18.0"
     eslint: "npm:9.38.0"
     eslint-config-prettier: "npm:9.1.0"
@@ -15332,24 +15332,24 @@ __metadata:
     eslint-plugin-react-hooks: "npm:7.1.1"
     eslint-plugin-storybook: "npm:10.6.5"
     eslint-plugin-tss-unused-classes: "npm:1.0.3"
-    globals: "npm:17.14.0"
+    globals: "npm:17.15.1"
     husky: "npm:9.1.7"
     jest: "npm:30.5.2"
     jest-environment-jsdom: "npm:30.5.2"
     license-checker: "npm:25.0.1"
     lint-staged: "npm:17.6.3"
-    playwright: "npm:1.66.0"
+    playwright: "npm:1.66.1"
     prettier: "npm:3.10.2"
     react-refresh: "npm:0.19.0"
     react-use: "npm:17.6.1"
     rehype-raw: "npm:7.0.0"
     rimraf: "npm:6.1.4"
     semver: "npm:7.8.6"
-    storybook: "npm:10.6.10"
+    storybook: "npm:10.6.11"
     ts-loader: "npm:9.5.4"
     ts-node: "npm:10.9.2"
     ts-unused-exports: "npm:11.0.1"
-    tslib: "npm:2.8.1"
+    tslib: "npm:2.9.1"
     typescript: "npm:6.0.3"
     vm-browserify: "npm:1.1.2"
     webpack: "npm:5.108.3"
@@ -17439,13 +17439,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"parse-srcset@npm:^1.0.2":
-  version: 1.0.2
-  resolution: "parse-srcset@npm:1.0.2"
-  checksum: 10/d40c131cfc3ab7bb6333b788d30a30d063d76a83b49fa752229823f96475e36cf29fea09e035ce3b2a634b686e93e2a7429cb8dad0041d8a3a3df622093b9ea1
-  languageName: node
-  linkType: hard
-
 "parse5@npm:8.1.1":
   version: 8.1.1
   resolution: "parse5@npm:8.1.1"
@@ -17674,15 +17667,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.66.0":
-  version: 1.66.0
-  resolution: "playwright-core@npm:1.66.0"
-  bin:
-    playwright-core: cli.js
-  checksum: 10/62b0c7d47c497720d2834208b815cfdcc9112b2896131c6c48fe619770a78811d85e58e424acb9fbb38fd8b8ec66624e49bc86798cc57bbf79da9f67b7b8b68b
-  languageName: node
-  linkType: hard
-
 "playwright-core@npm:1.66.0-alpha-2026-11-09":
   version: 1.66.0-alpha-2026-11-09
   resolution: "playwright-core@npm:1.66.0-alpha-2026-11-09"
@@ -17692,14 +17676,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright@npm:1.66.0":
-  version: 1.66.0
-  resolution: "playwright@npm:1.66.0"
-  dependencies:
-    playwright-core: "npm:1.66.0"
+"playwright-core@npm:1.66.1":
+  version: 1.66.1
+  resolution: "playwright-core@npm:1.66.1"
   bin:
-    playwright: cli.js
-  checksum: 10/e9927da6c08be7585195fb704dab574eb30fc771c97386407d299092cc77bc4532a517727ec9ccbfb595435e6f218982b0a42e1f82845a9453e89194b0ee6098
+    playwright-core: cli.js
+  checksum: 10/0211da43a7dcc60b3b4d15cd730ca9d550f2be1fff593a2c29a7db1f7900056d56afd14cc9a201c6e0f3545144f9d2799bca79adf660f3aeb7dbda26a41c685a
   languageName: node
   linkType: hard
 
@@ -17711,6 +17693,17 @@ __metadata:
   bin:
     playwright: cli.js
   checksum: 10/4f17c5bf585651876cb74374fd9472eef5ac229f80ce3ac8eed7045266abadb75d844ad7950cebecd3ce1b1fa3e0759b2e20166a86e1924d4a0698f9b93cfdcb
+  languageName: node
+  linkType: hard
+
+"playwright@npm:1.66.1":
+  version: 1.66.1
+  resolution: "playwright@npm:1.66.1"
+  dependencies:
+    playwright-core: "npm:1.66.1"
+  bin:
+    playwright: cli.js
+  checksum: 10/d4c0668f9482bb1454f709560c89b8d0eddb862b3c3db84e11e16a8cd0515c0f774363e2200d9ae216fccd6d9e9127dbd9562a4779ec6b0488af8c821ce0773d
   languageName: node
   linkType: hard
 
@@ -18617,9 +18610,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-window@npm:2.5.6":
-  version: 2.5.6
-  resolution: "react-window@npm:2.5.6"
+"react-window@npm:2.5.7":
+  version: 2.5.7
+  resolution: "react-window@npm:2.5.7"
   peerDependencies:
     "@types/react": ^18.2.6 || ^19.0.0
     react: ^18.0.0 || ^19.0.0
@@ -18627,7 +18620,7 @@ __metadata:
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/c9bc094423d117e703072e19d4413dced31c411f4768a72ffbf743ad53c2859e5c37c2cf9269fb23fdbbac1fa770ff32798ebd4e0ae453874dcc9b4c6b51de23
+  checksum: 10/3d798c5af7cae96edccf990573de8a55dd2d37385057ed57d63a83e5c6e7d6fdc7deb786bd034a577f1291503d4bf926ccd49dcd4907aab8fca881ae1589a577
   languageName: node
   linkType: hard
 
@@ -19398,17 +19391,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sanitize-html@npm:2.18.2":
-  version: 2.18.2
-  resolution: "sanitize-html@npm:2.18.2"
+"sanitize-html@npm:2.19.0":
+  version: 2.19.0
+  resolution: "sanitize-html@npm:2.19.0"
   dependencies:
     escape-string-regexp: "npm:^4.0.0"
     htmlparser2: "npm:^12.0.0"
     is-plain-object: "npm:^5.1.0"
-    launder: "npm:^1.7.2"
-    parse-srcset: "npm:^1.0.2"
+    launder: "npm:^1.7.3"
     postcss: "npm:^8.5.27"
-  checksum: 10/0afc705026188bc23c6dcb0cd89b7f16bc0154ebba9eab8b9ff93c91d5f9c52ff56dc5b568bcd3c4784c41fdbc47c67fcd5ec766f3aa91bf80b848c6bc8e5141
+  checksum: 10/2351970957df39b5f5c85a6c86994c74a76b183e05c6a7ab692c2c9ff206eb74bc787cfdf97130a625ddc918df61cdf7e9ac33ceb24dc575cbf0e6124670605a
   languageName: node
   linkType: hard
 
@@ -20078,9 +20070,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"storybook@npm:10.6.10":
-  version: 10.6.10
-  resolution: "storybook@npm:10.6.10"
+"storybook@npm:10.6.11":
+  version: 10.6.11
+  resolution: "storybook@npm:10.6.11"
   dependencies:
     "@storybook/global": "npm:^5.0.0"
     "@storybook/icons": "npm:^2.0.2"
@@ -20112,7 +20104,7 @@ __metadata:
       optional: true
   bin:
     storybook: ./dist/bin/dispatcher.js
-  checksum: 10/332575345a43053755dfe31bfc4a3ebd68b7604df0ec8d045e019f0a6fd306c4dfe1a19c7e526e003f2eb5dee9fcb0c6dff5cbdad6e220ea40c8c37b0097fd14
+  checksum: 10/fa1e42c1c064d6bdbdfb5732c6474001a5dd9b9f33722d25f58fb12ee40acf0f3432f77163afdd0d8e9902fecca9ef7c999dd32d7736b90b47728d1e7fc46242
   languageName: node
   linkType: hard
 
@@ -20482,10 +20474,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.0.5":
-  version: 8.0.5
-  resolution: "tar@npm:8.0.5"
-  checksum: 10/1bff10675f1d84b634d4801570e924af51d0f36d786b158f1d1a1dfffd445d2c1953c5c7582ef503850629f276f13e44e5762bbd6b44af27c5cc93eed38bc0a7
+"tar@npm:8.2.3":
+  version: 8.2.3
+  resolution: "tar@npm:8.2.3"
+  checksum: 10/fdb7f2f8ead180d83518e0f7d9c88750d3e393d192deab9dc942bc88adba802973ae5c39985c4292440eb1dad15ed25eea85dabe49541a6a653b1b65ad15a522
   languageName: node
   linkType: hard
 
@@ -20952,10 +20944,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tslib@npm:2.8.1, tslib@npm:^2, tslib@npm:^2.0.0, tslib@npm:^2.0.1, tslib@npm:^2.0.3, tslib@npm:^2.1.0, tslib@npm:^2.4.0, tslib@npm:^2.8.1":
-  version: 2.8.1
-  resolution: "tslib@npm:2.8.1"
-  checksum: 10/3e2e043d5c2316461cb54e5c7fe02c30ef6dccb3384717ca22ae5c6b5bc95232a6241df19c622d9c73b809bea33b187f6dbc73030963e29950c2141bc32a79f7
+"tslib@npm:2.9.1, tslib@npm:^2, tslib@npm:^2.0.0, tslib@npm:^2.0.1, tslib@npm:^2.0.3, tslib@npm:^2.1.0, tslib@npm:^2.4.0, tslib@npm:^2.8.1":
+  version: 2.9.1
+  resolution: "tslib@npm:2.9.1"
+  checksum: 10/20aa8c3282c88f8dd1bf0a62c5b1aa03b35998cbc6db4780f6e84d593ba4ffe232bd967916c6e0f96b9e5d719dade9e329d1b2cfede31043481d8fd13f10ca5f
   languageName: node
   linkType: hard
 
@@ -21717,7 +21709,7 @@ __metadata:
     "@lichtblick/suite-web": "workspace:*"
     "@lichtblick/tsconfig": "npm:1.1.2"
     "@types/serve-handler": "npm:^6"
-    playwright: "npm:1.66.0"
+    playwright: "npm:1.66.1"
     serve-handler: "npm:6.1.8"
     webpack: "npm:5.108.3"
     webpack-dev-server: "npm:5.2.6"

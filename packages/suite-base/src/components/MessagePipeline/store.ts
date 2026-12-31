@@ -409,15 +409,14 @@ function updatePlayerStateAction(
   const capabilities = action.playerState.capabilities;
   const player = prevState.player;
   if (player && !shallowequal(capabilities, prevState.lastCapabilities)) {
-    newPublicState.startPlayback = capabilities.includes(PLAYER_CAPABILITIES.playbackControl)
-      ? player.startPlayback?.bind(player)
-      : undefined;
+    const canPause =
+      capabilities.includes(PLAYER_CAPABILITIES.playbackControl) ||
+      capabilities.includes(PLAYER_CAPABILITIES.pauseLive);
+    newPublicState.startPlayback = canPause ? player.startPlayback?.bind(player) : undefined;
     newPublicState.playUntil = capabilities.includes(PLAYER_CAPABILITIES.playbackControl)
       ? player.playUntil?.bind(player)
       : undefined;
-    newPublicState.pausePlayback = capabilities.includes(PLAYER_CAPABILITIES.playbackControl)
-      ? player.pausePlayback?.bind(player)
-      : undefined;
+    newPublicState.pausePlayback = canPause ? player.pausePlayback?.bind(player) : undefined;
     newPublicState.setPlaybackSpeed = capabilities.includes(PLAYER_CAPABILITIES.setSpeed)
       ? player.setPlaybackSpeed?.bind(player)
       : undefined;

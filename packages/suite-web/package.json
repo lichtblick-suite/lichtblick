@@ -14,7 +14,7 @@
     "@lichtblick/tsconfig": "1.1.2",
     "@mui/material": "9.5.0",
     "@pmmmwh/react-refresh-webpack-plugin": "0.6.3",
-    "@storybook/react-webpack5": "10.6.10",
+    "@storybook/react-webpack5": "10.6.11",
     "@testing-library/react": "16.3.3",
     "clean-webpack-plugin": "4.0.0",
     "copy-webpack-plugin": "14.0.0",
