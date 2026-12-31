@@ -5,9 +5,18 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { protocol } from "electron";
 import path from "path";
 
-import { findRosPackage, rosPackageNameAtPath } from "./rosPackageResources";
+import {
+  findRosPackage,
+  registerRosPackageProtocolSchemes,
+  rosPackageNameAtPath,
+} from "./rosPackageResources";
+
+jest.mock("electron", () => ({
+  protocol: { registerSchemesAsPrivileged: jest.fn() },
+}));
 
 const FIXTURES_ROOT = path.join(__dirname, "./fixtures");
 const PACKAGES_ROOT = path.join(FIXTURES_ROOT, "./packages");
@@ -58,5 +67,26 @@ describe("rosPackageResources", () => {
       expect(console.error).toHaveBeenCalled();
       (console.error as jest.Mock).mockClear();
     });
+  });
+
+  describe("registerRosPackageProtocolSchemes", () => {
+    it.each(["package", "x-foxglove-converted-tiff"])(
+      "should allow cross-origin fetches of %s urls",
+      (scheme) => {
+        // Given
+        const registerSchemes = jest.spyOn(protocol, "registerSchemesAsPrivileged");
+        registerSchemes.mockClear();
+
+        // When
+        registerRosPackageProtocolSchemes();
+
+        // Then
+        expect(registerSchemes).toHaveBeenCalledTimes(1);
+        expect(registerSchemes.mock.calls[0]![0]).toContainEqual({
+          scheme,
+          privileges: { supportFetchAPI: true, corsEnabled: true },
+        });
+      },
+    );
   });
 });
