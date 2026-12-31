@@ -17,6 +17,20 @@ const createData = (refs: [x: number, label: string][]): Datum[] =>
     label,
   }));
 
+const stateDatumBuilder = {
+  state(x: number, label: string): Datum {
+    return { x, y: 0, label };
+  },
+
+  repeat(x: number): Datum {
+    return { x, y: 0 };
+  },
+
+  gap(x: number): Datum {
+    return { x, y: Number.NaN };
+  },
+};
+
 const A = "a";
 const B = "b";
 
@@ -94,6 +108,64 @@ describe("downsampleStates", () => {
       { x: 0, index: 0 },
       { x: 49, index: 1 },
       { x: 100, index: 4 },
+    ]);
+  });
+
+  it("keeps the segment after a gap when the state is the same on both sides", () => {
+    // in:  A gap A-- (gap within one interval)
+    const gapData: Datum[] = [
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.gap(50.1),
+      stateDatumBuilder.state(50.2, A),
+      stateDatumBuilder.state(100, A),
+    ];
+
+    expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
+      { x: 50, index: 0 },
+      { x: 50.1, index: 1 },
+      { x: 50.2, index: 2 },
+      { x: 100, index: 3 },
+    ]);
+  });
+
+  it("ends a multi-state interval at a gap in the same pixel", () => {
+    const gapData: Datum[] = [
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.state(50.02, B),
+      stateDatumBuilder.gap(50.04),
+    ];
+
+    expect(downsampleStates(iterateObjects(gapData), bounds, numPoints)).toEqual([
+      { x: 50, index: undefined, states: [A, B] },
+      { x: 50.04, index: 1 },
+      { x: 50.04, index: 2 },
+    ]);
+  });
+
+  it("keeps the multi-state summary when a repeated state point is in the interval", () => {
+    // A, repeated A (no label, e.g. with "show points"), B within one interval
+    const data: Datum[] = [
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.repeat(50.01),
+      stateDatumBuilder.state(50.02, B),
+      stateDatumBuilder.state(100, B),
+    ];
+
+    const result = downsampleStates(iterateObjects(data), bounds, numPoints);
+    expect(result[0]).toEqual({ x: 50, index: undefined, states: [A, B] });
+  });
+
+  it("keeps the last repeat of a state before a gap in the same interval", () => {
+    const data: Datum[] = [
+      stateDatumBuilder.state(50, A),
+      stateDatumBuilder.repeat(50.01),
+      stateDatumBuilder.gap(50.02),
+    ];
+
+    expect(downsampleStates(iterateObjects(data), bounds, numPoints)).toEqual([
+      { x: 50, index: 0 },
+      { x: 50.01, index: 1 },
+      { x: 50.02, index: 2 },
     ]);
   });
 });
