@@ -171,7 +171,7 @@
     "depcheck": "1.4.7",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
-    "eslint": "9.38.0",
+    "eslint": "10.16.0",
     "eslint-config-prettier": "9.1.0",
     "eslint-import-resolver-typescript": "4.4.5",
     "eslint-import-resolver-webpack": "0.13.11",
