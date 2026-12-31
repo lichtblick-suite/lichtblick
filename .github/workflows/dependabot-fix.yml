@@ -34,27 +34,65 @@ jobs:
       YARN_ENABLE_SCRIPTS: false
 
     steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           # Keep credentials out of .git/config while dependencies are installed.
           persist-credentials: false
 
+      - name: Verify only manifest and lockfile changed
+        id: files_check
+        if: steps.metadata.outputs.package-ecosystem == 'npm_and_yarn'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch origin -- "$BASE_REF"
+          changed_files=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          only_manifests=true
+          if [[ -n "$changed_files" ]]; then
+            while IFS= read -r file; do
+              case "$file" in
+                .yarn/* | .yarnrc.yml | .github/*)
+                  echo "Blocked sensitive tooling/CI file in Dependabot npm PR: $file" >&2
+                  exit 1
+                  ;;
+                package.json | yarn.lock | */package.json)
+                  ;;
+                *)
+                  echo "Non-manifest file detected ($file); skipping automated yarn dedupe and bot auto-approval so a human can review."
+                  only_manifests=false
+                  ;;
+              esac
+            done <<< "$changed_files"
+          fi
+          echo "only_manifests=$only_manifests" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.files_check.outputs.only_manifests == 'true'
         with:
           node-version: 24
 
-      - run: corepack enable
+      - if: steps.files_check.outputs.only_manifests == 'true'
+        run: corepack enable
 
-      - run: yarn install --mode skip-build
+      - if: steps.files_check.outputs.only_manifests == 'true'
+        run: yarn install --mode skip-build
         env:
           # yarn runs in immutable mode "by default" in CI -- turning this off requires an
           # undocumented env var
           YARN_ENABLE_IMMUTABLE_INSTALLS: false
 
-      - run: yarn dedupe
+      - if: steps.files_check.outputs.only_manifests == 'true'
+        run: yarn dedupe
 
       - name: Commit yarn.lock
+        if: steps.files_check.outputs.only_manifests == 'true'
         run: |
           git config user.name "dependabot[bot]"
           git config user.email "49699333+dependabot[bot]@users.noreply.github.com"
@@ -67,13 +105,11 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
 
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-
       # Native auto-merge: GitHub merges only once all required status checks pass.
+      # Restricted to manifest-only npm_and_yarn patch/minor updates so workflow or source-code edits always require human review.
       - name: Approve and enable auto-merge
         if: >-
+          steps.files_check.outputs.only_manifests == 'true' &&
           contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action) &&
           contains(fromJSON('["version-update:semver-patch", "version-update:semver-minor"]'), steps.metadata.outputs.update-type)
         run: |
