@@ -196,7 +196,7 @@
     "typescript": "6.0.3",
     "use-debounce": "10.1.1",
     "use-immer": "0.11.0",
-    "uuid": "14.0.0",
+    "uuid": "14.0.3",
     "vm-browserify": "1.1.2",
     "webpack": "5.108.3",
     "zustand": "4.5.7"
