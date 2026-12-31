@@ -25,6 +25,7 @@ import {
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import { AdvertiseOptions } from "@lichtblick/suite-base/players/types";
 import * as PanelStateContextProvider from "@lichtblick/suite-base/providers/PanelStateContextProvider";
@@ -35,6 +36,127 @@ import PanelExtensionAdapter from "./PanelExtensionAdapter";
 import { BuiltinPanelExtensionContext } from "./types";
 
 describe("PanelExtensionAdapter", () => {
+  it("removes the previous tab's advertisement before registering the next tab", async () => {
+    const setPublishers = jest.fn();
+    const fixture: Fixture = {
+      capabilities: [PLAYER_CAPABILITIES.advertise],
+      topics: [],
+      frame: {},
+      setPublishers,
+    };
+    const config = {};
+    const saveConfig = jest.fn();
+    const initFirst = (context: PanelExtensionContext) => {
+      context.advertise?.("/cmd", "first");
+    };
+    const initSecond = (context: PanelExtensionContext) => {
+      context.advertise?.("/cmd", "second");
+    };
+    const view = (activeIndex: number) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={fixture}>
+            <TabActiveContext.Provider value={activeIndex === 0}>
+              <PanelExtensionAdapter
+                config={config}
+                saveConfig={saveConfig}
+                initPanel={initFirst}
+              />
+            </TabActiveContext.Provider>
+            <TabActiveContext.Provider value={activeIndex === 1}>
+              <PanelExtensionAdapter
+                config={config}
+                saveConfig={saveConfig}
+                initPanel={initSecond}
+              />
+            </TabActiveContext.Provider>
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const wrapper = render(view(1));
+    await act(async () => undefined);
+    setPublishers.mockClear();
+    wrapper.rerender(view(0));
+    expect(setPublishers).toHaveBeenCalledTimes(2);
+    expect(setPublishers.mock.calls[0]?.[1]).toEqual([]);
+    expect(setPublishers.mock.calls[1]?.[1]).toEqual([
+      { topic: "/cmd", schemaName: "first", options: undefined },
+    ]);
+    setPublishers.mockClear();
+    wrapper.rerender(view(1));
+    expect(setPublishers).toHaveBeenCalledTimes(2);
+    expect(setPublishers.mock.calls[0]?.[1]).toEqual([]);
+    expect(setPublishers.mock.calls[1]?.[1]).toEqual([
+      { topic: "/cmd", schemaName: "second", options: undefined },
+    ]);
+  });
+
+  it("suspends inactive tab publications and restores requested advertisements", async () => {
+    let extension: PanelExtensionContext | undefined;
+    const initPanel = jest.fn((context: PanelExtensionContext) => {
+      extension = context;
+      context.advertise?.("/cmd", "schema-a");
+    });
+    const setPublishers = jest.fn();
+    const publish = jest.fn();
+    const config = {};
+    const saveConfig = jest.fn();
+    const fixture: Fixture = {
+      capabilities: [PLAYER_CAPABILITIES.advertise],
+      topics: [],
+      frame: {},
+      layout: "UnknownPanel!4co6n9d",
+      setPublishers,
+      publish,
+    };
+    const view = ({ active }: { active: boolean }) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={fixture}>
+            <TabActiveContext.Provider value={active}>
+              <PanelExtensionAdapter
+                config={config}
+                saveConfig={saveConfig}
+                initPanel={initPanel}
+              />
+            </TabActiveContext.Provider>
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const wrapper = render(view({ active: false }));
+    await act(async () => undefined);
+    expect(extension).toBeDefined();
+    expect(setPublishers).not.toHaveBeenCalled();
+    act(() => {
+      extension?.publish?.("/cmd", {});
+    });
+    expect(publish).not.toHaveBeenCalled();
+
+    wrapper.rerender(view({ active: true }));
+    expect(setPublishers).toHaveBeenLastCalledWith(expect.any(String), [
+      { topic: "/cmd", schemaName: "schema-a", options: undefined },
+    ]);
+    act(() => {
+      extension?.publish?.("/cmd", {});
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+    wrapper.rerender(view({ active: false }));
+    expect(setPublishers).toHaveBeenLastCalledWith(expect.any(String), []);
+    act(() => {
+      extension?.unadvertise?.("/cmd");
+      extension?.advertise?.("/other", "schema-b");
+      extension?.publish?.("/cmd", {});
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+    wrapper.rerender(view({ active: true }));
+    expect(setPublishers).toHaveBeenLastCalledWith(expect.any(String), [
+      { topic: "/other", schemaName: "schema-b", options: undefined },
+    ]);
+    expect(initPanel).toHaveBeenCalledTimes(1);
+  });
+
   it("should call initPanel", async () => {
     expect.assertions(1);
 

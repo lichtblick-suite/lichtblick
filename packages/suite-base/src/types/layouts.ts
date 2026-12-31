@@ -23,6 +23,11 @@ export type TabConfig = { title: string; layout?: MosaicNode<string> };
 export type TabPanelConfig = {
   activeTabIdx: number;
   tabs: Array<TabConfig>;
+  /**
+   * Keep the panels of inactive tabs mounted (hidden) instead of unmounting them, so they keep
+   * their state and keep processing messages while another tab is shown. Defaults to false.
+   */
+  keepTabsMounted?: boolean;
 };
 
 export type TabLocation = {

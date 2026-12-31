@@ -550,6 +550,27 @@ describe("layout", () => {
         tabs: [{ layout: "RosOut!abc", title: "1" }],
       });
     });
+    it("updates the layout of the given tab index instead of the active tab", () => {
+      expect(
+        updateTabPanelLayout(
+          "RosOut!abc",
+          {
+            tabs: [
+              { title: "A", layout: "Plot!a" },
+              { title: "B", layout: "Plot!b" },
+            ],
+            activeTabIdx: 0,
+          },
+          1,
+        ),
+      ).toEqual({
+        activeTabIdx: 0,
+        tabs: [
+          { title: "A", layout: "Plot!a" },
+          { title: "B", layout: "RosOut!abc" },
+        ],
+      });
+    });
   });
 
   describe("reorderTabWithinTabPanel", () => {

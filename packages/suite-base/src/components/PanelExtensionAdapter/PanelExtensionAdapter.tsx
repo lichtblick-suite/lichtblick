@@ -7,7 +7,15 @@
 
 import { useTheme } from "@mui/material";
 import { produce } from "immer";
-import { CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  CSSProperties,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLatest } from "react-use";
 import { v4 as uuid } from "uuid";
 
@@ -53,6 +61,7 @@ import {
   useSetHoverValue,
 } from "@lichtblick/suite-base/context/TimelineInteractionStateContext";
 import useGlobalVariables from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import { TabActiveContext } from "@lichtblick/suite-base/panels/Tab/TabActiveContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import {
   AdvertiseOptions,
@@ -156,6 +165,8 @@ function PanelExtensionAdapter(
   props: React.PropsWithChildren<PanelExtensionAdapterProps>,
 ): React.JSX.Element {
   const { initPanel, config, saveConfig, highestSupportedConfigVersion } = props;
+  const tabActive = useContext(TabActiveContext);
+  const tabActiveRef = useRef(tabActive);
 
   // Unlike the react data flow, the config is only provided to the panel once on setup.
   // The panel is meant to manage the config and call saveConfig on its own.
@@ -251,6 +262,22 @@ function PanelExtensionAdapter(
   //
   // This getter allows the extension context to remain stable through pipeline changes
   const getMessagePipelineContext = useMessagePipelineGetter();
+
+  useLayoutEffect(() => {
+    tabActiveRef.current = tabActive;
+    if (tabActive && advertisementsRef.current.size > 0) {
+      getMessagePipelineContext().setPublishers(
+        panelId,
+        Array.from(advertisementsRef.current.values()),
+      );
+    }
+    return () => {
+      tabActiveRef.current = false;
+      if (tabActive) {
+        getMessagePipelineContext().setPublishers(panelId, []);
+      }
+    };
+  }, [tabActive, getMessagePipelineContext, panelId]);
 
   // initRenderStateBuilder render produces a function which computes the latest render state from a set of inputs
   // Spiritually its like a reducer
@@ -645,10 +672,12 @@ function PanelExtensionAdapter(
             };
             advertisementsRef.current.set(topic, payload);
 
-            getMessagePipelineContext().setPublishers(
-              panelId,
-              Array.from(advertisementsRef.current.values()),
-            );
+            if (tabActiveRef.current) {
+              getMessagePipelineContext().setPublishers(
+                panelId,
+                Array.from(advertisementsRef.current.values()),
+              );
+            }
           }
         : undefined,
 
@@ -658,16 +687,18 @@ function PanelExtensionAdapter(
               return;
             }
             advertisementsRef.current.delete(topic);
-            getMessagePipelineContext().setPublishers(
-              panelId,
-              Array.from(advertisementsRef.current.values()),
-            );
+            if (tabActiveRef.current) {
+              getMessagePipelineContext().setPublishers(
+                panelId,
+                Array.from(advertisementsRef.current.values()),
+              );
+            }
           }
         : undefined,
 
       publish: capabilities.includes(PLAYER_CAPABILITIES.advertise)
         ? (topic, message) => {
-            if (!isMounted()) {
+            if (!isMounted() || !tabActiveRef.current) {
               return;
             }
             getMessagePipelineContext().publish({
@@ -900,7 +931,9 @@ function PanelExtensionAdapter(
       isPanelInitializedRef.current = false;
       panelElement.remove();
       getMessagePipelineContext().setSubscriptions(panelId, []);
-      getMessagePipelineContext().setPublishers(panelId, []);
+      if (tabActiveRef.current) {
+        getMessagePipelineContext().setPublishers(panelId, []);
+      }
     };
   }, [
     initPanel,
