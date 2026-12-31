@@ -529,17 +529,23 @@ describe("MultiIterableSource", () => {
       getEnd: jest.fn().mockReturnValue({ sec: startSec + 10, nsec: 0 }),
     });
 
-    const messageOnTopic = (topic: string): MessageEvent<Uint8Array> =>
-      MessageEventBuilder.messageEvent<Uint8Array>({ topic, message: new Uint8Array() });
+    const messageOnTopic = (topic: string, sec = 0): MessageEvent<Uint8Array> =>
+      MessageEventBuilder.messageEvent<Uint8Array>({
+        topic,
+        receiveTime: { sec, nsec: 0 },
+        message: new Uint8Array(),
+      });
 
     const topicSelection = (...topics: string[]): TopicSelection =>
       new Map(topics.map((topic) => [topic, { topic }]));
 
-    it("should stop querying earlier sources once all requested topics are satisfied", async () => {
-      // GIVEN: three time-sequential sources; the nearest (latest start) already has every topic.
+    it("should skip older sources when they cannot improve the requested topics", async () => {
+      // GIVEN: three time-sequential sources; only the nearest has messages for both topics.
       const farBackfill = jest.fn().mockResolvedValue([]);
       const midBackfill = jest.fn().mockResolvedValue([]);
-      const nearBackfill = jest.fn().mockResolvedValue([messageOnTopic("a"), messageOnTopic("b")]);
+      const nearBackfill = jest
+        .fn()
+        .mockResolvedValue([messageOnTopic("a", 25), messageOnTopic("b", 25)]);
 
       const multiSource = new MultiIterableSource(dataSource, mockSourceConstructor);
       multiSource["sourceImpl"] = [
@@ -554,7 +560,7 @@ describe("MultiIterableSource", () => {
         time: { sec: 25, nsec: 0 },
       });
 
-      // THEN: only the nearest source is queried; the redundant earlier sources are skipped.
+      // THEN: older sources cannot have newer messages and are not queried.
       expect(nearBackfill).toHaveBeenCalledTimes(1);
       expect(midBackfill).not.toHaveBeenCalled();
       expect(farBackfill).not.toHaveBeenCalled();
@@ -564,11 +570,11 @@ describe("MultiIterableSource", () => {
       ]);
     });
 
-    it("should fall back to earlier sources only for topics missing from nearer ones", async () => {
+    it("should query earlier sources only for topics they can improve", async () => {
       // GIVEN: the nearest source has only topic "a"; the middle source has "b".
       const farBackfill = jest.fn().mockResolvedValue([]);
-      const midBackfill = jest.fn().mockResolvedValue([messageOnTopic("b")]);
-      const nearBackfill = jest.fn().mockResolvedValue([messageOnTopic("a")]);
+      const midBackfill = jest.fn().mockResolvedValue([messageOnTopic("b", 15)]);
+      const nearBackfill = jest.fn().mockResolvedValue([messageOnTopic("a", 25)]);
 
       const multiSource = new MultiIterableSource(dataSource, mockSourceConstructor);
       multiSource["sourceImpl"] = [
@@ -583,8 +589,7 @@ describe("MultiIterableSource", () => {
         time: { sec: 25, nsec: 0 },
       });
 
-      // THEN: the nearest source is asked for both topics, the middle source is asked only for the
-      // still-missing "b", and the farthest source is never reached.
+      // THEN: the middle source is queried only for the missing topic.
       expect(
         [...nearBackfill.mock.calls[0]![0].topics.keys()].sort((a, b) => a.localeCompare(b)),
       ).toEqual(["a", "b"]);
@@ -596,6 +601,44 @@ describe("MultiIterableSource", () => {
         "a",
         "b",
       ]);
+    });
+
+    it("should select the latest message when source time ranges overlap", async () => {
+      // Given: the earlier-starting source has the more recent message.
+      const latest = messageOnTopic("a", 24);
+      const earlier = makeSource(0, jest.fn().mockResolvedValue([latest]));
+      earlier.getEnd = () => ({ sec: 30, nsec: 0 });
+      const later = makeSource(20, jest.fn().mockResolvedValue([messageOnTopic("a", 21)]));
+      const multiSource = new MultiIterableSource(dataSource, mockSourceConstructor);
+      multiSource["sourceImpl"] = [earlier, later];
+
+      // When
+      const result = await multiSource.getBackfillMessages({
+        topics: topicSelection("a"),
+        time: { sec: 25, nsec: 0 },
+      });
+
+      // Then
+      expect(result).toEqual([latest]);
+    });
+
+    it("should query sources without an end time even after finding every topic", async () => {
+      // Given
+      const latest = messageOnTopic("a", 24);
+      const unknownEnd = makeSource(0, jest.fn().mockResolvedValue([latest]));
+      unknownEnd.getEnd = undefined;
+      const later = makeSource(20, jest.fn().mockResolvedValue([messageOnTopic("a", 21)]));
+      const multiSource = new MultiIterableSource(dataSource, mockSourceConstructor);
+      multiSource["sourceImpl"] = [unknownEnd, later];
+
+      // When
+      const result = await multiSource.getBackfillMessages({
+        topics: topicSelection("a"),
+        time: { sec: 25, nsec: 0 },
+      });
+
+      // Then
+      expect(result).toEqual([latest]);
     });
 
     it("should not query any source when there are no topics to backfill", async () => {
