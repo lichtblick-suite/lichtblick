@@ -3721,7 +3721,7 @@ __metadata:
     css-loader: "npm:6.8.1"
     cytoscape: "npm:3.35.0"
     cytoscape-dagre: "npm:4.1.0"
-    dompurify: "npm:3.5.1"
+    dompurify: "npm:3.5.2"
     dotenv: "npm:18.0.10"
     esbuild-loader: "npm:4.3.0"
     eventemitter3: "npm:5.0.4"
