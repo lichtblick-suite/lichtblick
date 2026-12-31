@@ -7,6 +7,7 @@
 
 import { Time } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Metadata } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import {
   PlayerAlert,
   Topic,
@@ -160,6 +161,9 @@ export interface IIterableSource<MessageType = unknown> {
    * Initialize the source.
    */
   initialize(): Promise<Initialization>;
+
+  /** Return the asset matching the full URI, or undefined if it is absent. */
+  fetchAsset?(uri: string): Promise<Asset | undefined>;
 
   /**
    * Instantiate an IMessageIterator for the source.

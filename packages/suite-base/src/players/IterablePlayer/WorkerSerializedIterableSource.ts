@@ -10,6 +10,7 @@ import { abortSignalTransferHandler } from "@lichtblick/comlink-transfer-handler
 import { ComlinkWrap } from "@lichtblick/den/worker";
 import Log from "@lichtblick/log";
 import { Immutable, MessageEvent, Time } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import type {
@@ -195,6 +196,10 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     } finally {
       await cursor.end();
     }
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    return await this.#sourceWorkerRemote?.fetchAsset(uri);
   }
 
   public async getBackfillMessages(

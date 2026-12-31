@@ -5,6 +5,7 @@ import { Semaphore } from "async-mutex";
 
 import Logger from "@lichtblick/log";
 import { compare } from "@lichtblick/rostime";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import {
   IterableSourceConstructor,
   MultiSource,
@@ -215,6 +216,17 @@ export class MultiIterableSource<T extends ISerializedIterableSource, P>
     // byte-range requests to all remote MCAP files.
     yield* mergeSequentialIterators(relevantSources, opt);
   }
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    // Sources are sorted by start time. The earliest recording wins for duplicate URIs.
+    for (const source of this.sourceImpl) {
+      const asset = await source.fetchAsset?.(uri);
+      if (asset) {
+        return asset;
+      }
+    }
+    return undefined;
+  }
+
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<Uint8Array>[]> {

@@ -21,6 +21,7 @@ import {
   compare,
 } from "@lichtblick/rostime";
 import { MessageEvent, Metadata } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import {
   GetBackfillMessagesArgs,
   Initialization,
@@ -39,6 +40,7 @@ type Options = { size: number; stream: ReadableStream<Uint8Array> };
 /** Only efficient for small files */
 export class McapUnindexedIterableSource implements ISerializedIterableSource {
   #options: Options;
+  #assets = new Map<string, Asset>();
   #msgEventsByChannel?: Map<number, MessageEvent<Uint8Array>[]>;
   #start?: Time;
   #end?: Time;
@@ -47,6 +49,10 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
 
   public constructor(options: Options) {
     this.#options = options;
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    return this.#assets.get(uri);
   }
 
   public async initialize(): Promise<Initialization> {
@@ -59,6 +65,7 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
 
     const streamReader = this.#options.stream.getReader();
 
+    const assets = this.#assets;
     const alerts: PlayerAlert[] = [];
     const metadata: Metadata[] = [];
     const channelIdsWithErrors = new Set<number>();
@@ -86,6 +93,15 @@ export class McapUnindexedIterableSource implements ISerializedIterableSource {
 
         case "Header": {
           profile = record.profile;
+          break;
+        }
+
+        case "Attachment": {
+          // Without an index we only get one pass. Keep the first matching package asset.
+          const { name, data, mediaType } = record;
+          if (name.startsWith("package://") && !assets.has(name)) {
+            assets.set(name, { uri: name, data, mediaType });
+          }
           break;
         }
 

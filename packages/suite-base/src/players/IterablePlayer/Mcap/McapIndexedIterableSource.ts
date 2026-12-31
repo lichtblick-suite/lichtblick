@@ -11,6 +11,7 @@ import Logger from "@lichtblick/log";
 import { ParsedChannel, parseChannel } from "@lichtblick/mcap-support";
 import { Time, fromNanoSec, toNanoSec, compare } from "@lichtblick/rostime";
 import { MessageEvent, Metadata } from "@lichtblick/suite";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import {
   GetBackfillMessagesArgs,
   Initialization,
@@ -41,6 +42,20 @@ export class McapIndexedIterableSource implements ISerializedIterableSource {
 
   public constructor(reader: McapIndexedReader) {
     this.#reader = reader;
+  }
+
+  public getAttachmentNames(): Set<string> {
+    return new Set(this.#reader.attachmentIndexes.map((index) => index.name));
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    const matches = this.#reader.readAttachments({ name: uri });
+    for await (const { name, data, mediaType } of matches) {
+      if (name === uri) {
+        return { uri, data, mediaType };
+      }
+    }
+    return undefined;
   }
 
   public async initialize(): Promise<Initialization> {

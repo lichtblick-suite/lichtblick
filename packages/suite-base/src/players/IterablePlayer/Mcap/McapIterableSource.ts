@@ -10,6 +10,7 @@ import { McapIndexedReader, McapTypes } from "@mcap/core";
 import Log from "@lichtblick/log";
 import { loadDecompressHandlers } from "@lichtblick/mcap-support";
 import { Time } from "@lichtblick/rostime";
+import type { Asset } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { MessageEvent } from "@lichtblick/suite-base/players/types";
 
 import { BlobReadable } from "./BlobReadable";
@@ -87,6 +88,7 @@ export class McapIterableSource implements ISerializedIterableSource {
   #eagerInner: ISerializedIterableSource | undefined;
   // Set when this source is managed by a bounded LRU pool (re-hydrated on demand).
   #pool: HydratedSourcePool | undefined;
+  #attachmentNames?: Set<string>;
   #start?: Time;
   #end?: Time;
   // Session-persistent remote connection + byte cache for `type: "url"` indexed sources.
@@ -243,6 +245,10 @@ export class McapIterableSource implements ISerializedIterableSource {
     const pool = this.#source.pool;
     if (pool && opened.indexed) {
       this.#pool = pool;
+      // Avoid re-opening unrelated files in a multi-file session just to look up a URI.
+      if (opened.inner instanceof McapIndexedIterableSource) {
+        this.#attachmentNames = opened.inner.getAttachmentNames();
+      }
       // Seed the pool with the already-hydrated inner (no redundant open). May be evicted+closed
       // immediately if the pool is already at capacity.
       await pool.admit(this, this.#hydrator, {
@@ -283,15 +289,26 @@ export class McapIterableSource implements ISerializedIterableSource {
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<Uint8Array>[]> {
+    return await this.#withInner(async (inner) => await inner.getBackfillMessages(args));
+  }
+
+  public async fetchAsset(uri: string): Promise<Asset | undefined> {
+    if (!uri.startsWith("package://") || this.#attachmentNames?.has(uri) === false) {
+      return undefined;
+    }
+    return await this.#withInner(async (inner) => await inner.fetchAsset?.(uri));
+  }
+
+  async #withInner<T>(read: (inner: ISerializedIterableSource) => Promise<T>): Promise<T> {
     if (!this.#pool) {
       if (!this.#eagerInner) {
         throw new Error("Invariant: uninitialized");
       }
-      return await this.#eagerInner.getBackfillMessages(args);
+      return await read(this.#eagerInner);
     }
     const { inner } = await this.#pool.acquire(this, this.#hydrator);
     try {
-      return await inner.getBackfillMessages(args);
+      return await read(inner);
     } finally {
       this.#pool.release(this);
     }
