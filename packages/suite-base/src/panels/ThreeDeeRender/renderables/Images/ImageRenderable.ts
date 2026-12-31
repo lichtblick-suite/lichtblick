@@ -946,6 +946,9 @@ function createCanvasTexture(bitmap: ImageBitmap): THREE.CanvasTexture {
     THREE.UnsignedByteType,
   );
   texture.generateMipmaps = false;
+  // WebGL ignores flipY for an ImageBitmap, but applies it to the canvas that three.js draws when it
+  // resizes a bitmap larger than the max texture size
+  texture.flipY = false;
   // Color space needs to be set to LinearSRGBColorSpace for correct color rendering on custom Shader
   texture.colorSpace = THREE.LinearSRGBColorSpace;
   return texture;

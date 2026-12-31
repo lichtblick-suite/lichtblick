@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import * as Comlink from "@lichtblick/comlink";
+
+import type { DecodedPixels } from "./types";
+
 jest.mock("@lichtblick/comlink", () => ({
   expose: jest.fn(),
   transfer: jest.fn((value: unknown) => value),
@@ -60,7 +64,7 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     const service = await loadService();
     const data = new Uint8Array([1, 2, 3]);
 
-    const first = await service.decodeCompressed(data, "png", undefined, 4096);
+    const first = (await service.decodeCompressed(data, "png", undefined, 4096)) as DecodedPixels;
 
     const [blob, options] = (globalThis.createImageBitmap as jest.Mock).mock.calls[0] as [
       Blob,
@@ -73,7 +77,7 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     expect(first.pixels).toHaveLength(4 * 2 * 4);
     expect(context!.drawImage).toHaveBeenCalledTimes(1);
 
-    const second = await service.decodeCompressed(data, "jpeg", 8, 4096);
+    const second = (await service.decodeCompressed(data, "jpeg", 8, 4096)) as DecodedPixels;
 
     expect(second.width).toBe(8);
     expect(second.pixels).toHaveLength(8 * 2 * 4);
@@ -82,20 +86,20 @@ describe("WorkerImageDecoder.worker decodeCompressed", () => {
     expect(bitmapClose).toHaveBeenCalledTimes(2);
   });
 
-  it("scales images larger than the max texture size down to fit, keeping the aspect ratio", async () => {
+  it.each([
+    { name: "wide", width: 8, height: 2 },
+    { name: "tall", width: 2, height: 8 },
+  ])("returns the unscaled bitmap for a $name image over the max texture size", async (size) => {
+    bitmapHeight = size.height;
     const service = await loadService();
 
-    const wide = await service.decodeCompressed(new Uint8Array([1]), "jpeg", 8, 4);
+    const result = await service.decodeCompressed(new Uint8Array([1]), "jpeg", size.width, 4);
 
-    expect(wide).toMatchObject({ width: 4, height: 1 });
-    expect(wide.pixels).toHaveLength(4 * 1 * 4);
-    expect(context!.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 4, 1);
-
-    bitmapHeight = 8;
-    const tall = await service.decodeCompressed(new Uint8Array([1]), "jpeg", 2, 4);
-
-    expect(tall).toMatchObject({ width: 1, height: 4 });
-    expect(context!.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 1, 4);
+    const bitmap = await (globalThis.createImageBitmap as jest.Mock).mock.results[0]!.value;
+    expect(result).toBe(bitmap);
+    expect(result).toMatchObject({ width: size.width, height: size.height });
+    expect(Comlink.transfer).toHaveBeenLastCalledWith(bitmap, [bitmap]);
+    expect(bitmapClose).not.toHaveBeenCalled();
   });
 
   it("throws and closes the bitmap when no 2D context is available", async () => {

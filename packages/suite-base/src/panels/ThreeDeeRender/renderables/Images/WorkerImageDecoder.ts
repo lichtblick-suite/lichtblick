@@ -51,22 +51,25 @@ export class WorkerImageDecoder {
 
   /**
    * Copies the compressed bytes of `image` to the worker, decodes them there, and transfers the
-   * decoded pixels back to the main thread. The result is scaled down to fit within
-   * `maxTextureSize` in both dimensions.
+   * decoded pixels back to the main thread. Images larger than `maxTextureSize` are returned as an
+   * `ImageBitmap`, which three.js can resize when it uploads the texture.
    */
   public async decodeCompressed(
     image: CompressedImageTypes,
     resizeWidth: number | undefined,
     maxTextureSize: number,
-  ): Promise<ImageData> {
+  ): Promise<ImageData | ImageBitmap> {
     const data = new Uint8Array(image.data);
-    const { width, height, pixels } = await this.#remote.decodeCompressed(
+    const result = await this.#remote.decodeCompressed(
       Comlink.transfer(data, [data.buffer]),
       image.format,
       resizeWidth,
       maxTextureSize,
     );
-    return new ImageData(pixels, width, height);
+    if (result instanceof ImageBitmap) {
+      return result;
+    }
+    return new ImageData(result.pixels, result.width, result.height);
   }
 
   public terminate(): void {

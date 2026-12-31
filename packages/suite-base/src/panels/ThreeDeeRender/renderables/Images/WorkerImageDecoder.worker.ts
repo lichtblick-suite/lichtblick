@@ -27,14 +27,15 @@ async function decodeCompressed(
   format: string,
   resizeWidth: number | undefined,
   maxTextureSize: number,
-): Promise<DecodedPixels> {
+): Promise<DecodedPixels | ImageBitmap> {
   const bitmap = await createImageBitmap(new Blob([data], { type: `image/${format}` }), {
     resizeWidth,
   });
+  const { width, height } = bitmap;
+  if (Math.max(width, height) > maxTextureSize) {
+    return Comlink.transfer(bitmap, [bitmap]);
+  }
   try {
-    const scale = Math.min(1, maxTextureSize / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.floor(scale * bitmap.width));
-    const height = Math.max(1, Math.floor(scale * bitmap.height));
     canvas ??= new OffscreenCanvas(width, height);
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -45,7 +46,7 @@ async function decodeCompressed(
       throw new Error("OffscreenCanvas 2D context is not available");
     }
     context.clearRect(0, 0, width, height);
-    context.drawImage(bitmap, 0, 0, width, height);
+    context.drawImage(bitmap, 0, 0);
     const { data: pixels } = context.getImageData(0, 0, width, height);
     return Comlink.transfer({ width, height, pixels }, [pixels.buffer]);
   } finally {

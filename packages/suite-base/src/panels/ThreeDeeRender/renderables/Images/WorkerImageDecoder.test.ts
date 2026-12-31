@@ -47,7 +47,22 @@ describe("WorkerImageDecoder", () => {
     expect(result).toBeInstanceOf(ImageData);
     expect(result.width).toBe(3);
     expect(result.height).toBe(2);
-    expect(result.data).toBe(pixels);
+    expect((result as ImageData).data).toBe(pixels);
+  });
+
+  it("returns an ImageBitmap from the worker as is", async () => {
+    const bitmap = new ImageBitmap();
+    remote.decodeCompressed.mockResolvedValue(bitmap);
+    const image: CompressedImageTypes = {
+      timestamp: { sec: 0, nsec: 0 },
+      frame_id: "camera",
+      format: "jpeg",
+      data: new Uint8Array([1, 2, 3, 4]),
+    };
+
+    const result = await new WorkerImageDecoder().decodeCompressed(image, undefined, 4096);
+
+    expect(result).toBe(bitmap);
   });
 
   it("disposes the worker on terminate", () => {

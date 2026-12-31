@@ -144,6 +144,28 @@ describe("ImageRenderable", () => {
     }
   });
 
+  it("keeps the source size and orientation of a bitmap returned by the worker", async () => {
+    const bitmap = Object.assign(new ImageBitmap(), { width: 5000, height: 1000 });
+    jest.spyOn(WorkerImageDecoder.prototype, "decodeCompressed").mockResolvedValue(bitmap);
+    const originalOffscreenCanvas = globalThis.OffscreenCanvas;
+    globalThis.OffscreenCanvas = jest.fn();
+    try {
+      const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, {
+        ...mockUserData,
+      });
+      await new Promise<void>((resolve) => {
+        renderable.setImage(sampleImage, undefined, resolve);
+      });
+
+      expect(renderable.getDecodedImage()).toBe(bitmap);
+      expect(renderable.userData.texture).toBeInstanceOf(THREE.CanvasTexture);
+      expect(renderable.userData.texture!.image).toBe(bitmap);
+      expect(renderable.userData.texture!.flipY).toBe(false);
+    } finally {
+      globalThis.OffscreenCanvas = originalOffscreenCanvas;
+    }
+  });
+
   it("should dispose resources", () => {
     const renderable = new ImageRenderable(mockUserData.topic, mockRenderer, { ...mockUserData });
     renderable.userData.texture = new THREE.Texture();
