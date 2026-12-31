@@ -16,6 +16,8 @@ type ClientEventHandler = (...args: unknown[]) => void;
 const mockClientHandlers = new Map<string, ClientEventHandler>();
 const mockGetParameters = jest.fn();
 const mockAdvertise = jest.fn();
+const mockSendServiceCallRequest = jest.fn();
+const mockFetchAsset = jest.fn();
 
 jest.mock("@foxglove/ws-protocol", () => {
   const actual: Record<string, unknown> = jest.requireActual("@foxglove/ws-protocol");
@@ -34,6 +36,12 @@ jest.mock("@foxglove/ws-protocol", () => {
     public advertise(...args: unknown[]): number {
       mockAdvertise(...args);
       return 0;
+    }
+    public sendServiceCallRequest(...args: unknown[]): void {
+      mockSendServiceCallRequest(...args);
+    }
+    public fetchAsset(...args: unknown[]): void {
+      mockFetchAsset(...args);
     }
   }
   return { ...actual, FoxgloveClient: MockFoxgloveClient };
@@ -75,6 +83,38 @@ async function flushPromises(): Promise<void> {
   await new Promise((resolve) => setImmediate(resolve));
 }
 
+const SERVICE_NAME = "/trigger";
+const SERVICE_ID = 1;
+const OBJECT_SCHEMA = JSON.stringify({ type: "object", properties: {} });
+
+function connectWithService(capabilities: string[] = [ServerCapability.services]): void {
+  emitClientEvent("open");
+  emitClientEvent("serverInfo", buildServerInfo({ capabilities, supportedEncodings: ["json"] }));
+  emitClientEvent("advertiseServices", [
+    {
+      id: SERVICE_ID,
+      name: SERVICE_NAME,
+      type: "std_srvs/Trigger",
+      request: {
+        encoding: "json",
+        schemaName: "Request",
+        schemaEncoding: "jsonschema",
+        schema: OBJECT_SCHEMA,
+      },
+      response: {
+        encoding: "json",
+        schemaName: "Response",
+        schemaEncoding: "jsonschema",
+        schema: OBJECT_SCHEMA,
+      },
+    },
+  ]);
+}
+
+function sentCallId(): number {
+  return (mockSendServiceCallRequest.mock.calls[0]![0] as { callId: number }).callId;
+}
+
 describe("FoxgloveWebSocketPlayer", () => {
   let players: FoxgloveWebSocketPlayer[];
 
@@ -102,6 +142,8 @@ describe("FoxgloveWebSocketPlayer", () => {
     mockClientHandlers.clear();
     mockGetParameters.mockClear();
     mockAdvertise.mockClear();
+    mockSendServiceCallRequest.mockClear();
+    mockFetchAsset.mockClear();
     // `Worker` is undefined in the jest environment, so the player connects through WebSocket.
     globalThis.WebSocket = jest.fn() as unknown as typeof WebSocket;
   });
@@ -544,6 +586,90 @@ describe("FoxgloveWebSocketPlayer", () => {
 
       // Then
       expect(getLastState()?.activeData?.datatypes.has(channel.schemaName)).toBe(false);
+    });
+  });
+
+  describe("callService", () => {
+    it("should resolve with the response when the server answers the call", async () => {
+      // Given
+      const player = createPlayer();
+      connectWithService();
+      const result = player.callService(SERVICE_NAME, {});
+
+      // When
+      emitClientEvent("serviceCallResponse", {
+        op: 3,
+        serviceId: SERVICE_ID,
+        callId: sentCallId(),
+        encoding: "json",
+        data: new DataView(new TextEncoder().encode('{"success":true}').buffer),
+      });
+
+      // Then
+      await expect(result).resolves.toEqual({ success: true });
+    });
+
+    it("should reject with the server message when the server reports a service call failure", async () => {
+      // Given
+      const player = createPlayer();
+      connectWithService();
+      const result = player.callService(SERVICE_NAME, {});
+      const message = BasicBuilder.string();
+
+      // When
+      emitClientEvent("serviceCallFailure", {
+        op: "serviceCallFailure",
+        serviceId: SERVICE_ID,
+        callId: sentCallId(),
+        message,
+      });
+
+      // Then
+      await expect(result).rejects.toThrow(message);
+    });
+
+    it("should reject pending calls when the connection closes", async () => {
+      // Given
+      const player = createPlayer();
+      connectWithService();
+      const result = player.callService(SERVICE_NAME, {});
+
+      // When
+      emitClientEvent("close", {});
+      // The expected "Connection failed" alert is logged via console.error.
+      (console.error as jest.Mock).mockClear();
+
+      // Then
+      await expect(result).rejects.toThrow("connection closed");
+    });
+
+    it("should keep a pending call when an asset response with the same id arrives", async () => {
+      // Given
+      const player = createPlayer();
+      connectWithService([ServerCapability.services, ServerCapability.assets]);
+      const result = player.callService(SERVICE_NAME, {});
+      const callId = sentCallId();
+      const asset = player.fetchAsset(`package://${BasicBuilder.string()}`);
+      const requestId = (mockFetchAsset.mock.calls[0]![1] as number | undefined) ?? callId;
+
+      // When
+      emitClientEvent("fetchAssetResponse", {
+        op: 4,
+        requestId,
+        status: 0,
+        data: new DataView(new Uint8Array([1]).buffer),
+      });
+      await asset;
+      emitClientEvent("serviceCallResponse", {
+        op: 3,
+        serviceId: SERVICE_ID,
+        callId,
+        encoding: "json",
+        data: new DataView(new TextEncoder().encode('{"success":true}').buffer),
+      });
+
+      // Then
+      await expect(result).resolves.toEqual({ success: true });
     });
   });
 });
