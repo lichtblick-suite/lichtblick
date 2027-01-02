@@ -15,6 +15,19 @@ export type HandleFrameProps = {
   action: Extract<PieChartAction, { type: "frame" }>;
 };
 
+export function normalizePieChartData(extractedData: unknown[]): Float32Array | undefined {
+  try {
+    const numericData = extractedData.flat().map((item) => Number(item));
+    const typed = new Float32Array(numericData);
+    if (typed.length > 0 && typed.every((v) => Number.isFinite(v))) {
+      return typed;
+    }
+  } catch {
+    // Keep data as undefined if conversion fails
+  }
+  return undefined;
+}
+
 export function handleFrame({ state, action }: HandleFrameProps): PieChartState {
   if (state.pathParseError != undefined) {
     return { ...state, latestMessage: _.last(action.messages), error: undefined };
@@ -25,7 +38,7 @@ export function handleFrame({ state, action }: HandleFrameProps): PieChartState 
 
   if (state.parsedPath) {
     for (const message of action.messages) {
-      if (message.topic !== state.parsedPath.topicName) {
+      if (state.parsedPath.topicName != undefined && message.topic !== state.parsedPath.topicName) {
         continue;
       }
 
@@ -36,19 +49,7 @@ export function handleFrame({ state, action }: HandleFrameProps): PieChartState 
           throw new Error("No data extracted from message path");
         }
 
-        // Convert extracted data to numeric array
-        let data: Float32Array | undefined;
-
-        try {
-          const numericData = extractedData.flat().map((item) => Number(item));
-          if (numericData.length > 0 && !numericData.some(isNaN)) {
-            data = new Float32Array(numericData);
-          }
-        } catch {
-          // Keep data as undefined if conversion fails
-        }
-
-        latestMatchingQueriedData = data;
+        latestMatchingQueriedData = normalizePieChartData(extractedData);
         latestMessage = message;
         error = undefined;
       } catch (err) {

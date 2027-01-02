@@ -21,6 +21,7 @@ import { filterMap } from "@lichtblick/den/collection";
 import {
   quoteTopicNameIfNeeded,
   parseMessagePath,
+  tryParseMessagePathExpression,
   MessagePath,
   PrimitiveType,
 } from "@lichtblick/message-path";
@@ -37,12 +38,18 @@ import useGlobalVariables, {
   GlobalVariables,
 } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 
+import { extractLegacyScalarModifier } from "./evaluateMessagePathExpression";
 import {
   traverseStructure,
   messagePathStructures,
   messagePathsForStructure,
   validTerminatingStructureItem,
 } from "./messagePathsForDatatype";
+import {
+  hasUnquotedCompoundSyntax,
+  isFiniteNumericString,
+  validateCompoundExpression,
+} from "./utils/validateCompoundExpression";
 
 export function tryToSetDefaultGlobalVar(
   variableName: string,
@@ -213,7 +220,45 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     [path, structureItemsByPath, validTypes, onChangeProp],
   );
 
-  const rosPath = useMemo(() => parseMessagePath(path), [path]);
+  const expressionResult = useMemo(
+    () => (path.length > 0 ? tryParseMessagePathExpression(path) : undefined),
+    [path],
+  );
+
+  const legacyScalarModifier = useMemo(
+    () =>
+      expressionResult?.ok === true
+        ? extractLegacyScalarModifier(expressionResult.value)
+        : undefined,
+    [expressionResult],
+  );
+
+  const isCompoundInput = useMemo(() => {
+    if (!expressionResult) {
+      return false;
+    }
+    if (expressionResult.ok) {
+      return (
+        expressionResult.value.ast.type !== "path" &&
+        expressionResult.value.ast.type !== "literal" &&
+        legacyScalarModifier == undefined
+      );
+    }
+    return hasUnquotedCompoundSyntax(path);
+  }, [expressionResult, legacyScalarModifier, path]);
+
+  const rosPath = useMemo(() => {
+    if (isCompoundInput || path.length === 0) {
+      return undefined;
+    }
+    if (legacyScalarModifier != undefined) {
+      return legacyScalarModifier.path as MessagePath;
+    }
+    if (expressionResult?.ok === true && expressionResult.value.ast.type === "path") {
+      return expressionResult.value.ast.path;
+    }
+    return parseMessagePath(path);
+  }, [expressionResult, isCompoundInput, legacyScalarModifier, path]);
 
   const topicsByName = useMemo(() => {
     const map = new Map(topics.map((topic) => [topic.name, topic]));
@@ -278,6 +323,9 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
   }, [structureItemsByPath, topicNamesAutocompleteItems]);
 
   const autocompleteType = useMemo(() => {
+    if (isCompoundInput) {
+      return undefined;
+    }
     if (!rosPath) {
       return "topicName";
     } else if (!topic) {
@@ -294,7 +342,14 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     }
 
     return undefined;
-  }, [invalidGlobalVariablesVariable, structureTraversalResult, validTypes, rosPath, topic]);
+  }, [
+    invalidGlobalVariablesVariable,
+    isCompoundInput,
+    structureTraversalResult,
+    validTypes,
+    rosPath,
+    topic,
+  ]);
 
   const { autocompleteItems, autocompleteFilterText, autocompleteRange } = useMemo(() => {
     if (disableAutocomplete) {
@@ -428,12 +483,44 @@ export default React.memo<MessagePathInputBaseProps>(function MessagePathInput(
     return result;
   }, [autocompleteItems, prioritizedDatatype, topicsByName]);
 
-  const usesUnsupportedMathModifier =
-    (supportsMathModifiers == undefined || !supportsMathModifiers) && path.includes(".@");
+  const usesUnsupportedTimeSeriesModifier =
+    supportsMathModifiers !== true &&
+    expressionResult?.ok === true &&
+    expressionResult.value.timeSeriesModifier != undefined;
 
-  const hasError =
-    usesUnsupportedMathModifier ||
-    (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const isValidCompound = useMemo(() => {
+    if (!isCompoundInput) {
+      return true;
+    }
+    if (expressionResult?.ok !== true || usesUnsupportedTimeSeriesModifier) {
+      return false;
+    }
+    return validateCompoundExpression(
+      expressionResult.value,
+      topicsByName,
+      structures,
+      (leaf) =>
+        getFirstInvalidVariableFromRosPath(leaf, globalVariables, setGlobalVariables) != undefined,
+      validTypes,
+    );
+  }, [
+    expressionResult,
+    globalVariables,
+    isCompoundInput,
+    setGlobalVariables,
+    structures,
+    topicsByName,
+    usesUnsupportedTimeSeriesModifier,
+    validTypes,
+  ]);
+
+  const isNumericReferenceLine = supportsMathModifiers === true && isFiniteNumericString(path);
+
+  const hasPathError = isCompoundInput
+    ? !isValidCompound
+    : usesUnsupportedTimeSeriesModifier ||
+      (autocompleteType != undefined && !disableAutocomplete && path.length > 0);
+  const hasError = !isNumericReferenceLine && hasPathError;
 
   return (
     <Autocomplete

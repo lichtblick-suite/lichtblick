@@ -41,7 +41,7 @@ describe("stateReducer", () => {
 
   it("handles 'frame' action correctly", () => {
     const initialState = PieChartBuilder.pieChartState({
-      parsedPath: { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] },
+      parsedPath: PieChartBuilder.parsedPath("test-topic"),
     });
     const action: PieChartAction = {
       type: "frame",

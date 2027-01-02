@@ -226,5 +226,147 @@ describe("MessagePathInput Component", () => {
       expect(options[0]!.textContent).toBe(".value1");
       expect(options[1]!.textContent).toBe(".value2");
     });
+
+    it("should validate compound math expressions against numeric field schemas and gate derivative to Plot", () => {
+      // Given
+      mockTopics = [{ name: "/motor", schemaName: "custom/Motor" }];
+      mockDatatypes = new Map([
+        [
+          "custom/Motor",
+          {
+            definitions: [
+              { name: "cmd", type: "float64", isArray: false, isComplex: false },
+              { name: "meas", type: "int32", isArray: false, isComplex: false },
+              { name: "label", type: "string", isArray: false, isComplex: false },
+            ],
+          },
+        ],
+      ]);
+
+      // When / Then: valid multi-field numeric expression has no error
+      const validRender = renderComponent({
+        path: "/motor.cmd.abs() - /motor.meas * 3.6",
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      validRender.unmount();
+
+      // When / Then: legacy .@abs is allowed even when supportsMathModifiers is false
+      const legacyMathRender = renderComponent({
+        path: "/motor.cmd.@abs",
+        supportsMathModifiers: false,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      legacyMathRender.unmount();
+
+      // When / Then: string field used in arithmetic is flagged as invalid
+      const invalidStringMath = renderComponent({
+        path: "/motor.label * 2",
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      invalidStringMath.unmount();
+
+      // When / Then: .derivative() is rejected outside Plot and accepted when supportsMathModifiers is true
+      const nonPlotDerivative = renderComponent({
+        path: "/motor.cmd.derivative()",
+        supportsMathModifiers: false,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      nonPlotDerivative.unmount();
+
+      const plotDerivative = renderComponent({
+        path: "/motor.cmd.derivative()",
+        supportsMathModifiers: true,
+      });
+      expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      plotDerivative.unmount();
+    });
+
+    describe("compound expression validation", () => {
+      beforeEach(() => {
+        mockTopics = [
+          { name: "/motor", schemaName: "custom/Motor" },
+          { name: "/untyped" },
+          { name: "/missing_schema", schemaName: "UnknownSchema" },
+        ];
+        mockDatatypes = new Map([
+          [
+            "custom/Motor",
+            {
+              definitions: [
+                { name: "cmd", type: "float64", isArray: false, isComplex: false },
+                { name: "arr", type: "float64", isArray: true, isComplex: false },
+                { name: "stamp", type: "builtin_interfaces/Time", isArray: false, isComplex: true },
+              ],
+            },
+          ],
+          [
+            "builtin_interfaces/Time",
+            {
+              definitions: [
+                { name: "sec", type: "int32", isArray: false, isComplex: false },
+                { name: "nsec", type: "uint32", isArray: false, isComplex: false },
+              ],
+            },
+          ],
+        ]);
+        (useGlobalVariables as jest.Mock).mockReturnValue({
+          globalVariables: { i: 0 },
+          setGlobalVariables: jest.fn(),
+        });
+      });
+
+      it.each([
+        ["unary negation", "-/motor.cmd", undefined],
+        ["Time struct arithmetic", "/motor.stamp + 1", undefined],
+        ["untyped topic expression", "/untyped.x + 1", undefined],
+        ["equal variable slice bounds", "/motor.arr[$i:$i] * 2", undefined],
+        ["legacy .@abs on array slices", "/motor.arr[:].@abs", undefined],
+        ["positive numeric reference line", "5", true],
+        ["negative numeric reference line", "-3.5", true],
+      ])("should accept valid %s (%s)", (_label, validPath, supportsMathModifiers) => {
+        // When
+        renderComponent({ path: validPath, supportsMathModifiers });
+
+        // Then
+        expect(screen.getByTestId("autocomplete-textfield").className).not.toContain("inputError");
+      });
+
+      it.each([
+        ["unfiltered multi-slice", "/motor.arr[:] * 2", undefined],
+        ["unknown topic", "/unknown.cmd + 1", undefined],
+        ["missing schema", "/missing_schema.cmd + 1", undefined],
+        ["unset slice variable", "/motor.arr[$unset] * 2", undefined],
+        ["malformed quoted compound syntax", '"/motor \\"x\\"" +', undefined],
+        ["topic-free constant expression", "2 * 4", undefined],
+        ["non-numeric validTypes", "/motor.cmd + 1", ["string"] as const],
+      ])("should reject invalid %s (%s)", (_label, invalidPath, validTypes) => {
+        // When
+        renderComponent({ path: invalidPath, validTypes });
+
+        // Then
+        expect(screen.getByTestId("autocomplete-textfield").className).toContain("inputError");
+      });
+    });
+
+    it("should keep topic autocomplete active when typing digits", async () => {
+      // Given
+      mockTopics = [{ name: "/lidar_3d", schemaName: "std_msgs/Float64" }];
+      mockDatatypes = new Map([
+        [
+          "std_msgs/Float64",
+          { definitions: [{ name: "data", type: "float64", isArray: false, isComplex: false }] },
+        ],
+      ]);
+
+      // When
+      renderComponent({ path: "3" });
+      const input = screen.getByRole("combobox");
+      fireEvent.click(input);
+      fireEvent.focus(input);
+
+      // Then
+      const options = await screen.findAllByRole("option");
+      expect(options.some((opt) => opt.textContent.includes("/lidar_3d"))).toBe(true);
+    });
   });
 });

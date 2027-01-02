@@ -16,7 +16,7 @@ import {
   useState,
 } from "react";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { SettingsTreeAction } from "@lichtblick/suite";
 import Stack from "@lichtblick/suite-base/components/Stack";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
@@ -49,7 +49,7 @@ export function Indicator({ context }: IndicatorProps): React.JSX.Element {
       error: undefined,
       latestMatchingQueriedData: undefined,
       latestMessage: undefined,
-      parsedPath: parseMessagePath(statePath),
+      parsedPath: parseMessagePathExpression(statePath),
       path: statePath,
       pathParseError: undefined,
     }),

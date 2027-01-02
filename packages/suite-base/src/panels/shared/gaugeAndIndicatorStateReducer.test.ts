@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
-import { MessagePath, MessagePathPart, parseMessagePath } from "@lichtblick/message-path";
+import {
+  MessagePath,
+  MessagePathExpression,
+  MessagePathPart,
+  parseMessagePathExpression,
+} from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 import {
@@ -17,7 +22,8 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import { stateReducer, getSingleDataItem } from "./gaugeAndIndicatorStateReducer";
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  ...jest.requireActual("@lichtblick/message-path"),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 jest.mock(
@@ -72,13 +78,19 @@ describe("stateReducer", () => {
     };
   }
 
-  function buildMessagePath(messagePath: Partial<MessagePath> = {}): MessagePath {
-    return {
+  function buildMessagePath(messagePath: Partial<MessagePath> = {}): MessagePathExpression {
+    const topicName = messagePath.topicName ?? BasicBuilder.string();
+    const leaf: MessagePath = {
       messagePath: [],
       modifier: undefined,
-      topicName: BasicBuilder.string(),
-      topicNameRepr: "",
+      topicName,
+      topicNameRepr: topicName,
       ...messagePath,
+    };
+    return {
+      topicName: leaf.topicName,
+      raw: leaf.topicName,
+      ast: { type: "path", path: leaf },
     };
   }
 
@@ -207,16 +219,16 @@ describe("stateReducer", () => {
         actionOverride: buildPathAction(),
       });
       const pathAction = action as PathAction;
-      const newPath: MessagePath = {
+      const newPath = buildMessagePath({
         messagePath: [],
         topicName: pathAction.path,
         topicNameRepr: pathAction.path,
-      };
-      (parseMessagePath as jest.Mock).mockReturnValue(newPath);
+      });
+      (parseMessagePathExpression as jest.Mock).mockReturnValue(newPath);
 
       const newState = stateReducer(state, action);
 
-      expect(parseMessagePath).toHaveBeenCalledWith(pathAction.path);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(pathAction.path);
       expect(newState.path).toBe(pathAction.path);
       expect(newState.parsedPath).toMatchObject(newPath);
       expect(newState.error).toBeUndefined();
@@ -232,24 +244,77 @@ describe("stateReducer", () => {
         },
       });
       const pathAction = action as PathAction;
-      const newPath: MessagePath = {
+      const newPath = buildMessagePath({
         messagePath: [{ type: "filter", value: BasicBuilder.number() } as MessagePathPart],
         topicName: "",
         topicNameRepr: "",
-      };
+      });
       const expectedLatestMessage = MessageEventBuilder.messageEvent();
-      (parseMessagePath as jest.Mock).mockReturnValue(newPath);
+      (parseMessagePathExpression as jest.Mock).mockReturnValue(newPath);
       (simpleGetMessagePathDataItems as jest.Mock).mockReturnValue([expectedLatestMessage]);
 
       const newState = stateReducer(state, action);
 
-      expect(parseMessagePath).toHaveBeenCalledWith(pathAction.path);
+      expect(parseMessagePathExpression).toHaveBeenCalledWith(pathAction.path);
       expect(simpleGetMessagePathDataItems).toHaveBeenCalledWith(state.latestMessage, newPath);
       expect(newState.path).toBe(pathAction.path);
       expect(newState.parsedPath).toMatchObject(newPath);
       expect(newState.error).toBeUndefined();
       expect(newState.pathParseError).toBeUndefined();
       expect(newState.latestMatchingQueriedData).toBe(expectedLatestMessage);
+    });
+
+    it("should keep unresolved variable references in parsedPath and skip topic-free constant expressions", () => {
+      // Given: path with unresolved $idx variable and undefined globalVariables
+      const variableExpr = buildMessagePath({
+        topicName: "/a",
+        topicNameRepr: "/a",
+        messagePath: [
+          { type: "name", name: "items", repr: "items" },
+          {
+            type: "slice",
+            start: { variableName: "idx", startLoc: 9 },
+            end: { variableName: "idx", startLoc: 9 },
+          },
+        ],
+      });
+      const { state } = setup({
+        stateOverride: { latestMessage: undefined, globalVariables: undefined },
+      });
+      (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(variableExpr);
+
+      // When
+      const afterVarPath = stateReducer(state, { type: "path", path: "/a.items[$idx]" });
+
+      // Then: parsedPath keeps the unresolved $idx reference
+      expect(afterVarPath.parsedPath).toBe(variableExpr);
+
+      // Given: constant expression with no topic and an existing latestMessage
+      const constantExpr = {
+        topicName: undefined,
+        raw: "1 + 2",
+        ast: {
+          type: "binary",
+          operator: "+",
+          left: { type: "literal", value: 1n, repr: "1" },
+          right: { type: "literal", value: 2n, repr: "2" },
+        },
+      };
+      const stateWithMessage = {
+        ...state,
+        latestMessage: MessageEventBuilder.messageEvent({ topic: "/a", message: { value: 99 } }),
+      };
+      (simpleGetMessagePathDataItems as jest.Mock).mockClear().mockReturnValue([99]);
+      (parseMessagePathExpression as jest.Mock).mockReturnValueOnce(constantExpr);
+
+      // When
+      const afterConstPath = stateReducer(stateWithMessage, { type: "path", path: "1 + 2" });
+
+      // Then
+      expect(simpleGetMessagePathDataItems).not.toHaveBeenCalled();
+      expect(afterConstPath.parsedPath).toBe(constantExpr);
+      expect(afterConstPath.error).toBeUndefined();
+      expect(afterConstPath.latestMatchingQueriedData).toBeUndefined();
     });
   });
 

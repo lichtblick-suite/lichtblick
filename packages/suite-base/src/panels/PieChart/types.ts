@@ -5,8 +5,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2025 Takayuki Honda <takayuki.honda@tier4.jp>
 // SPDX-License-Identifier: MPL-2.0
 
-import { MessagePath } from "@lichtblick/message-path";
-import { MessageEvent } from "@lichtblick/suite";
+import { MessagePathExpression } from "@lichtblick/message-path";
+import { Immutable, MessageEvent } from "@lichtblick/suite";
 
 export type PieChartConfig = {
   path: string;
@@ -17,7 +17,7 @@ export type PieChartConfig = {
 
 export type PieChartState = {
   path: string;
-  parsedPath: MessagePath | undefined;
+  parsedPath: Immutable<MessagePathExpression> | undefined;
   latestMessage: MessageEvent | undefined;
   latestMatchingQueriedData: unknown;
   error: Error | undefined;

@@ -8,6 +8,7 @@
 import { Time } from "@lichtblick/rostime";
 import { Immutable } from "@lichtblick/suite";
 import { MessagePathDataItem } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { isFiniteNumericString } from "@lichtblick/suite-base/components/MessagePathSyntax/utils/validateCompoundExpression";
 import { MessageEvent } from "@lichtblick/suite-base/players/types";
 import { PANEL_TITLE_CONFIG_KEY } from "@lichtblick/suite-base/util/layout";
 import { TimestampMethod } from "@lichtblick/suite-base/util/time";
@@ -53,8 +54,7 @@ export type PlotDataItem = {
  * @returns true if the series config is a reference line
  */
 export function isReferenceLinePlotPathType(path: Immutable<PlotPath>): boolean {
-  const trimmed = path.value.trim();
-  return trimmed.length > 0 && Number.isFinite(Number(trimmed));
+  return isFiniteNumericString(path.value);
 }
 
 /**

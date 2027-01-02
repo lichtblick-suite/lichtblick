@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import { MessagePath } from "@lichtblick/message-path";
-import { MessageEvent } from "@lichtblick/suite";
+import { MessagePathExpression } from "@lichtblick/message-path";
+import { Immutable, MessageEvent } from "@lichtblick/suite";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 
 export type GaugeAndIndicatorState = {
@@ -10,7 +10,7 @@ export type GaugeAndIndicatorState = {
   globalVariables: GlobalVariables | undefined;
   latestMatchingQueriedData: unknown;
   latestMessage: MessageEvent | undefined;
-  parsedPath: MessagePath | undefined;
+  parsedPath: Immutable<MessagePathExpression> | undefined;
   path: string;
   pathParseError: string | undefined;
 };

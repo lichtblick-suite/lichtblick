@@ -17,11 +17,15 @@
 import { useEffect } from "react";
 import { makeStyles } from "tss-react/mui";
 
-import { parseMessagePath, MessagePath } from "@lichtblick/message-path";
-import { useMessagesByTopic } from "@lichtblick/suite-base/PanelAPI";
+import { MessagePathExpression } from "@lichtblick/message-path";
+import { useDataSourceInfo, useMessagesByTopic } from "@lichtblick/suite-base/PanelAPI";
 import EmptyState from "@lichtblick/suite-base/components/EmptyState";
 import MessagePathInput from "@lichtblick/suite-base/components/MessagePathSyntax/MessagePathInput";
-import { useCachedGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import {
+  buildTopicPresenceMap,
+  parsePathWithLegacyFallback,
+  useCachedGetMessagePathDataItems,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import Panel from "@lichtblick/suite-base/components/Panel";
 import { usePanelContext } from "@lichtblick/suite-base/components/PanelContext";
 import PanelToolbar from "@lichtblick/suite-base/components/PanelToolbar";
@@ -33,6 +37,8 @@ import Table from "./Table";
 
 type Config = { topicPath: string };
 type Props = { config: Config; saveConfig: SaveConfig<Config> };
+
+const TABLE_VALID_TYPES = ["message", "array"] as const;
 
 const useStyles = makeStyles()(() => ({
   toolbar: {
@@ -53,9 +59,12 @@ function TablePanel({ config, saveConfig }: Props) {
     [saveConfig],
   );
 
-  const topicRosPath: MessagePath | undefined = React.useMemo(
-    () => parseMessagePath(topicPath),
-    [topicPath],
+  const { topics } = useDataSourceInfo();
+  const topicsByName = React.useMemo(() => buildTopicPresenceMap(topics), [topics]);
+
+  const topicRosPath: MessagePathExpression | undefined = React.useMemo(
+    () => parsePathWithLegacyFallback(topicPath, topicsByName),
+    [topicPath, topicsByName],
   );
   const topicName = topicRosPath?.topicName ?? "";
   const msgs = useMessagesByTopic({ topics: [topicName], historySize: 1 })[topicName];
@@ -86,7 +95,12 @@ function TablePanel({ config, saveConfig }: Props) {
   return (
     <Stack flex="auto" overflow="hidden" position="relative">
       <PanelToolbar className={classes.toolbar}>
-        <MessagePathInput index={0} path={topicPath} onChange={onTopicPathChange} />
+        <MessagePathInput
+          index={0}
+          path={topicPath}
+          onChange={onTopicPathChange}
+          validTypes={TABLE_VALID_TYPES}
+        />
       </PanelToolbar>
       {topicPath.length === 0 && <EmptyState>No topic selected</EmptyState>}
       {topicPath.length !== 0 && cachedMessages.length === 0 && (

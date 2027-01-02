@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as _ from "lodash-es";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { MessageEvent } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import {
   GaugeAndIndicatorState,
   GaugeAndIndicatorAction,
@@ -31,11 +31,14 @@ function handleFrameActionState({
   if (!state.parsedPath) {
     return { ...state, error: undefined };
   }
-  const filledInPath = fillInGlobalVariablesInPath(state.parsedPath, state.globalVariables!);
+  const filledInPath = fillInGlobalVariablesInExpression(
+    state.parsedPath,
+    state.globalVariables ?? {},
+  );
   let latestMatchingQueriedData = state.latestMatchingQueriedData;
   let latestMessage = state.latestMessage;
   for (const message of messages) {
-    if (message.topic !== filledInPath.topicName) {
+    if (filledInPath.topicName != undefined && message.topic !== filledInPath.topicName) {
       continue;
     }
 
@@ -56,12 +59,14 @@ function handlePathActionStateWithGlobalVars({
   path: string;
   state: GaugeAndIndicatorState;
 }): GaugeAndIndicatorState {
-  const newPath = parseMessagePath(path);
+  const newPath = parseMessagePathExpression(path);
   let latestMatchingQueriedData: unknown;
   let error: Error | undefined;
-  const filledInPath = fillInGlobalVariablesInPath(newPath!, state.globalVariables!);
+  const filledInPath = newPath
+    ? fillInGlobalVariablesInExpression(newPath, state.globalVariables ?? {})
+    : undefined;
   try {
-    if (state.latestMessage) {
+    if (filledInPath?.topicName != undefined && state.latestMessage) {
       latestMatchingQueriedData = getSingleDataItem(
         simpleGetMessagePathDataItems(state.latestMessage, filledInPath),
       );
@@ -73,7 +78,7 @@ function handlePathActionStateWithGlobalVars({
     ...state,
     error,
     latestMatchingQueriedData,
-    parsedPath: filledInPath,
+    parsedPath: newPath,
     path,
     pathParseError: undefined,
   };

@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2025 Takayuki Honda <takayuki.honda@tier4.jp>
 // SPDX-License-Identifier: MPL-2.0
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 import PieChartBuilder from "@lichtblick/suite-base/testing/builders/PieChartBuilder";
 
@@ -12,13 +12,21 @@ import { handlePath } from "./handlePath";
 import type { PieChartAction } from "../types";
 
 jest.mock("@lichtblick/message-path", () => ({
-  parseMessagePath: jest.fn(),
+  ...jest.requireActual("@lichtblick/message-path"),
+  parseMessagePathExpression: jest.fn(),
 }));
 
 describe("handlePath", () => {
   it("parses the new path and updates the state", () => {
-    const parsedPath = { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] };
-    (parseMessagePath as jest.Mock).mockReturnValue(parsedPath);
+    const parsedPath = {
+      topicName: "test-topic",
+      raw: "/new/path",
+      ast: {
+        type: "path",
+        path: { topicName: "test-topic", topicNameRepr: "test-topic", messagePath: [] },
+      },
+    };
+    (parseMessagePathExpression as jest.Mock).mockReturnValue(parsedPath);
 
     const initialState = PieChartBuilder.pieChartState();
     const action: PieChartAction = { type: "path", path: "/new/path" };
@@ -30,10 +38,17 @@ describe("handlePath", () => {
     expect(newState.pathParseError).toBeUndefined();
   });
   it("sets pathParseError if the path contains variable filters or slices", () => {
-    (parseMessagePath as jest.Mock).mockReturnValue({
+    (parseMessagePathExpression as jest.Mock).mockReturnValue({
       topicName: "test",
-      topicNameRepr: "test",
-      messagePath: [{ type: "filter", value: { var: "something" } }],
+      raw: "/test/filter",
+      ast: {
+        type: "path",
+        path: {
+          topicName: "test",
+          topicNameRepr: "test",
+          messagePath: [{ type: "filter", value: { var: "something" } }],
+        },
+      },
     });
 
     const initialState = PieChartBuilder.pieChartState();
@@ -49,7 +64,7 @@ describe("handlePath", () => {
   });
 
   it("handles errors during path parsing", () => {
-    (parseMessagePath as jest.Mock).mockImplementation(() => {
+    (parseMessagePathExpression as jest.Mock).mockImplementation(() => {
       throw new Error("Parsing error");
     });
 
@@ -78,5 +93,59 @@ describe("handlePath", () => {
     const newState = handlePath({ state: initialState, action });
 
     expect(newState.latestMessage).toEqual(initialState.latestMessage);
+  });
+
+  it("should detect variable slices inside nested unary, binary, and call expressions", () => {
+    // Given
+    const actualParse = jest.requireActual<typeof import("@lichtblick/message-path")>(
+      "@lichtblick/message-path",
+    ).parseMessagePathExpression;
+    (parseMessagePathExpression as jest.Mock).mockImplementation(actualParse);
+    const initialState = PieChartBuilder.pieChartState();
+
+    // When
+    const withVarState = handlePath({
+      state: initialState,
+      action: { type: "path", path: "abs(-(/a.arr[$idx] + 1))" },
+    });
+    const withoutVarState = handlePath({
+      state: initialState,
+      action: { type: "path", path: "abs(-(/a.arr[0] + 1))" },
+    });
+
+    // Then
+    expect(withVarState.pathParseError).toBe(
+      "Message paths using variables are not currently supported",
+    );
+    expect(withoutVarState.pathParseError).toBeUndefined();
+  });
+
+  it("should normalize paused topic expression results to Float32Array and skip topic-free constants", () => {
+    // Given
+    const actualParse = jest.requireActual<typeof import("@lichtblick/message-path")>(
+      "@lichtblick/message-path",
+    ).parseMessagePathExpression;
+    (parseMessagePathExpression as jest.Mock).mockImplementation(actualParse);
+
+    // When: constant expression with no topic
+    const constState = handlePath({
+      state: PieChartBuilder.pieChartState({ latestMessage: undefined }),
+      action: { type: "path", path: "1 + 2" },
+    });
+
+    // When: paused path edit with latestMessage
+    const pausedState = handlePath({
+      state: PieChartBuilder.pieChartState({
+        latestMessage: MessageEventBuilder.messageEvent({
+          topic: "/a",
+          message: { value: 2 },
+        }),
+      }),
+      action: { type: "path", path: "/a.value + 1" },
+    });
+
+    // Then
+    expect(constState.latestMatchingQueriedData).toBeUndefined();
+    expect(pausedState.latestMatchingQueriedData).toEqual(new Float32Array([3]));
   });
 });

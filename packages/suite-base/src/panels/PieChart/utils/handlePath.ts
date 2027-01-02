@@ -4,9 +4,11 @@
 // SPDX-FileCopyrightText: Copyright (C) 2025 Takayuki Honda <takayuki.honda@tier4.jp>
 // SPDX-License-Identifier: MPL-2.0
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
+import { expressionHasVariables } from "@lichtblick/suite-base/components/MessagePathSyntax/utils/expressionUtils";
 
+import { normalizePieChartData } from "./handleFrame";
 import type { PieChartState, PieChartAction } from "../types";
 
 export type HandlePathProps = {
@@ -20,16 +22,8 @@ export function handlePath({ state, action }: HandlePathProps): PieChartState {
   let error: Error | undefined;
 
   try {
-    newPath = parseMessagePath(action.path);
-    if (
-      newPath?.messagePath.some(
-        (part) =>
-          (part.type === "filter" && typeof part.value === "object") ||
-          (part.type === "slice" &&
-            (typeof part.start === "object" || typeof part.end === "object")),
-      ) ??
-      false
-    ) {
+    newPath = parseMessagePathExpression(action.path);
+    if (newPath && expressionHasVariables(newPath.ast)) {
       pathParseError = "Message paths using variables are not currently supported";
     }
   } catch (err: unknown) {
@@ -38,9 +32,10 @@ export function handlePath({ state, action }: HandlePathProps): PieChartState {
   }
 
   let latestMatchingQueriedData: unknown;
-  if (newPath && pathParseError == undefined && state.latestMessage) {
+  if (newPath?.topicName != undefined && pathParseError == undefined && state.latestMessage) {
     try {
-      latestMatchingQueriedData = simpleGetMessagePathDataItems(state.latestMessage, newPath);
+      const extracted = simpleGetMessagePathDataItems(state.latestMessage, newPath);
+      latestMatchingQueriedData = normalizePieChartData(extracted);
     } catch (err: unknown) {
       error = err as Error;
     }

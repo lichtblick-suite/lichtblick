@@ -15,7 +15,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { PanelExtensionContext, SettingsTreeAction } from "@lichtblick/suite";
 import { useLegendCount } from "@lichtblick/suite-base/components/SettingsTreeEditor/inputs/useLegendCount";
 
@@ -59,7 +59,7 @@ export function PieChart({ context }: PieChartProps): React.JSX.Element {
     config,
     ({ path }): PieChartState => ({
       path,
-      parsedPath: parseMessagePath(path),
+      parsedPath: parseMessagePathExpression(path),
       latestMessage: undefined,
       latestMatchingQueriedData: undefined,
       pathParseError: undefined,
