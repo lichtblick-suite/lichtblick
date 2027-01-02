@@ -21,16 +21,14 @@ import { filterMap } from "@lichtblick/den/collection";
 import { useDeepMemo, useShallowMemo } from "@lichtblick/hooks";
 import {
   quoteTopicNameIfNeeded,
-  parseMessagePath,
   MessagePathStructureItem,
   MessagePathStructureItemMessage,
   MessagePath,
+  MessagePathExpression,
 } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import * as PanelAPI from "@lichtblick/suite-base/PanelAPI";
-import useGlobalVariables, {
-  GlobalVariables,
-} from "@lichtblick/suite-base/hooks/useGlobalVariables";
+import useGlobalVariables from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { MessageEvent, Topic } from "@lichtblick/suite-base/players/types";
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import {
@@ -38,9 +36,26 @@ import {
   extractTypeFromStudioEnumAnnotation,
 } from "@lichtblick/suite-base/util/enums";
 
+import {
+  applyLegacyScalarModifier,
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "./evaluateMessagePathExpression";
 import { filterMatches } from "./filterMatches";
 import { TypicalFilterNames } from "./isTypicalFilterName";
 import { messagePathStructures } from "./messagePathsForDatatype";
+import {
+  fillInGlobalVariablesInExpression,
+  hasLegacyTopicCandidate,
+  parsePathWithLegacyFallback,
+} from "./utils/expressionUtils";
+
+export {
+  buildTopicPresenceMap,
+  fillInGlobalVariablesInPath,
+  normalizeLegacyTopicPath,
+} from "./utils/expressionUtils";
+export { fillInGlobalVariablesInExpression, hasLegacyTopicCandidate, parsePathWithLegacyFallback };
 
 type ValueInMapRecord<T> = T extends Map<unknown, infer I> ? I : never;
 
@@ -59,26 +74,31 @@ export function useCachedGetMessagePathDataItems(
   const { topics: providerTopics, datatypes } = PanelAPI.useDataSourceInfo();
   const { globalVariables } = useGlobalVariables();
   const memoizedPaths = useShallowMemo(paths);
+  const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
+
+  const needsLegacyTopicLookup = useMemo(
+    () => memoizedPaths.some((p) => hasLegacyTopicCandidate(p)),
+    [memoizedPaths],
+  );
+  const legacyLookupMap = needsLegacyTopicLookup ? topicsByName : undefined;
 
   const parsedPaths = useMemo(() => {
     return filterMap(memoizedPaths, (path) => {
-      const rosPath = parseMessagePath(path);
-      return rosPath ? ([path, rosPath] satisfies [string, MessagePath]) : undefined;
+      const expr = parsePathWithLegacyFallback(path, legacyLookupMap);
+      return expr ? ([path, expr] satisfies [string, MessagePathExpression]) : undefined;
     });
-  }, [memoizedPaths]);
+  }, [memoizedPaths, legacyLookupMap]);
 
   // We first fill in global variables in the paths, so we can later see which paths have really
   // changed when the global variables have changed.
   const unmemoizedFilledInPaths = useMemo(() => {
-    const filledInPaths: Record<string, MessagePath> = {};
-    for (const [path, parsedPath] of parsedPaths) {
-      filledInPaths[path] = fillInGlobalVariablesInPath(parsedPath, globalVariables);
+    const filledInPaths: Record<string, Immutable<MessagePathExpression>> = {};
+    for (const [path, parsedExpr] of parsedPaths) {
+      filledInPaths[path] = fillInGlobalVariablesInExpression(parsedExpr, globalVariables);
     }
     return filledInPaths;
   }, [globalVariables, parsedPaths]);
   const memoizedFilledInPaths = useDeepMemo(unmemoizedFilledInPaths);
-
-  const topicsByName = useMemo(() => _.keyBy(providerTopics, ({ name }) => name), [providerTopics]);
 
   // Filter down topics and datatypes to only the ones we need to process the requested paths, so
   // our result can be dependent on the relevant topics only. Without this, adding topics/datatypes
@@ -87,12 +107,12 @@ export function useCachedGetMessagePathDataItems(
   const unmemoizedRelevantTopics = useMemo(() => {
     const seenNames = new Set<string>();
     const result: Topic[] = [];
-    for (const [, parsedPath] of parsedPaths) {
-      if (seenNames.has(parsedPath.topicName)) {
+    for (const [, parsedExpr] of parsedPaths) {
+      if (parsedExpr.topicName == undefined || seenNames.has(parsedExpr.topicName)) {
         continue;
       }
-      seenNames.add(parsedPath.topicName);
-      const topic = topicsByName[parsedPath.topicName];
+      seenNames.add(parsedExpr.topicName);
+      const topic = topicsByName[parsedExpr.topicName];
       if (topic) {
         result.push(topic);
       }
@@ -142,57 +162,48 @@ export function useCachedGetMessagePathDataItems(
       if (!memoizedPaths.includes(path)) {
         throw new Error(`path (${path}) was not in the list of cached paths`);
       }
-      const filledInPath = memoizedFilledInPaths[path];
-      if (!filledInPath) {
+      const filledInExpr = memoizedFilledInPaths[path];
+      if (!filledInExpr) {
         return;
       }
-      const messagePathDataItems = getMessagePathDataItems(
-        message,
-        filledInPath,
-        topicsByName,
-        structures,
-        enumValues,
-      );
-      return messagePathDataItems;
+      if (filledInExpr.ast.type === "path") {
+        return getMessagePathDataItems(
+          message,
+          filledInExpr.ast.path as MessagePath,
+          topicsByName,
+          structures,
+          enumValues,
+        );
+      }
+      const legacy = extractLegacyScalarModifier(filledInExpr);
+      if (legacy != undefined) {
+        const items = getMessagePathDataItems(
+          message,
+          legacy.path as MessagePath,
+          topicsByName,
+          structures,
+          enumValues,
+        );
+        return items?.map((item) => {
+          const nextValue = applyLegacyScalarModifier(item.value, legacy.fn);
+          return {
+            ...item,
+            value: nextValue,
+            constantName: nextValue === item.value ? item.constantName : undefined,
+          };
+        });
+      }
+      if (filledInExpr.topicName != undefined) {
+        const topic = topicsByName[filledInExpr.topicName];
+        if (!topic || message.topic !== filledInExpr.topicName) {
+          return;
+        }
+      }
+      const scalar = evaluateMessagePathScalar(message, filledInExpr);
+      return scalar == undefined ? [] : [{ value: scalar, path: filledInExpr.raw }];
     },
     [memoizedPaths, memoizedFilledInPaths, topicsByName, structures, enumValues],
   );
-}
-
-export function fillInGlobalVariablesInPath(
-  rosPath: MessagePath,
-  globalVariables: GlobalVariables,
-): MessagePath {
-  return {
-    ...rosPath,
-    messagePath: rosPath.messagePath.map((messagePathPart) => {
-      if (messagePathPart.type === "slice") {
-        const start =
-          typeof messagePathPart.start === "object"
-            ? Number(globalVariables[messagePathPart.start.variableName])
-            : messagePathPart.start;
-        const end =
-          typeof messagePathPart.end === "object"
-            ? Number(globalVariables[messagePathPart.end.variableName])
-            : messagePathPart.end;
-
-        return {
-          ...messagePathPart,
-          start: isNaN(start) ? 0 : start,
-          end: isNaN(end) ? Infinity : end,
-        };
-      } else if (messagePathPart.type === "filter" && typeof messagePathPart.value === "object") {
-        let value;
-        const variable = globalVariables[messagePathPart.value.variableName];
-        if (typeof variable === "number" || typeof variable === "string") {
-          value = variable;
-        }
-        return { ...messagePathPart, value };
-      }
-
-      return messagePathPart;
-    }),
-  };
 }
 
 // Get a new item that has `queriedData` set to the values and paths as queried by `rosPath`.
@@ -353,12 +364,12 @@ export function useDecodeMessagePathsForMessagesByTopic(
       const obj: { [path: string]: MessageAndData[] } = {};
       for (const path of memoizedPaths) {
         // Create an array for invalid paths, and valid paths with entries in messagesByTopic
-        const rosPath = parseMessagePath(path);
-        if (!rosPath) {
+        const parsedExpr = parsePathWithLegacyFallback(path, messagesByTopic);
+        if (parsedExpr?.topicName == undefined) {
           obj[path] = [];
           continue;
         }
-        const messages = messagesByTopic[rosPath.topicName];
+        const messages = messagesByTopic[parsedExpr.topicName];
         if (!messages) {
           // For the playback pipeline messagesByTopic will always include an entry for every topic.
           // For the blocks, missing entries are semantically interesting, and should result in

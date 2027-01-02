@@ -257,6 +257,34 @@ describe("useMessageDataItem", () => {
       },
     ]);
   });
+
+  it("should subscribe to a hyphen-leading topic instead of stripping the leading minus when the topic exists", () => {
+    // Given
+    const setSubscriptions = jest.fn();
+    const hyphenTopics: Topic[] = [{ name: "-camera", schemaName: "datatype" }];
+
+    // When
+    renderHook(() => useMessageDataItem("-camera.value"), {
+      wrapper({ children }) {
+        return (
+          <MockCurrentLayoutProvider>
+            <MockMessagePipelineProvider
+              topics={hyphenTopics}
+              datatypes={datatypes}
+              setSubscriptions={setSubscriptions}
+            >
+              {children}
+            </MockMessagePipelineProvider>
+          </MockCurrentLayoutProvider>
+        );
+      },
+    });
+
+    // Then
+    expect(setSubscriptions).toHaveBeenCalledWith(expect.any(String), [
+      { topic: "-camera", preloadType: "partial", fields: ["value"] },
+    ]);
+  });
 });
 
 describe("samplingMode", () => {

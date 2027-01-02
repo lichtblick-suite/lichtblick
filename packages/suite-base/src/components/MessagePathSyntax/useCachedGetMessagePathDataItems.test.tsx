@@ -18,7 +18,11 @@
 import { renderHook } from "@testing-library/react";
 import * as _ from "lodash-es";
 
-import { OperatorType, parseMessagePath } from "@lichtblick/message-path";
+import {
+  OperatorType,
+  parseMessagePath,
+  parseMessagePathExpression,
+} from "@lichtblick/message-path";
 import { messagePathStructures } from "@lichtblick/suite-base/components/MessagePathSyntax/messagePathsForDatatype";
 import MockMessagePipelineProvider from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
 import { MessageEvent, Topic } from "@lichtblick/suite-base/players/types";
@@ -27,6 +31,7 @@ import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { enumValuesByDatatypeAndField } from "@lichtblick/suite-base/util/enums";
 
 import {
+  fillInGlobalVariablesInExpression,
   fillInGlobalVariablesInPath,
   getMessagePathDataItems,
   useCachedGetMessagePathDataItems,
@@ -809,5 +814,211 @@ describe("useDecodeMessagePathsForMessagesByTopic", () => {
     expect(console.error).toHaveBeenCalled();
     expect(console.error).toHaveBeenLastCalledWith("Error parsing message path", expect.any(Error));
     (console.error as jest.Mock).mockReset();
+  });
+
+  it("should evaluate math expressions in useCachedGetMessagePathDataItems and preserve reference when no variables are used", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        {
+          definitions: [
+            { name: "cmd", type: "float64" },
+            { name: "meas", type: "float64" },
+          ],
+        },
+      ],
+    ]);
+    const exprNoVar = parseMessagePathExpression("/motor.cmd.abs() - /motor.meas")!;
+    const exprWithVar = parseMessagePathExpression("/motor.arr[$idx] * 2")!;
+
+    // When
+    const filledNoVar = fillInGlobalVariablesInExpression(exprNoVar, { unrelated: 99 });
+    const filledWithVar = fillInGlobalVariablesInExpression(exprWithVar, { idx: 1 });
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.cmd.abs() - /motor.meas", "2 * 4"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const motorMsg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20, meas: 5 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+    const incompleteMsg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+    const otherMsg: MessageEvent = {
+      topic: "/other",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { cmd: -20, meas: 5 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(filledNoVar).toBe(exprNoVar);
+    expect(filledWithVar).not.toBe(exprWithVar);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", motorMsg)).toEqual([
+      { path: "/motor.cmd.abs() - /motor.meas", value: 15 },
+    ]);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", incompleteMsg)).toEqual([]);
+    expect(result.current("/motor.cmd.abs() - /motor.meas", otherMsg)).toBeUndefined();
+    expect(result.current("2 * 4", motorMsg)).toEqual([{ path: "2 * 4", value: 8n }]);
+  });
+
+  it("should preserve legacy numeric and hyphenated topic identifiers when matching topics exist", () => {
+    // Given
+    const topics: Topic[] = [
+      { name: "123", schemaName: "Scalar" },
+      { name: "-camera", schemaName: "Scalar" },
+    ];
+    const datatypes: RosDatatypes = new Map([
+      ["Scalar", { definitions: [{ name: "value", type: "float64", isComplex: false }] }],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["123.value", "123", "-camera.value"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const numericMsg: MessageEvent = {
+      topic: "123",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { value: 42 },
+      schemaName: "Scalar",
+      sizeInBytes: 0,
+    };
+    const hyphenMsg: MessageEvent = {
+      topic: "-camera",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { value: 7 },
+      schemaName: "Scalar",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("123.value", numericMsg)).toEqual([{ path: "123.value", value: 42 }]);
+    expect(result.current("123", numericMsg)).toEqual([{ path: "123", value: { value: 42 } }]);
+    expect(result.current("-camera.value", hyphenMsg)).toEqual([
+      { path: '"-camera".value', value: 7 },
+    ]);
+  });
+
+  it("should preserve list dispatch for legacy modified array paths", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        { definitions: [{ name: "values", type: "float64", isArray: true, isComplex: false }] },
+      ],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.values[:].@abs"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const msg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { values: [-2, -3] },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("/motor.values[:].@abs", msg)).toEqual([
+      { path: "/motor.values[0]", value: 2 },
+      { path: "/motor.values[1]", value: 3 },
+    ]);
+  });
+
+  it("should clear constantName when a legacy modifier changes an enum value", () => {
+    // Given
+    const topics: Topic[] = [{ name: "/motor", schemaName: "Motor" }];
+    const datatypes: RosDatatypes = new Map([
+      [
+        "Motor",
+        {
+          definitions: [
+            { name: "ON", type: "int32", isConstant: true, value: 1 },
+            { name: "state", type: "int32", isComplex: false },
+          ],
+        },
+      ],
+    ]);
+
+    // When
+    const { result } = renderHook(
+      () => useCachedGetMessagePathDataItems(["/motor.state.@negative", "/motor.state.@abs"]),
+      {
+        wrapper({ children }) {
+          return (
+            <MockCurrentLayoutProvider>
+              <MockMessagePipelineProvider topics={topics} datatypes={datatypes}>
+                {children}
+              </MockMessagePipelineProvider>
+            </MockCurrentLayoutProvider>
+          );
+        },
+      },
+    );
+
+    const msg: MessageEvent = {
+      topic: "/motor",
+      receiveTime: { sec: 0, nsec: 0 },
+      message: { state: 1 },
+      schemaName: "Motor",
+      sizeInBytes: 0,
+    };
+
+    // Then
+    expect(result.current("/motor.state.@negative", msg)).toEqual([
+      { path: "/motor.state", value: -1, constantName: undefined },
+    ]);
+    expect(result.current("/motor.state.@abs", msg)).toEqual([
+      { path: "/motor.state", value: 1, constantName: "ON" },
+    ]);
   });
 });
