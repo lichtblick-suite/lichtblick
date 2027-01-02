@@ -881,24 +881,47 @@ function PanelExtensionAdapter(
     panelElement.style.overflow = "hidden";
     panelContainerRef.current.appendChild(panelElement);
 
+    // A panel can finish tearing down after this effect's cleanup returns (createSyncRoot unmounts
+    // the panel's React root in a microtask), so it may still set onRender or change its
+    // subscriptions after the next panel instance has been initialized. Both instances share the
+    // render function and subscriptions held here, so ignore those calls once teardown has started.
+    let tornDown = false;
+
     log.info(`Init panel ${panelId}`);
     const onUnmount = initPanel({
       panelElement,
       ...partialExtensionContext,
 
+      subscribe: (topics: string[] | Subscription[]) => {
+        if (!tornDown) {
+          // The implementation accepts both forms; the cast only picks an overload to call.
+          partialExtensionContext.subscribe(topics as Subscription[]);
+        }
+      },
+
+      unsubscribeAll: () => {
+        if (!tornDown) {
+          partialExtensionContext.unsubscribeAll();
+        }
+      },
+
       // eslint-disable-next-line no-restricted-syntax
       set onRender(renderFunction: RenderFn | undefined) {
-        setRenderFn(() => renderFunction);
+        if (!tornDown) {
+          setRenderFn(() => renderFunction);
+        }
       },
     });
     isPanelInitializedRef.current = true;
 
     return () => {
+      tornDown = true;
       if (onUnmount) {
         onUnmount();
       }
       isPanelInitializedRef.current = false;
       panelElement.remove();
+      setLocalSubscriptions([]);
       getMessagePipelineContext().setSubscriptions(panelId, []);
       getMessagePipelineContext().setPublishers(panelId, []);
     };
