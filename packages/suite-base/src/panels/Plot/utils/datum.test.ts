@@ -103,28 +103,27 @@ describe("Chart Value Utilities", () => {
       expect(resolveChartDatum(() => {})).toBeUndefined();
     });
 
-    it("should map a null item to a gap without invoking the math function", () => {
-      const mathFunction = jest.fn();
-
-      expect(resolveChartDatum(null, mathFunction)).toEqual({ y: NaN, value: null });
-      expect(mathFunction).not.toHaveBeenCalled();
+    it("should map a null item to a gap", () => {
+      expect(resolveChartDatum(null)).toEqual({ y: NaN, value: null });
     });
 
-    it("should resolve a numeric item without a math function", () => {
+    it("should resolve a numeric item", () => {
       const value = 3.14;
 
       expect(resolveChartDatum(value)).toEqual({ y: value, value });
     });
 
-    it("should map a value that resolves to NaN to a null value", () => {
+    it("should map NaN to a gap with null value and signed Infinity to a gap preserving original value", () => {
+      // Given / When / Then
       expect(resolveChartDatum("not-a-number")).toEqual({ y: NaN, value: null });
-    });
-
-    it("should apply the math function to the resolved chart value", () => {
-      const mathFunction = jest.fn().mockReturnValue(42);
-
-      expect(resolveChartDatum(3, mathFunction)).toEqual({ y: 42, value: 42 });
-      expect(mathFunction).toHaveBeenCalledWith(3);
+      expect(resolveChartDatum(Number.POSITIVE_INFINITY)).toEqual({
+        y: NaN,
+        value: Number.POSITIVE_INFINITY,
+      });
+      expect(resolveChartDatum(Number.NEGATIVE_INFINITY)).toEqual({
+        y: NaN,
+        value: Number.NEGATIVE_INFINITY,
+      });
     });
 
     it("should resolve Time objects using toSec", () => {

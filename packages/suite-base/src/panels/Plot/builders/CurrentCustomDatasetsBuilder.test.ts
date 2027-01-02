@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { unwrap } from "@lichtblick/den/monads";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import {
   PlayerPresence,
   PlayerState,
@@ -21,7 +21,7 @@ function buildSeriesItems(
   paths: (Partial<PlotPath> & { key?: string; value: string })[],
 ): SeriesItem[] {
   return paths.map((item, idx) => {
-    const parsed = unwrap(parseMessagePath(item.value));
+    const parsed = unwrap(parseMessagePathExpression(item.value));
     const key = (item.key ?? String(idx)) as SeriesConfigKey;
 
     return {
@@ -69,7 +69,7 @@ describe("CurrentCustomDatasetsBuilder", () => {
   it("should render a gap by mapping a null value to NaN", async () => {
     const builder = new CurrentCustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val[:]"));
+    builder.setXPath(parseMessagePathExpression("/foo.val[:]"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -127,7 +127,7 @@ describe("CurrentCustomDatasetsBuilder", () => {
   it("should apply a math function", async () => {
     const builder = new CurrentCustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val.@negative"));
+    builder.setXPath(parseMessagePathExpression("/foo.val.@negative"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -181,7 +181,7 @@ describe("CurrentCustomDatasetsBuilder", () => {
   it("supports toggling series enabled state", async () => {
     const builder = new CurrentCustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries(
       buildSeriesItems([
         {
@@ -263,11 +263,11 @@ describe("CurrentCustomDatasetsBuilder", () => {
   it("leaves gaps in datasetsByConfigIndex for missing series", async () => {
     const builder = new CurrentCustomDatasetsBuilder();
 
-    builder.setXPath(parseMessagePath("/foo.val"));
+    builder.setXPath(parseMessagePathExpression("/foo.val"));
     builder.setSeries([
       {
         configIndex: 3,
-        parsed: parseMessagePath("/foo.val")!,
+        parsed: parseMessagePathExpression("/foo.val")!,
         color: "red",
         contrastColor: "blue",
         enabled: true,

@@ -7,9 +7,13 @@
 
 import * as Comlink from "@lichtblick/comlink";
 import { ComlinkWrap } from "@lichtblick/den/worker";
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePathExpression } from "@lichtblick/message-path";
 import { toSec, subtract as subtractTime } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Time } from "@lichtblick/suite";
+import {
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 import { TimestampMethod, getTimestampForMessage } from "@lichtblick/suite-base/util/time";
@@ -28,9 +32,7 @@ import type {
   UpdateDataAction,
 } from "./TimestampDatasetsBuilderImpl";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { MATH_FUNCTIONS } from "../constants";
 import { resolveChartDatum } from "../utils/datum";
-import { MathFunction } from "../utils/mathFunctions";
 
 // If the datasets builder is garbage collected we also need to cleanup the worker
 // This registry ensures the worker is cleaned up when the builder is garbage collected
@@ -90,18 +92,13 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
       const { actions: seriesActions, datasetsChanged: seriesChanged } = buildCurrentSeriesActions(
         this.#series,
         { didSeek, hasRangeSource: this.#hasRangeSource },
-        (config) => {
-          const mathFn = config.parsed.modifier
-            ? MATH_FUNCTIONS[config.parsed.modifier]
-            : undefined;
-          return readMessagePathItems(
+        (config) =>
+          readMessagePathItems(
             msgEvents,
             config.parsed,
             config.timestampMethod,
             activeData.startTime,
-            mathFn,
-          );
-        },
+          ),
       );
       this.#pendingDispatch.push(...(seriesActions as UpdateDataAction[]));
       datasetsChanged ||= seriesChanged;
@@ -124,16 +121,9 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
       return;
     }
 
-    const actions = buildFullSeriesActions(this.#series, topic, options, (config) => {
-      const mathFn = config.parsed.modifier ? MATH_FUNCTIONS[config.parsed.modifier] : undefined;
-      return readMessagePathItems(
-        messages,
-        config.parsed,
-        config.timestampMethod,
-        startTime,
-        mathFn,
-      );
-    });
+    const actions = buildFullSeriesActions(this.#series, topic, options, (config) =>
+      readMessagePathItems(messages, config.parsed, config.timestampMethod, startTime),
+    );
     this.#pendingDispatch.push(...(actions as UpdateDataAction[]));
   }
 
@@ -163,40 +153,61 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
   }
 }
 
-function readMessagePathItems(
-  events: Immutable<MessageEvent[]>,
-  path: Immutable<MessagePath>,
+function pushResolvedDatum(
+  out: DataItem[],
+  item: unknown,
+  event: Immutable<MessageEvent>,
   timestampMethod: TimestampMethod,
   startTime: Immutable<Time>,
-  mathFunction?: MathFunction,
+): void {
+  const datum = resolveChartDatum(item);
+  if (!datum) {
+    return;
+  }
+  const headerStamp = getTimestampForMessage(event.message);
+  const timestamp = timestampMethod === "receiveTime" ? event.receiveTime : headerStamp;
+  if (!timestamp) {
+    return;
+  }
+  out.push({
+    x: toSec(subtractTime(timestamp, startTime)),
+    y: datum.y,
+    receiveTime: event.receiveTime,
+    headerStamp,
+    value: datum.value,
+  });
+}
+
+function readMessagePathItems(
+  events: Immutable<MessageEvent[]>,
+  path: Immutable<MessagePathExpression>,
+  timestampMethod: TimestampMethod,
+  startTime: Immutable<Time>,
 ): DataItem[] {
-  const out = [];
+  if (path.topicName == undefined) {
+    return [];
+  }
+
+  const out: DataItem[] = [];
+  const usesListTraversal =
+    path.ast.type === "path" || extractLegacyScalarModifier(path) != undefined;
+
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
+    if (!usesListTraversal) {
+      const scalar = evaluateMessagePathScalar(event, path);
+      if (scalar != undefined) {
+        pushResolvedDatum(out, scalar, event, timestampMethod, startTime);
+      }
+      continue;
+    }
+
     const items = simpleGetMessagePathDataItems(event, path);
     for (const item of items) {
-      const datum = resolveChartDatum(item, mathFunction);
-      if (!datum) {
-        continue;
-      }
-
-      const headerStamp = getTimestampForMessage(event.message);
-      const timestamp = timestampMethod === "receiveTime" ? event.receiveTime : headerStamp;
-      if (!timestamp) {
-        continue;
-      }
-
-      const xValue = toSec(subtractTime(timestamp, startTime));
-      out.push({
-        x: xValue,
-        y: datum.y,
-        receiveTime: event.receiveTime,
-        headerStamp,
-        value: datum.value,
-      });
+      pushResolvedDatum(out, item, event, timestampMethod, startTime);
     }
   }
 

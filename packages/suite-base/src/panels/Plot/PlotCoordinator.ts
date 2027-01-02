@@ -10,12 +10,12 @@ import * as _ from "lodash-es";
 
 import { debouncePromise } from "@lichtblick/den/async";
 import { filterMap } from "@lichtblick/den/collection";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import { subtract as subtractTime, toSec } from "@lichtblick/rostime";
 import { Immutable, Time } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { stringifyMessagePath } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { UseSubscribeMessageRange } from "@lichtblick/suite-base/components/PanelExtensionAdapter/useSubscribeMessageRange";
 import { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
@@ -174,10 +174,13 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
 
     for (const seriesItem of this.series) {
-      if (seriesItem.timestampMethod === "headerStamp") {
-        // We currently do not support showing current values in the legend for header.stamp mode,
-        // which would require keeping a buffer of messages to sort (currently done in
-        // TimestampDatasetsBuilderImpl)
+      if (
+        seriesItem.timestampMethod === "headerStamp" ||
+        seriesItem.parsed.timeSeriesModifier != undefined
+      ) {
+        // We currently do not support showing current values in the legend for header.stamp mode or
+        // stateful time-series modifiers (.derivative()), which require multi-sample state from
+        // TimestampDatasetsBuilderImpl.
         continue;
       }
       for (let i = messages.length - 1; i >= 0; --i) {
@@ -280,12 +283,12 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
         return;
       }
 
-      const parsed = parseMessagePath(path.value);
+      const parsed = parseMessagePathExpression(path.value);
       if (!parsed) {
         return;
       }
 
-      const filledParsed = fillInGlobalVariablesInPath(parsed, globalVariables);
+      const filledParsed = fillInGlobalVariablesInExpression(parsed, globalVariables);
 
       // When global variables change the path.value is still the original value with the variable
       // names But we need to consider this as a new series (new block cursor) so we compute new
@@ -297,7 +300,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       //
       // This key lets us treat series with the same name but different timestamp methods as distinct
       // using a key instead of the path index lets us preserve loaded data when a path is removed
-      const key = `${idx}:${path.timestampMethod}:${stringifyMessagePath(
+      const key = `${idx}:${path.timestampMethod}:${stringifyMessagePathExpression(
         filledParsed,
       )}` as SeriesConfigKey;
 
@@ -310,7 +313,10 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
 
       const color = getLineColor(path.color, idx);
 
-      if (pathToSubscribePayload(filledParsed, "full") != undefined) {
+      if (
+        pathToSubscribePayload(filledParsed, "full") != undefined &&
+        filledParsed.topicName != undefined
+      ) {
         const keys = newSeriesKeysByTopic.get(filledParsed.topicName) ?? new Set<SeriesConfigKey>();
         keys.add(key);
         newSeriesKeysByTopic.set(filledParsed.topicName, keys);

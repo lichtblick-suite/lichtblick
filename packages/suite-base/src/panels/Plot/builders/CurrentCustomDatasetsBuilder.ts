@@ -5,13 +5,11 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import * as _ from "lodash-es";
-
 import { filterMap } from "@lichtblick/den/collection";
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { mathFunctions } from "@lichtblick/suite-base/panels/Plot/utils/mathFunctions";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 
 import {
@@ -24,14 +22,14 @@ import {
 } from "./IDatasetsBuilder";
 import { CurrentFrameSeriesItem } from "./types";
 import { buildViewportDatasets, lastMatchingTopic, setSeries } from "./utils";
-import { getChartValue, isChartValue, resolveChartDatum } from "../utils/datum";
+import { resolveChartDatum } from "../utils/datum";
 
 /**
  * CurrentCustomDatasetsBuilder builds datasets from a custom x-axis message path and
  * y-axis message path. It uses only the latest message for each path to build the datasets.
  */
 export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
-  #xParsedPath?: Immutable<MessagePath>;
+  #xParsedPath?: Immutable<MessagePathExpression>;
 
   #xValues: number[] = [];
 
@@ -44,7 +42,7 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
   // when x-values arrive.
   public handlePlayerState(state: Immutable<PlayerState>): HandlePlayerStateResult | undefined {
     const activeData = state.activeData;
-    if (!activeData || !this.#xParsedPath) {
+    if (!activeData || !this.#xParsedPath || this.#xParsedPath.topicName == undefined) {
       return;
     }
 
@@ -55,10 +53,6 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
 
     let datasetsChanged = false;
     {
-      const xAxisMathFn =
-        (this.#xParsedPath.modifier ? mathFunctions[this.#xParsedPath.modifier] : undefined) ??
-        _.identity<number>;
-
       const msgEvent = lastMatchingTopic(msgEvents, this.#xParsedPath.topicName);
       if (msgEvent) {
         const items = simpleGetMessagePathDataItems(msgEvent, this.#xParsedPath);
@@ -66,22 +60,18 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
         datasetsChanged ||= items.length > 0;
         this.#xValues = [];
         for (const item of items) {
-          if (!isChartValue(item)) {
-            continue;
+          const datum = resolveChartDatum(item);
+          if (datum) {
+            this.#xValues.push(datum.y);
           }
-
-          const chartValue = getChartValue(item);
-          if (chartValue == undefined) {
-            continue;
-          }
-
-          this.#xValues.push(xAxisMathFn(chartValue));
         }
       }
     }
 
     for (const series of this.#seriesByKey.values()) {
-      const mathFn = series.parsed.modifier ? mathFunctions[series.parsed.modifier] : undefined;
+      if (series.parsed.topicName == undefined) {
+        continue;
+      }
 
       const msgEvent = lastMatchingTopic(msgEvents, series.parsed.topicName);
       if (!msgEvent) {
@@ -92,7 +82,7 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
       datasetsChanged ||= items.length > 0;
 
       const pathItems = filterMap(items, (item, idx) => {
-        const datum = resolveChartDatum(item, mathFn);
+        const datum = resolveChartDatum(item);
         if (!datum) {
           return;
         }
@@ -120,8 +110,12 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
     };
   }
 
-  public setXPath(path: Immutable<MessagePath> | undefined): void {
-    if (JSON.stringify(path) === JSON.stringify(this.#xParsedPath)) {
+  public setXPath(path: Immutable<MessagePathExpression> | undefined): void {
+    const nextKey = path ? stringifyMessagePathExpression(path) : undefined;
+    const prevKey = this.#xParsedPath
+      ? stringifyMessagePathExpression(this.#xParsedPath)
+      : undefined;
+    if (nextKey === prevKey) {
       return;
     }
 

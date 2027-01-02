@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { unwrap } from "@lichtblick/den/monads";
-import { parseMessagePath } from "@lichtblick/message-path";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
 import {
   PlayerPresence,
   PlayerState,
@@ -21,7 +21,7 @@ function buildSeriesItems(
   paths: (Partial<PlotPath> & { key?: string; value: string })[],
 ): SeriesItem[] {
   return paths.map((item, idx) => {
-    const parsed = unwrap(parseMessagePath(item.value));
+    const parsed = unwrap(parseMessagePathExpression(item.value));
     const key = (item.key ?? String(idx)) as SeriesConfigKey;
 
     return {
@@ -341,7 +341,7 @@ describe("IndexDatasetsBuilder", () => {
     builder.setSeries([
       {
         configIndex: 3,
-        parsed: parseMessagePath("/foo.val")!,
+        parsed: parseMessagePathExpression("/foo.val")!,
         color: "red",
         contrastColor: "blue",
         enabled: true,

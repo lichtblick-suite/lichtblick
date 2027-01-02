@@ -4,8 +4,8 @@
 import { useCallback, useEffect } from "react";
 
 import { filterMap } from "@lichtblick/den/collection";
-import { parseMessagePath } from "@lichtblick/message-path";
-import { fillInGlobalVariablesInPath } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
+import { parseMessagePathExpression } from "@lichtblick/message-path";
+import { fillInGlobalVariablesInExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -50,22 +50,22 @@ const useSubscriptions = (config: PlotConfig, subscriberId: string): void => {
         return;
       }
 
-      const parsedPath = parseMessagePath(item.value);
+      const parsedPath = parseMessagePathExpression(item.value);
       if (!parsedPath) {
         return;
       }
 
       return pathToSubscribePayload(
-        fillInGlobalVariablesInPath(parsedPath, globalVariables),
+        fillInGlobalVariablesInExpression(parsedPath, globalVariables),
         preloadType,
       );
     });
 
     if ((xAxisVal === "custom" || xAxisVal === "currentCustom") && config.xAxisPath?.value) {
-      const parsedPath = parseMessagePath(config.xAxisPath.value);
+      const parsedPath = parseMessagePathExpression(config.xAxisPath.value);
       if (parsedPath) {
         const xAxisSub = pathToSubscribePayload(
-          fillInGlobalVariablesInPath(parsedPath, globalVariables),
+          fillInGlobalVariablesInExpression(parsedPath, globalVariables),
           preloadType,
         );
         if (xAxisSub) {

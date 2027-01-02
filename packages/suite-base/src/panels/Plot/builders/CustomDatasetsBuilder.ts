@@ -7,9 +7,14 @@
 
 import * as Comlink from "@lichtblick/comlink";
 import { ComlinkWrap } from "@lichtblick/den/worker";
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePathExpression } from "@lichtblick/message-path";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
+import {
+  evaluateMessagePathScalar,
+  extractLegacyScalarModifier,
+} from "@lichtblick/suite-base/components/MessagePathSyntax/evaluateMessagePathExpression";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
+import { stringifyMessagePathExpression } from "@lichtblick/suite-base/components/MessagePathSyntax/stringifyRosPath";
 import { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 import { extendBounds1D, unionBounds1D } from "@lichtblick/suite-base/types/Bounds";
@@ -29,7 +34,6 @@ import {
 } from "./IDatasetsBuilder";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
 import { resolveChartDatum } from "../utils/datum";
-import { MathFunction, mathFunctions } from "../utils/mathFunctions";
 
 type CustomDatasetsSeriesItem = {
   config: Immutable<SeriesItem>;
@@ -43,7 +47,7 @@ const registry = new FinalizationRegistry<() => void>((dispose) => {
 
 export class CustomDatasetsBuilder implements IDatasetsBuilder {
   readonly #datasetsBuilderRemote: Comlink.Remote<Comlink.RemoteObject<CustomDatasetsBuilderImpl>>;
-  #xParsedPath?: Immutable<MessagePath>;
+  #xParsedPath?: Immutable<MessagePathExpression>;
 
   #pendingDispatch: Immutable<UpdateDataAction>[] = [];
 
@@ -89,7 +93,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
       // No reset on seek: without a range source, accumulated x-axis data is irrecoverable
       // (same reasoning as y-axis series in buildCurrentSeriesActions).
       if (this.#xParsedPath) {
-        const pathItems = parseXPathItems(msgEvents, this.#xParsedPath);
+        const pathItems = readMessagePathItems(msgEvents, this.#xParsedPath);
 
         this.#pendingDispatch.push({
           type: "append-current-x",
@@ -105,10 +109,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
       const { actions: seriesActions, datasetsChanged: seriesChanged } = buildCurrentSeriesActions(
         this.#series,
         { didSeek, hasRangeSource: this.#hasRangeSource },
-        (config) => {
-          const mathFn = config.parsed.modifier ? mathFunctions[config.parsed.modifier] : undefined;
-          return readMessagePathItems(msgEvents, config.parsed, mathFn);
-        },
+        (config) => readMessagePathItems(msgEvents, config.parsed),
       );
       this.#pendingDispatch.push(...(seriesActions as UpdateDataAction[]));
       datasetsChanged ||= seriesChanged;
@@ -152,7 +153,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
         this.#xFullBounds = undefined;
       }
       if (this.#xParsedPath) {
-        const pathItems = parseXPathItems(messages, this.#xParsedPath);
+        const pathItems = readMessagePathItems(messages, this.#xParsedPath);
         if (pathItems.length > 0) {
           this.#xFullBounds = computeBounds(this.#xFullBounds, pathItems);
           this.#pendingDispatch.push({ type: "append-full-x", items: pathItems });
@@ -161,15 +162,18 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
       return;
     }
 
-    const actions = buildFullSeriesActions(this.#series, topic, options, (config) => {
-      const mathFn = config.parsed.modifier ? mathFunctions[config.parsed.modifier] : undefined;
-      return readMessagePathItems(messages, config.parsed, mathFn);
-    });
+    const actions = buildFullSeriesActions(this.#series, topic, options, (config) =>
+      readMessagePathItems(messages, config.parsed),
+    );
     this.#pendingDispatch.push(...(actions as UpdateDataAction[]));
   }
 
-  public setXPath(path: Immutable<MessagePath> | undefined): void {
-    if (JSON.stringify(path) === JSON.stringify(this.#xParsedPath)) {
+  public setXPath(path: Immutable<MessagePathExpression> | undefined): void {
+    const nextKey = path ? stringifyMessagePathExpression(path) : undefined;
+    const prevKey = this.#xParsedPath
+      ? stringifyMessagePathExpression(this.#xParsedPath)
+      : undefined;
+    if (nextKey === prevKey) {
       return;
     }
 
@@ -212,37 +216,46 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
   }
 }
 
-function parseXPathItems(
-  messages: Immutable<MessageEvent[]>,
-  xParsedPath: Immutable<MessagePath>,
-): ValueItem[] {
-  const mathFn = xParsedPath.modifier ? mathFunctions[xParsedPath.modifier] : undefined;
-  return readMessagePathItems(messages, xParsedPath, mathFn);
+function pushValueItem(out: ValueItem[], item: unknown, event: Immutable<MessageEvent>): void {
+  const datum = resolveChartDatum(item);
+  if (!datum) {
+    return;
+  }
+  out.push({
+    value: datum.y,
+    originalValue: datum.value,
+    receiveTime: event.receiveTime,
+  });
 }
 
 function readMessagePathItems(
   events: Immutable<MessageEvent[]>,
-  path: Immutable<MessagePath>,
-  mathFunction?: MathFunction,
+  path: Immutable<MessagePathExpression>,
 ): ValueItem[] {
-  const out = [];
+  if (path.topicName == undefined) {
+    return [];
+  }
+
+  const out: ValueItem[] = [];
+  const usesListTraversal =
+    path.ast.type === "path" || extractLegacyScalarModifier(path) != undefined;
+
   for (const event of events) {
     if (event.topic !== path.topicName) {
       continue;
     }
 
+    if (!usesListTraversal) {
+      const scalar = evaluateMessagePathScalar(event, path);
+      if (scalar != undefined) {
+        pushValueItem(out, scalar, event);
+      }
+      continue;
+    }
+
     const items = simpleGetMessagePathDataItems(event, path);
     for (const item of items) {
-      const datum = resolveChartDatum(item, mathFunction);
-      if (!datum) {
-        continue;
-      }
-
-      out.push({
-        value: datum.y,
-        originalValue: datum.value,
-        receiveTime: event.receiveTime,
-      });
+      pushValueItem(out, item, event);
     }
   }
 
@@ -250,18 +263,24 @@ function readMessagePathItems(
 }
 
 function accumulateBounds(acc: Bounds1D, item: Immutable<ValueItem>) {
-  extendBounds1D(acc, item.value);
+  if (Number.isFinite(item.value)) {
+    extendBounds1D(acc, item.value);
+  }
   return acc;
 }
 
 function computeBounds(
   currentBounds: Immutable<Bounds1D> | undefined,
   items: Immutable<ValueItem[]>,
-): Bounds1D {
+): Bounds1D | undefined {
   const itemBounds = items.reduce(accumulateBounds, {
     min: Number.MAX_VALUE,
     max: Number.MIN_VALUE,
   });
+
+  if (itemBounds.min > itemBounds.max) {
+    return currentBounds;
+  }
 
   return unionBounds1D(
     currentBounds ?? { min: Number.MAX_VALUE, max: Number.MIN_VALUE },

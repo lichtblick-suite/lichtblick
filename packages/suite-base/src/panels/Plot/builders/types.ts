@@ -3,7 +3,7 @@
 
 import { ChartDataset } from "chart.js";
 
-import { MessagePath } from "@lichtblick/message-path";
+import { MessagePathExpression } from "@lichtblick/message-path";
 import { Time } from "@lichtblick/rostime";
 import { Immutable } from "@lichtblick/suite";
 import { Datum } from "@lichtblick/suite-base/panels/Plot/utils/datum";
@@ -20,6 +20,6 @@ export type CurrentFrameSeriesItem = {
   configIndex: number;
   enabled: boolean;
   messagePath: string;
-  parsed: Immutable<MessagePath>;
+  parsed: Immutable<MessagePathExpression>;
   dataset: ChartDataset<"scatter", DatumWithReceiveTime[]>;
 };
