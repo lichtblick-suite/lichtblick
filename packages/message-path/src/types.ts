@@ -95,3 +95,79 @@ export type MessagePathStructureItem =
   | MessagePathStructureItemMessage
   | MessagePathStructureItemArray
   | MessagePathStructureItemPrimitive;
+
+export type ScalarMathFunctionName =
+  | "abs"
+  | "acos"
+  | "asin"
+  | "atan"
+  | "ceil"
+  | "cos"
+  | "log"
+  | "log1p"
+  | "log2"
+  | "log10"
+  | "round"
+  | "sign"
+  | "sin"
+  | "sqrt"
+  | "tan"
+  | "trunc"
+  | "negative"
+  | "degrees"
+  | "rad2deg"
+  | "radians"
+  | "deg2rad";
+
+export type OperandMathFunctionName = "add" | "sub" | "mul" | "div";
+
+export type MathFunctionName = ScalarMathFunctionName | OperandMathFunctionName;
+
+export type TimeSeriesModifierName = "derivative";
+
+export type ArithmeticOperator = "+" | "-" | "*" | "/" | "%" | "**";
+
+export type UnaryOperator = "+" | "-";
+
+export type ExpressionNode =
+  | {
+      readonly type: "path";
+      readonly path: MessagePath;
+    }
+  | {
+      readonly type: "literal";
+      readonly value: number | bigint;
+      readonly repr: string;
+    }
+  | {
+      readonly type: "unary";
+      readonly operator: UnaryOperator;
+      readonly operand: ExpressionNode;
+    }
+  | {
+      readonly type: "binary";
+      readonly operator: ArithmeticOperator;
+      readonly left: ExpressionNode;
+      readonly right: ExpressionNode;
+    }
+  | {
+      readonly type: "call";
+      readonly functionName: MathFunctionName;
+      readonly args: readonly ExpressionNode[];
+      readonly syntax: "suffix" | "prefix" | "legacyModifier";
+    };
+
+export type MessagePathExpression = {
+  /** Single topic referenced by all path leaves, or undefined for constant-only expressions */
+  readonly topicName: string | undefined;
+  /** Original raw input string */
+  readonly raw: string;
+  /** Root expression node */
+  readonly ast: ExpressionNode;
+  /** Plot-only stateful modifier when present at the root (e.g. .derivative() or .@derivative) */
+  readonly timeSeriesModifier?: TimeSeriesModifierName;
+};
+
+export type ParseExpressionResult =
+  | { readonly ok: true; readonly value: MessagePathExpression }
+  | { readonly ok: false; readonly error: string; readonly offset: number };
